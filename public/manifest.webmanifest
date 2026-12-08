@@ -1,0 +1,29 @@
+{
+  "id": "/",
+  "name": "LULINHA (RUN3D) - Aventura no Sertão",
+  "short_name": "LULINHA 3D",
+  "description": "Corra pelo Sertão nordestino com Lulinha desviando de obstáculos e coletando moedas em 3D!",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#e5b87b",
+  "theme_color": "#d97736",
+  "lang": "pt-BR",
+  "categories": ["games", "entertainment"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
+
