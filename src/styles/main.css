@@ -11,8 +11,8 @@ body {
   height: 100%;
   height: 100dvh;
   overflow: hidden;
-  background-color: #1a120b;
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background: radial-gradient(circle at top, #2c070b 0%, #0d0d10 100%);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
   touch-action: none;
   user-select: none;
 }
@@ -36,6 +36,39 @@ body {
   touch-action: none;
 }
 
+/* Tela inicial com arte hiper-realista do cenário */
+.splash-screen {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 100%;
+  max-width: 520px;
+  z-index: 5;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.splash-art {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  display: block;
+}
+
+.splash-vignette {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.08) 0%,
+    rgba(0, 0, 0, 0.14) 50%,
+    rgba(0, 0, 0, 0.35) 100%
+  );
+}
+
 #hud {
   position: absolute;
   top: env(safe-area-inset-top, 12px);
@@ -43,9 +76,9 @@ body {
   transform: translateX(-50%);
   width: 100%;
   max-width: 520px;
-  padding: 12px 16px 0;
+  padding: 14px 16px 0;
   pointer-events: none;
-  z-index: 10;
+  z-index: 30;
 }
 
 .hud-top {
@@ -55,132 +88,252 @@ body {
   gap: 8px;
 }
 
-.btn-icon {
+/* Apple Liquid Glass Fosco */
+.glass-pill {
   pointer-events: auto;
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(22px) saturate(190%);
+  -webkit-backdrop-filter: blur(22px) saturate(190%);
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  color: #141416;
+}
+
+/* Botão circular com ícone do Lulinha servindo como menu superior */
+.btn-lulinha-menu {
+  pointer-events: auto;
+  width: 52px;
+  height: 52px;
+  padding: 4px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.92);
+  background: rgba(255, 255, 255, 0.65);
+  backdrop-filter: blur(22px) saturate(190%);
+  -webkit-backdrop-filter: blur(22px) saturate(190%);
+  box-shadow:
+    0 10px 26px rgba(0, 0, 0, 0.25),
+    0 0 0 2px rgba(255, 31, 45, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid rgba(255, 214, 153, 0.35);
-  background: rgba(26, 18, 11, 0.78);
-  color: #fff6e5;
-  width: 38px;
-  height: 38px;
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.btn-lulinha-menu:active {
+  transform: scale(0.94);
+}
+
+.btn-lulinha-menu img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
   border-radius: 50%;
-  font-size: 14px;
+}
+
+.btn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  font-size: 15px;
   line-height: 1;
   cursor: pointer;
 }
 
-.btn-menu-pill {
-  width: auto;
-  padding: 0 14px;
+.badge {
+  padding: 8px 14px;
   border-radius: 999px;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 700;
-  gap: 5px;
+  letter-spacing: 0.2px;
 }
 
+/* Todos os overlays/popups centralizados vertical e horizontalmente */
 .overlay {
   position: absolute;
   inset: 0;
   display: flex;
   justify-content: center;
-  align-items: flex-start;
-  background: rgba(26, 18, 11, 0.2);
+  align-items: center;
+  background: rgba(12, 12, 16, 0.18);
   z-index: 20;
-  padding: 58px 20px 20px;
+  padding: 20px;
   pointer-events: none;
 }
 
-.modal-backdrop {
-  align-items: center;
-  background: rgba(26, 18, 11, 0.56);
-  pointer-events: auto;
-  z-index: 40;
-  padding: 20px;
+/* Na tela inicial, posiciona o CTA embaixo para exibir a arte hiper-realista do Lulinha limpa no centro */
+.menu-overlay {
+  align-items: flex-end;
+  background: transparent;
+  padding: 20px 20px calc(env(safe-area-inset-bottom, 18px) + 22px);
 }
 
-.card {
+.modal-backdrop {
+  background: rgba(12, 12, 16, 0.44);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  pointer-events: auto;
+  z-index: 40;
+}
+
+.glass-card {
   pointer-events: auto;
   width: 100%;
-  max-width: 300px;
-  background: rgba(255, 246, 229, 0.95);
-  color: #1a120b;
-  border-radius: 20px;
-  padding: 16px;
+  max-width: 318px;
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.78) 0%, rgba(255, 255, 255, 0.58) 100%);
+  backdrop-filter: blur(28px) saturate(200%);
+  -webkit-backdrop-filter: blur(28px) saturate(200%);
+  color: #141416;
+  border-radius: 28px;
+  padding: 22px 20px;
   text-align: center;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
-  border: 1.5px solid rgba(217, 119, 54, 0.35);
+  border: 1.5px solid rgba(255, 255, 255, 0.88);
+  box-shadow:
+    0 24px 48px rgba(0, 0, 0, 0.28),
+    inset 0 1px 1px rgba(255, 255, 255, 0.96),
+    inset 0 -1px 1px rgba(255, 31, 45, 0.08);
 }
 
 .menu-card {
-  padding-top: 14px;
+  max-width: 296px;
+  padding: 16px 18px 18px;
 }
 
-.menu-avatar {
-  width: 72px;
-  height: 72px;
-  object-fit: contain;
-  margin: 0 auto 4px;
-  display: block;
-  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.25));
+.brand-title {
+  font-size: 28px;
+  font-weight: 900;
+  letter-spacing: -0.5px;
+  color: #e60019;
+  text-shadow: 0 2px 10px rgba(255, 255, 255, 0.8);
+}
+
+.brand-title span {
+  color: #141416;
+  font-weight: 800;
+}
+
+.glass-card h2 {
+  font-size: 23px;
+  font-weight: 800;
+  color: #141416;
+  margin-bottom: 10px;
+  letter-spacing: -0.3px;
+}
+
+.subtitle {
+  font-size: 13px;
+  color: rgba(20, 20, 22, 0.75);
+  margin-top: 2px;
+  margin-bottom: 14px;
+  font-weight: 600;
+}
+
+.record-text,
+.stat-line {
+  font-size: 15px;
+  font-weight: 700;
+  color: #1c1c1e;
+  margin-bottom: 10px;
+}
+
+.record-text {
+  color: #d90429;
+  margin-bottom: 18px;
 }
 
 .info-card {
-  max-width: 340px;
+  max-width: 348px;
   text-align: left;
-  padding: 18px;
+  padding: 20px;
 }
 
 .info-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 12px;
+  margin-bottom: 14px;
 }
 
 .info-header h2 {
   margin-bottom: 0;
   font-size: 20px;
-  color: #d9381e;
+  font-weight: 800;
+  color: #e60019;
 }
 
 .info-mini-avatar {
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   object-fit: contain;
 }
 
 .btn-close {
-  border: none;
-  background: rgba(26, 18, 11, 0.1);
-  color: #1a120b;
-  width: 32px;
-  height: 32px;
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  background: rgba(255, 255, 255, 0.75);
+  color: #141416;
+  width: 34px;
+  height: 34px;
   border-radius: 50%;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 700;
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.menu-quick-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.btn-quick {
+  padding: 10px 8px;
+  font-size: 12.5px;
+}
+
+.install-hint {
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: #b80014;
+  background: rgba(255, 31, 45, 0.08);
+  border: 1px solid rgba(255, 31, 45, 0.22);
+  border-radius: 12px;
+  padding: 8px 10px;
+  margin-bottom: 12px;
 }
 
 .tab-bar {
   display: flex;
   gap: 8px;
   margin-bottom: 14px;
+  background: rgba(255, 255, 255, 0.55);
+  padding: 4px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.85);
 }
 
 .btn-tab {
   flex: 1;
   padding: 8px 10px;
   font-size: 13px;
-  background: rgba(26, 18, 11, 0.08);
-  color: #4a2e16;
+  background: transparent;
+  color: #3a3a3c;
   box-shadow: none;
 }
 
 .btn-tab.active {
-  background: #d97736;
+  background: linear-gradient(180deg, #ff3342 0%, #e10017 100%);
   color: #ffffff;
+  box-shadow: 0 4px 12px rgba(225, 0, 23, 0.28);
 }
 
 .stat-grid {
@@ -190,65 +343,42 @@ body {
 }
 
 .stat-box {
-  background: rgba(217, 119, 54, 0.12);
-  border: 1px solid rgba(217, 119, 54, 0.28);
-  border-radius: 12px;
-  padding: 10px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  border-radius: 16px;
+  padding: 11px 8px;
   text-align: center;
 }
 
 .stat-label {
   display: block;
   font-size: 11px;
-  color: #6b4423;
+  color: rgba(20, 20, 22, 0.65);
   font-weight: 600;
   margin-bottom: 4px;
 }
 
 .stat-val {
-  font-size: 18px;
-  color: #1a120b;
+  font-size: 19px;
+  font-weight: 800;
+  color: #e60019;
 }
 
 .about-text {
   font-size: 13px;
-  line-height: 1.45;
-  color: #3a2411;
+  line-height: 1.48;
+  color: #1c1c1e;
   margin-bottom: 10px;
 }
 
 .about-box {
   font-size: 12.5px;
   line-height: 1.5;
-  color: #2b1a0c;
-  background: rgba(217, 119, 54, 0.11);
-  border-radius: 12px;
+  color: #1c1c1e;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  border-radius: 16px;
   padding: 10px 12px;
-}
-
-.card h1 {
-  font-size: 28px;
-  color: #d9381e;
-  letter-spacing: 0.8px;
-}
-
-.card h2 {
-  font-size: 22px;
-  margin-bottom: 10px;
-}
-
-.subtitle {
-  font-size: 14px;
-  color: #6b4423;
-  margin-bottom: 10px;
-  font-weight: 600;
-}
-
-.record-text,
-.stat-line {
-  font-size: 15px;
-  font-weight: 700;
-  margin-bottom: 12px;
 }
 
 .card-actions {
@@ -257,113 +387,68 @@ body {
   gap: 10px;
 }
 
-.btn-lg {
-  width: 100%;
-  padding: 13px 20px;
-  font-size: 16px;
-}
-
-.btn-play-cta {
-  letter-spacing: 0.6px;
-  background: linear-gradient(180deg, #ef4423 0%, #c8290f 100%);
-}
-
-.badge {
-  background: rgba(26, 18, 11, 0.76);
-  color: #fff6e5;
-  padding: 6px 12px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.3px;
-  border: 1px solid rgba(255, 214, 153, 0.35);
-}
-
-.hint {
-  margin-top: 8px;
-  text-align: center;
-  color: #fff6e5;
-  background: rgba(26, 18, 11, 0.65);
-  padding: 4px 12px;
-  border-radius: 999px;
-  font-size: 12px;
-}
-
-.milestone-toast {
-  margin: 10px auto 0;
-  width: fit-content;
-  background: linear-gradient(135deg, #f59e0b, #d97706);
-  color: #1a120b;
-  padding: 6px 16px;
-  border-radius: 999px;
-  font-size: 13px;
-  font-weight: 800;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
-  border: 1.5px solid #fff6e5;
-}
-
-#viewerControls {
-  position: absolute;
-  bottom: calc(env(safe-area-inset-bottom, 14px) + 14px);
-  left: 50%;
-  transform: translateX(-50%);
-  width: 100%;
-  max-width: 500px;
-  padding: 0 12px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  z-index: 30;
-  pointer-events: none;
-}
-
-#viewerControls .btn {
-  pointer-events: auto;
-}
-
-#viewerActionBar,
-.viewer-main-row {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-}
-
 .btn {
   border: none;
   border-radius: 999px;
-  padding: 10px 18px;
+  padding: 11px 18px;
   font-size: 14px;
   font-weight: 700;
   cursor: pointer;
   touch-action: manipulation;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  transition: transform 0.14s ease, filter 0.14s ease;
 }
 
-.btn-chip {
-  padding: 7px 12px;
-  font-size: 12px;
-  background: rgba(255, 246, 229, 0.9);
-  color: #1a120b;
+.btn:active {
+  transform: scale(0.97);
 }
 
-.btn-chip.active {
-  background: #d97736;
-  color: #ffffff;
-}
-
-.btn-chip.btn-accent {
-  background: #1f5ac8;
-  color: #ffffff;
+.btn-lg {
+  width: 100%;
+  padding: 14px 20px;
+  font-size: 16px;
 }
 
 .btn-primary {
-  background: #d9381e;
+  background: linear-gradient(180deg, #ff3342 0%, #e10017 100%);
   color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  box-shadow:
+    0 10px 24px rgba(225, 0, 23, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
 }
 
-.btn-secondary {
-  background: rgba(255, 246, 229, 0.92);
-  color: #1a120b;
+.btn-play-cta {
+  letter-spacing: 0.7px;
+  font-weight: 800;
+}
+
+.btn-glass-white {
+  background: rgba(255, 255, 255, 0.85);
+  color: #141416;
+  border: 1px solid rgba(255, 255, 255, 0.96);
+  box-shadow:
+    0 6px 16px rgba(0, 0, 0, 0.10),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
+}
+
+.btn-glass-red {
+  background: rgba(255, 31, 45, 0.12);
+  color: #d90429;
+  border: 1px solid rgba(255, 31, 45, 0.35);
+  box-shadow: 0 4px 12px rgba(225, 0, 23, 0.10);
+}
+
+.milestone-toast {
+  margin: 12px auto 0;
+  width: fit-content;
+  background: linear-gradient(180deg, rgba(255, 45, 58, 0.92), rgba(217, 4, 41, 0.92));
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  color: #ffffff;
+  padding: 7px 18px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 800;
+  box-shadow: 0 8px 22px rgba(217, 4, 41, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.75);
 }

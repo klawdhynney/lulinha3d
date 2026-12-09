@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#d97736" />
+  <meta name="theme-color" content="#ff1f2d" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -19,40 +19,51 @@
 <body>
   <div id="app">
     <canvas id="renderCanvas"></canvas>
+
+    <!-- Arte hiper-realista exibida apenas na tela inicial antes da partida -->
+    <div id="splashScreen" class="splash-screen">
+      <img src="./images/splash-sertao.jpg" alt="Cenário hiper-realista do LULINHA 3D no Sertão" class="splash-art" />
+      <div class="splash-vignette"></div>
+    </div>
+
     <div id="hud">
       <div class="hud-top">
-        <div style="display: flex; align-items: center; gap: 8px;">
-          <button id="topMenuBtn" class="btn-icon btn-menu-pill" type="button" title="Recordes e Sobre o Jogo">☰ Menu</button>
-          <div class="badge" id="scoreBadge" style="display: none;">Distância: 0m • Nv 1 • Moedas: 0</div>
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <button id="topMenuBtn" class="btn-lulinha-menu" type="button" title="Abrir menu do LULINHA 3D" aria-label="Abrir Menu">
+            <img src="./icons/lulinha-badge.png" alt="Menu Lulinha" />
+          </button>
+          <div class="glass-pill badge" id="scoreBadge" style="display: none;">Distância: 0m • Nv 1 • Moedas: 0</div>
         </div>
         <div style="display: flex; gap: 8px;">
-          <button id="muteBtn" class="btn-icon" type="button" title="Silenciar efeitos sonoros">🔊</button>
-          <button id="pauseBtn" class="btn-icon" type="button" style="display: none;">⏸</button>
+          <button id="pauseBtn" class="glass-pill btn-icon" type="button" style="display: none;" aria-label="Pausar jogo">⏸</button>
         </div>
       </div>
-      <div id="viewerHint" class="hint" style="display: none;">Arraste para girar 360° • Veja os movimentos do Lulinha abaixo</div>
       <div id="milestoneToast" class="milestone-toast" style="display: none;"></div>
     </div>
 
-    <div id="menuOverlay" class="overlay">
-      <div class="card menu-card">
-        <img src="./icons/lulinha-badge.png" alt="Ícone do LULINHA 3D" class="menu-avatar" />
-        <h1>LULINHA 3D</h1>
+    <div id="menuOverlay" class="overlay menu-overlay">
+      <div class="glass-card menu-card">
+        <h1 class="brand-title">LULINHA <span>3D</span></h1>
         <p class="subtitle">Aventura no Sertão</p>
-        <p class="record-text" id="menuRecord">Recorde: 0m</p>
         <button id="playBtn" class="btn btn-primary btn-lg btn-play-cta" type="button">JOGAR AGORA</button>
       </div>
     </div>
 
     <div id="topMenuModal" class="overlay modal-backdrop" style="display: none;">
-      <div class="card info-card">
+      <div class="glass-card info-card">
         <div class="info-header">
-          <div style="display: flex; align-items: center; gap: 8px;">
+          <div style="display: flex; align-items: center; gap: 10px;">
             <img src="./icons/lulinha-badge.png" alt="LULINHA 3D" class="info-mini-avatar" />
             <h2>LULINHA 3D</h2>
           </div>
           <button id="closeTopMenuBtn" class="btn-close" type="button" aria-label="Fechar menu">✕</button>
         </div>
+
+        <div class="menu-quick-actions">
+          <button id="muteBtn" class="btn btn-glass-white btn-quick" type="button">🔊 Som: Ligado</button>
+          <button id="installBtn" class="btn btn-glass-red btn-quick" type="button">📲 Instalar App</button>
+        </div>
+        <p id="installHint" class="install-hint" style="display: none;"></p>
 
         <div class="tab-bar">
           <button id="tabRecordsBtn" class="btn btn-tab active" type="button">🏆 Recordes</button>
@@ -82,52 +93,37 @@
 
         <div id="panelAbout" class="tab-panel" style="display: none;">
           <p class="about-text">
-            Ajude o Lulinha a correr pelas estradas de terra do Sertão nordestino desviando de pedras, buracos, cactos, porteiras, galhos, vacas, jegues, bodes e carcarás!
+            Corra com o Lulinha pelas estradas de terra do Sertão nordestino desviando de pedras, buracos, cactos, porteiras, galhos, vacas, jegues, bodes e carcarás!
           </p>
           <div class="about-box">
-            <strong>📱 Celular:</strong> deslize ← → para trocar de faixa, ↑ para pular e ↓ para escorregar por baixo.<br />
+            <strong>📱 Celular:</strong> deslize ← → para trocar de trilha, ↑ para pular e ↓ para escorregar.<br />
             <strong>💻 PC:</strong> setas (ou W/A/S/D) e Espaço.<br />
-            <strong>🔥 Desafio:</strong> a velocidade e os obstáculos ficam mais difíceis a cada <strong>500 metros</strong>!
+            <strong>🔥 Desafio:</strong> velocidade e obstáculos ficam mais intensos a cada <strong>500 metros</strong>.
           </div>
         </div>
       </div>
     </div>
 
     <div id="pauseOverlay" class="overlay" style="display: none;">
-      <div class="card">
+      <div class="glass-card">
         <h2>Jogo Pausado</h2>
         <div class="card-actions">
           <button id="resumeBtn" class="btn btn-primary btn-lg" type="button">Continuar</button>
-          <button id="restartPauseBtn" class="btn btn-secondary btn-lg" type="button">Reiniciar</button>
-          <button id="backMenuPauseBtn" class="btn btn-secondary" type="button">Tela Inicial</button>
+          <button id="restartPauseBtn" class="btn btn-glass-white btn-lg" type="button">Reiniciar</button>
+          <button id="backMenuPauseBtn" class="btn btn-glass-white" type="button">Tela Inicial</button>
         </div>
       </div>
     </div>
 
     <div id="gameOverOverlay" class="overlay" style="display: none;">
-      <div class="card">
+      <div class="glass-card">
         <h2>Fim de Corrida!</h2>
         <p class="stat-line" id="finalStats">Distância: 0m • Moedas: 0</p>
         <p class="record-text" id="finalRecord">Recorde: 0m</p>
         <div class="card-actions">
           <button id="restartBtn" class="btn btn-primary btn-lg" type="button">JOGAR NOVAMENTE</button>
-          <button id="backMenuOverBtn" class="btn btn-secondary" type="button">Tela Inicial</button>
+          <button id="backMenuOverBtn" class="btn btn-glass-white" type="button">Tela Inicial</button>
         </div>
-      </div>
-    </div>
-
-    <div id="viewerControls">
-      <div id="viewerActionBar" style="display: none;">
-        <button class="btn btn-chip active" data-anim="idle" type="button">Parado</button>
-        <button class="btn btn-chip" data-anim="run" type="button">Correr</button>
-        <button class="btn btn-chip" data-anim="jump" type="button">Pular</button>
-        <button class="btn btn-chip" data-anim="slide" type="button">Escorregar</button>
-      </div>
-      <div class="viewer-main-row">
-        <button id="exportGlbBtn" class="btn btn-secondary" type="button" style="display: none;">Exportar GLB</button>
-        <button id="resetFrontBtn" class="btn btn-secondary" type="button" style="display: none;">Posição Frontal</button>
-        <button id="installBtn" class="btn btn-secondary" type="button" style="display: none;">Instalar App</button>
-        <button id="toggleViewerBtn" class="btn btn-primary" type="button">Visualizar 360°</button>
       </div>
     </div>
   </div>

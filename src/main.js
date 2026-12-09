@@ -5,7 +5,6 @@ import { ObstacleManager } from './world/ObstacleManager.js';
 import { LulinhaGLB } from './entities/LulinhaGLB.js';
 import { LulinhaController } from './entities/LulinhaController.js';
 import { TouchControls } from './input/TouchControls.js';
-import { CharacterViewer360 } from './ui/CharacterViewer360.js';
 import { SoundFX } from './audio/SoundFX.js';
 
 const canvas = document.getElementById('renderCanvas');
@@ -37,6 +36,7 @@ let gameState = 'menu'; // 'menu' | 'playing' | 'paused' | 'gameover'
 let isMuted = false;
 let isTopMenuOpen = false;
 
+const splashScreen = document.getElementById('splashScreen');
 const scoreBadge = document.getElementById('scoreBadge');
 const milestoneToast = document.getElementById('milestoneToast');
 const topMenuBtn = document.getElementById('topMenuBtn');
@@ -55,14 +55,12 @@ const muteBtn = document.getElementById('muteBtn');
 const menuOverlay = document.getElementById('menuOverlay');
 const pauseOverlay = document.getElementById('pauseOverlay');
 const gameOverOverlay = document.getElementById('gameOverOverlay');
-const menuRecord = document.getElementById('menuRecord');
 const finalStats = document.getElementById('finalStats');
 const finalRecord = document.getElementById('finalRecord');
-const viewerControls = document.getElementById('viewerControls');
 const installBtn = document.getElementById('installBtn');
+const installHint = document.getElementById('installHint');
 
 function refreshRecordStats() {
-  menuRecord.textContent = `Recorde: ${bestDistance}m`;
   if (statBestDist) statBestDist.textContent = `${bestDistance}m`;
   if (statBestCoins) statBestCoins.textContent = String(bestCoins);
   if (statBestLevel) statBestLevel.textContent = `Nv ${bestLevel}`;
@@ -83,11 +81,12 @@ function setTopMenuOpen(open) {
   isTopMenuOpen = Boolean(open);
   if (isTopMenuOpen) {
     refreshRecordStats();
+    if (installHint) installHint.style.display = 'none';
   }
   if (topMenuModal) {
     topMenuModal.style.display = isTopMenuOpen ? 'flex' : 'none';
   }
-  syncOverlays(viewer360.isActive);
+  syncOverlays();
 }
 
 topMenuBtn?.addEventListener('click', () => setTopMenuOpen(true));
@@ -98,11 +97,11 @@ topMenuModal?.addEventListener('click', (e) => {
 tabRecordsBtn?.addEventListener('click', () => setTopMenuTab('records'));
 tabAboutBtn?.addEventListener('click', () => setTopMenuTab('about'));
 
-muteBtn.addEventListener('click', () => {
+muteBtn?.addEventListener('click', () => {
   sfx.unlock();
   isMuted = !isMuted;
   sfx.setMuted(isMuted);
-  muteBtn.textContent = isMuted ? '🔇' : '🔊';
+  muteBtn.textContent = isMuted ? '🔇 Som: Mudo' : '🔊 Som: Ligado';
 });
 
 const appEl = document.getElementById('app') || canvas;
@@ -130,39 +129,28 @@ const controls = new TouchControls(appEl, {
   },
 });
 
-const viewer360 = new CharacterViewer360(canvas, lulinha, {
-  toggleBtn: document.getElementById('toggleViewerBtn'),
-  resetBtn: document.getElementById('resetFrontBtn'),
-  exportBtn: document.getElementById('exportGlbBtn'),
-  hintEl: document.getElementById('viewerHint'),
-  actionBar: document.getElementById('viewerActionBar'),
-  sfx,
-});
-
 let deferredInstallPrompt = null;
 
-function syncOverlays(inViewer) {
-  const showMenu = !inViewer && gameState === 'menu' && !isTopMenuOpen;
-  menuOverlay.style.display = showMenu ? 'flex' : 'none';
-  pauseOverlay.style.display = !inViewer && gameState === 'paused' ? 'flex' : 'none';
-  gameOverOverlay.style.display = !inViewer && gameState === 'gameover' && !isTopMenuOpen ? 'flex' : 'none';
-  pauseBtn.style.display = !inViewer && gameState === 'playing' ? 'inline-flex' : 'none';
+function syncOverlays() {
+  const isMenu = gameState === 'menu';
+  const isPlaying = gameState === 'playing';
+  const isOver = gameState === 'gameover';
 
-  const onMenuOrOver = !inViewer && (gameState === 'menu' || gameState === 'gameover');
+  if (splashScreen) {
+    splashScreen.style.display = isMenu ? 'block' : 'none';
+  }
+
+  menuOverlay.style.display = isMenu && !isTopMenuOpen ? 'flex' : 'none';
+  pauseOverlay.style.display = gameState === 'paused' ? 'flex' : 'none';
+  gameOverOverlay.style.display = isOver && !isTopMenuOpen ? 'flex' : 'none';
+  pauseBtn.style.display = isPlaying ? 'inline-flex' : 'none';
+
+  // Ícone do Lulinha no topo serve como Menu na tela inicial e fim de corrida
   if (topMenuBtn) {
-    topMenuBtn.style.display = onMenuOrOver ? 'inline-flex' : 'none';
+    topMenuBtn.style.display = (isMenu || isOver) ? 'inline-flex' : 'none';
   }
   if (scoreBadge) {
-    scoreBadge.style.display = !onMenuOrOver ? 'block' : 'none';
-  }
-
-  viewerControls.style.display =
-    !isTopMenuOpen && (inViewer || gameState === 'menu' || gameState === 'gameover') ? 'flex' : 'none';
-  if (installBtn) {
-    installBtn.style.display =
-      !inViewer && !isTopMenuOpen && deferredInstallPrompt && (gameState === 'menu' || gameState === 'gameover')
-        ? 'inline-flex'
-        : 'none';
+    scoreBadge.style.display = isPlaying || gameState === 'paused' ? 'block' : 'none';
   }
 }
 
@@ -175,29 +163,41 @@ if ('serviceWorker' in navigator) {
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
   deferredInstallPrompt = e;
-  syncOverlays(viewer360.isActive);
+  if (installBtn) {
+    installBtn.textContent = '📲 Instalar App';
+  }
 });
 
-if (installBtn) {
-  installBtn.addEventListener('click', async () => {
-    if (!deferredInstallPrompt) return;
+installBtn?.addEventListener('click', async () => {
+  if (deferredInstallPrompt) {
     deferredInstallPrompt.prompt();
     await deferredInstallPrompt.userChoice;
     deferredInstallPrompt = null;
-    syncOverlays(viewer360.isActive);
-  });
-}
+    if (installHint) installHint.style.display = 'none';
+    return;
+  }
+  if (installHint) {
+    const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone;
+    installHint.textContent = isStandalone
+      ? 'O app LULINHA 3D já está instalado neste dispositivo!'
+      : 'No celular, toque em Compartilhar (iPhone) ou no menu ⋮ do navegador (Android) e escolha "Adicionar à tela inicial".';
+    installHint.style.display = 'block';
+  }
+});
 
 window.addEventListener('appinstalled', () => {
   deferredInstallPrompt = null;
-  syncOverlays(viewer360.isActive);
+  if (installHint) {
+    installHint.textContent = 'App instalado com sucesso!';
+    installHint.style.display = 'block';
+  }
 });
 
 function setGameState(nextState) {
   gameState = nextState;
-  syncOverlays(viewer360.isActive);
+  syncOverlays();
 
-  if (nextState === 'menu' && !viewer360.isActive) {
+  if (nextState === 'menu') {
     lulinha.setState('idle');
   }
 }
@@ -251,9 +251,8 @@ document.getElementById('resumeBtn').addEventListener('click', () => setGameStat
 setGameState('menu');
 
 game.start((deltaTime) => {
-  const inViewer = viewer360.isActive;
-  const isPlaying = gameState === 'playing' && !inViewer && !isTopMenuOpen;
-  syncOverlays(inViewer);
+  const isPlaying = gameState === 'playing' && !isTopMenuOpen;
+  syncOverlays();
   controls.setEnabled(isPlaying);
 
   if (milestoneTimer > 0) {
@@ -335,11 +334,6 @@ game.start((deltaTime) => {
     );
 
     scoreBadge.textContent = `Distância: ${Math.floor(distance)}m • Nv ${tier} • Moedas: ${coinsCount}`;
-  } else if (inViewer) {
-    lulinha.root.position.x = 0;
-    lulinha.root.position.y = 0;
-    lulinha.setLean(0);
-    lulinha.setState(viewer360.previewState || 'idle');
   } else if (gameState === 'menu') {
     lulinha.root.rotation.y = Math.PI;
     lulinha.setState('idle');
@@ -349,10 +343,8 @@ game.start((deltaTime) => {
   }
 
   lulinha.update(deltaTime);
-  followCamera.update(deltaTime, lulinha, inViewer || gameState === 'menu');
-  if (inViewer) {
-    viewer360.update(deltaTime);
-  } else if (gameState !== 'menu') {
+  followCamera.update(deltaTime, lulinha, gameState === 'menu');
+  if (gameState !== 'menu') {
     lulinha.root.rotation.y += (0 - lulinha.root.rotation.y) * Math.min(1, deltaTime * 12);
   }
 });
