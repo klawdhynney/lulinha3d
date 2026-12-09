@@ -2,20 +2,22 @@ import { GLTF2Export } from '@babylonjs/serializers/glTF';
 
 /**
  * Modo de visualização 360° do personagem Lulinha, separado da jogabilidade.
- * - Ao ativar, gira o Lulinha para a posição frontal (olhando para a câmera) e ativa a pose Idle.
- * - Permite girar livremente 360° por toque (Android/iPhone) ou mouse (PC).
- * - Preserva a câmera principal do jogo e retorna suavemente para a direção de corrida ao sair.
+ * - Permite girar livremente 360° por toque ou mouse.
+ * - Oferece pré-visualização das animações naturais (Parado, Correr, Pular, Escorregar).
  */
 export class CharacterViewer360 {
-  constructor(canvas, lulinha, { toggleBtn, resetBtn, exportBtn, hintEl }) {
+  constructor(canvas, lulinha, { toggleBtn, resetBtn, exportBtn, hintEl, actionBar, sfx }) {
     this.canvas = canvas;
     this.lulinha = lulinha;
     this.toggleBtn = toggleBtn;
     this.resetBtn = resetBtn;
     this.exportBtn = exportBtn;
     this.hintEl = hintEl;
+    this.actionBar = actionBar;
+    this.sfx = sfx;
 
     this.isActive = false;
+    this.previewState = 'idle';
     this._isDragging = false;
     this._lastX = 0;
     this._frontRotationY = Math.PI; // Olhando de frente para a câmera (que está em -Z)
@@ -26,14 +28,46 @@ export class CharacterViewer360 {
     this._updateUI();
   }
 
+  _setPreviewState(stateName) {
+    this.previewState = stateName;
+    if (this.lulinha.replayState) {
+      this.lulinha.replayState(stateName);
+    } else {
+      this.lulinha.setState(stateName);
+    }
+
+    if (this.actionBar) {
+      this.actionBar.querySelectorAll('[data-anim]').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.anim === stateName);
+      });
+    }
+
+    if (stateName === 'jump') {
+      this.sfx?.unlock();
+      this.sfx?.playJump();
+    } else if (stateName === 'slide') {
+      this.sfx?.unlock();
+      this.sfx?.playSlide();
+    }
+  }
+
   _bindEvents() {
     this.toggleBtn.addEventListener('click', () => {
+      this.sfx?.unlock();
       this.setActive(!this.isActive);
     });
 
     this.resetBtn.addEventListener('click', () => {
       this._targetRotationY = this._frontRotationY;
     });
+
+    if (this.actionBar) {
+      this.actionBar.querySelectorAll('[data-anim]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this._setPreviewState(btn.dataset.anim);
+        });
+      });
+    }
 
     if (this.exportBtn) {
       this.exportBtn.addEventListener('click', async () => {
@@ -102,13 +136,15 @@ export class CharacterViewer360 {
   setActive(active) {
     this.isActive = active;
     this._isDragging = false;
+    this.lulinha.setLoopPreview?.(active);
 
     if (active) {
       this._targetRotationY = this._frontRotationY;
-      this.lulinha.setState('idle');
+      this._setPreviewState('idle');
     } else {
       this._targetRotationY = 0;
-      this.lulinha.setState('run');
+      this.previewState = 'idle';
+      this.lulinha.setState('idle');
     }
 
     this._updateUI();
@@ -117,6 +153,9 @@ export class CharacterViewer360 {
   _updateUI() {
     this.toggleBtn.textContent = this.isActive ? 'Voltar ao Jogo' : 'Visualizar 360°';
     this.resetBtn.style.display = this.isActive ? 'inline-flex' : 'none';
+    if (this.actionBar) {
+      this.actionBar.style.display = this.isActive ? 'flex' : 'none';
+    }
     if (this.exportBtn) {
       this.exportBtn.style.display = this.isActive ? 'inline-flex' : 'none';
     }

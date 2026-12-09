@@ -1,5 +1,6 @@
 import {
   Engine,
+  Constants,
   Scene,
   Vector3,
   Color4,
@@ -19,13 +20,15 @@ export class GameEngine {
   constructor(canvas) {
     this.canvas = canvas;
 
-    this.engine = new Engine(this.canvas, true, {
+    const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    this.engine = new Engine(this.canvas, !isMobile, {
       preserveDrawingBuffer: false,
       stencil: false,
-      powerPreference: 'high-performance',
+      powerPreference: isMobile ? 'default' : 'high-performance',
+      failIfMajorPerformanceCaveat: false,
     });
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2);
     this.engine.setHardwareScalingLevel(1 / dpr);
 
     this.scene = new Scene(this.engine);
@@ -62,8 +65,8 @@ export class GameEngine {
       this.scene,
       data,
       1,
-      Engine.TEXTUREFORMAT_RGBA,
-      Engine.TEXTURETYPE_UNSIGNED_INT,
+      Constants.TEXTUREFORMAT_RGBA,
+      Constants.TEXTURETYPE_UNSIGNED_BYTE,
       false,
       false,
       Texture.BILINEAR_SAMPLINGMODE

@@ -8,10 +8,12 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="LULINHA 3D" />
-  <link rel="manifest" href="/manifest.webmanifest" />
-  <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
-  <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
-  <title>LULINHA (RUN3D)</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/png" sizes="64x64" href="./favicon.png" />
+  <link rel="shortcut icon" type="image/png" href="./favicon.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <title>LULINHA 3D</title>
   <link rel="stylesheet" href="/src/styles/main.css" />
 </head>
 <body>
@@ -19,21 +21,75 @@
     <canvas id="renderCanvas"></canvas>
     <div id="hud">
       <div class="hud-top">
-        <div class="badge" id="scoreBadge">Distância: 0m • Moedas: 0</div>
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <button id="topMenuBtn" class="btn-icon btn-menu-pill" type="button" title="Recordes e Sobre o Jogo">☰ Menu</button>
+          <div class="badge" id="scoreBadge" style="display: none;">Distância: 0m • Nv 1 • Moedas: 0</div>
+        </div>
         <div style="display: flex; gap: 8px;">
-          <button id="muteBtn" class="btn-icon" type="button" title="Silenciar som e voz">🔊</button>
+          <button id="muteBtn" class="btn-icon" type="button" title="Silenciar efeitos sonoros">🔊</button>
           <button id="pauseBtn" class="btn-icon" type="button" style="display: none;">⏸</button>
         </div>
       </div>
-      <div id="viewerHint" class="hint" style="display: none;">Arraste para girar o Lulinha 360°</div>
+      <div id="viewerHint" class="hint" style="display: none;">Arraste para girar 360° • Veja os movimentos do Lulinha abaixo</div>
+      <div id="milestoneToast" class="milestone-toast" style="display: none;"></div>
     </div>
 
     <div id="menuOverlay" class="overlay">
-      <div class="card">
-        <h1>LULINHA</h1>
-        <p class="subtitle">RUN3D • Sertão Nordestino</p>
+      <div class="card menu-card">
+        <img src="./icons/lulinha-badge.png" alt="Ícone do LULINHA 3D" class="menu-avatar" />
+        <h1>LULINHA 3D</h1>
+        <p class="subtitle">Aventura no Sertão</p>
         <p class="record-text" id="menuRecord">Recorde: 0m</p>
-        <button id="playBtn" class="btn btn-primary btn-lg" type="button">Jogar</button>
+        <button id="playBtn" class="btn btn-primary btn-lg btn-play-cta" type="button">JOGAR AGORA</button>
+      </div>
+    </div>
+
+    <div id="topMenuModal" class="overlay modal-backdrop" style="display: none;">
+      <div class="card info-card">
+        <div class="info-header">
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <img src="./icons/lulinha-badge.png" alt="LULINHA 3D" class="info-mini-avatar" />
+            <h2>LULINHA 3D</h2>
+          </div>
+          <button id="closeTopMenuBtn" class="btn-close" type="button" aria-label="Fechar menu">✕</button>
+        </div>
+
+        <div class="tab-bar">
+          <button id="tabRecordsBtn" class="btn btn-tab active" type="button">🏆 Recordes</button>
+          <button id="tabAboutBtn" class="btn btn-tab" type="button">🌵 Sobre o Jogo</button>
+        </div>
+
+        <div id="panelRecords" class="tab-panel">
+          <div class="stat-grid">
+            <div class="stat-box">
+              <span class="stat-label">Melhor Distância</span>
+              <strong class="stat-val" id="statBestDist">0m</strong>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Máx. Moedas</span>
+              <strong class="stat-val" id="statBestCoins">0</strong>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Maior Nível</span>
+              <strong class="stat-val" id="statBestLevel">Nv 1</strong>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Corridas</span>
+              <strong class="stat-val" id="statTotalRuns">0</strong>
+            </div>
+          </div>
+        </div>
+
+        <div id="panelAbout" class="tab-panel" style="display: none;">
+          <p class="about-text">
+            Ajude o Lulinha a correr pelas estradas de terra do Sertão nordestino desviando de pedras, buracos, cactos, porteiras, galhos, vacas, jegues, bodes e carcarás!
+          </p>
+          <div class="about-box">
+            <strong>📱 Celular:</strong> deslize ← → para trocar de faixa, ↑ para pular e ↓ para escorregar por baixo.<br />
+            <strong>💻 PC:</strong> setas (ou W/A/S/D) e Espaço.<br />
+            <strong>🔥 Desafio:</strong> a velocidade e os obstáculos ficam mais difíceis a cada <strong>500 metros</strong>!
+          </div>
+        </div>
       </div>
     </div>
 
@@ -43,6 +99,7 @@
         <div class="card-actions">
           <button id="resumeBtn" class="btn btn-primary btn-lg" type="button">Continuar</button>
           <button id="restartPauseBtn" class="btn btn-secondary btn-lg" type="button">Reiniciar</button>
+          <button id="backMenuPauseBtn" class="btn btn-secondary" type="button">Tela Inicial</button>
         </div>
       </div>
     </div>
@@ -52,17 +109,28 @@
         <h2>Fim de Corrida!</h2>
         <p class="stat-line" id="finalStats">Distância: 0m • Moedas: 0</p>
         <p class="record-text" id="finalRecord">Recorde: 0m</p>
-        <button id="restartBtn" class="btn btn-primary btn-lg" type="button">Jogar Novamente</button>
+        <div class="card-actions">
+          <button id="restartBtn" class="btn btn-primary btn-lg" type="button">JOGAR NOVAMENTE</button>
+          <button id="backMenuOverBtn" class="btn btn-secondary" type="button">Tela Inicial</button>
+        </div>
       </div>
     </div>
+
     <div id="viewerControls">
-      <button id="exportGlbBtn" class="btn btn-secondary" type="button" style="display: none;">Exportar GLB</button>
-      <button id="resetFrontBtn" class="btn btn-secondary" type="button" style="display: none;">Posição Frontal</button>
-      <button id="installBtn" class="btn btn-secondary" type="button" style="display: none;">Instalar App</button>
-      <button id="toggleViewerBtn" class="btn btn-primary" type="button">Visualizar 360°</button>
+      <div id="viewerActionBar" style="display: none;">
+        <button class="btn btn-chip active" data-anim="idle" type="button">Parado</button>
+        <button class="btn btn-chip" data-anim="run" type="button">Correr</button>
+        <button class="btn btn-chip" data-anim="jump" type="button">Pular</button>
+        <button class="btn btn-chip" data-anim="slide" type="button">Escorregar</button>
+      </div>
+      <div class="viewer-main-row">
+        <button id="exportGlbBtn" class="btn btn-secondary" type="button" style="display: none;">Exportar GLB</button>
+        <button id="resetFrontBtn" class="btn btn-secondary" type="button" style="display: none;">Posição Frontal</button>
+        <button id="installBtn" class="btn btn-secondary" type="button" style="display: none;">Instalar App</button>
+        <button id="toggleViewerBtn" class="btn btn-primary" type="button">Visualizar 360°</button>
+      </div>
     </div>
   </div>
   <script type="module" src="/src/main.js"></script>
 </body>
 </html>
-

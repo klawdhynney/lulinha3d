@@ -11,7 +11,7 @@ function walkDir(dir, baseDir = dir) {
     } else {
       const rel = path.relative(baseDir, full).replace(/\\/g, '/');
       if (rel !== 'sw.js') {
-        results.push('/' + rel);
+        results.push('./' + rel);
       }
     }
   }
@@ -27,7 +27,7 @@ function pwaPrecachePlugin() {
       const swPath = path.join(distDir, 'sw.js');
       if (!fs.existsSync(swPath)) return;
 
-      const urls = ['/', ...walkDir(distDir)];
+      const urls = ['./', ...walkDir(distDir)];
       const version = `run3d-${Date.now().toString(36)}`;
       let swSource = fs.readFileSync(swPath, 'utf8');
       swSource = swSource.replace(
@@ -44,6 +44,14 @@ function pwaPrecachePlugin() {
 }
 
 export default defineConfig({
+  base: './',
   plugins: [pwaPrecachePlugin()],
+  server: {
+    host: true,
+    port: 5173,
+  },
+  preview: {
+    host: true,
+    port: 4173,
+  },
 });
-

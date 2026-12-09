@@ -515,13 +515,6 @@ export class Lulinha {
       targetRightArmX = -1.3;
       targetBodyRotX = -1.35;
       targetBodyY = 0.3;
-    } else if (this.state === 'celebrate') {
-      const bounce = Math.abs(Math.sin(this._time * 0.8)) * 0.14;
-      targetLeftArmX = -2.2 + Math.sin(this._time) * 0.25;
-      targetRightArmX = -2.2 - Math.sin(this._time) * 0.25;
-      targetBodyRotX = -0.04;
-      targetBodyY = 0.72 + bounce;
-      targetHeadRotY = Math.sin(this._time * 0.6) * 0.15;
     }
 
     // Reação corporal de susto em quase colisão

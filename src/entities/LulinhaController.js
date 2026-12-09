@@ -1,6 +1,6 @@
 /**
- * Controla a movimentação do Lulinha nas 3 pistas (-2.2, 0, +2.2),
- * além de pulo com gravidade e deslize temporizado.
+ * Controla a movimentação ágil do Lulinha nas 3 trilhas (-2.2, 0, +2.2),
+ * com pulo calibrado para altura infantil e escorregão baixo para passar sob obstáculos.
  */
 export class LulinhaController {
   constructor(lulinha) {
@@ -12,12 +12,12 @@ export class LulinhaController {
 
     this._y = 0;
     this._velocityY = 0;
-    this._gravity = -32;
-    this._jumpForce = 12.5;
+    this._gravity = -36;
+    this._jumpForce = 11.6;
     this._isGrounded = true;
 
     this._slideTimer = 0;
-    this._slideDuration = 0.65;
+    this._slideDuration = 0.68;
   }
 
   moveLeft() {
@@ -43,11 +43,11 @@ export class LulinhaController {
 
   slide() {
     if (!this._isGrounded) {
-      // Queda rápida se deslizar no ar
-      this._velocityY = Math.min(this._velocityY, -18);
+      // Queda rápida direta para o escorregão ao acionar no ar
+      this._velocityY = Math.min(this._velocityY, -21);
     }
     this._slideTimer = this._slideDuration;
-    this.lulinha.setState('slide');
+    this.lulinha.setState('slide', true);
   }
 
   resetPosition() {
@@ -62,11 +62,11 @@ export class LulinhaController {
     this.lulinha.setState('run');
   }
 
-  update(deltaTime) {
-    // Troca suave de faixa com inclinação corporal proporcional
+  update(deltaTime, onLand = null) {
+    // Troca responsiva de faixa com leve inclinação
     const targetX = this.laneIndex * this.laneWidth;
     const diffX = targetX - this._currentX;
-    const lerpFactor = Math.min(1, deltaTime * 14);
+    const lerpFactor = Math.min(1, deltaTime * 15);
     this._currentX += diffX * lerpFactor;
     this.lulinha.root.position.x = this._currentX;
     this.lulinha.setLean(diffX * 0.16);
@@ -80,6 +80,7 @@ export class LulinhaController {
         this._y = 0;
         this._velocityY = 0;
         this._isGrounded = true;
+        onLand?.(this._currentX);
         if (this._slideTimer <= 0) {
           this.lulinha.setState('run');
         }
@@ -87,7 +88,7 @@ export class LulinhaController {
     }
     this.lulinha.root.position.y = this._y;
 
-    // Temporizador do deslize
+    // Temporizador do escorregão
     if (this._slideTimer > 0) {
       this._slideTimer -= deltaTime;
       if (this._slideTimer <= 0 && this._isGrounded) {
@@ -96,4 +97,3 @@ export class LulinhaController {
     }
   }
 }
-

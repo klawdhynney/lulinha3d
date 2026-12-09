@@ -11,9 +11,13 @@ export class TouchControls {
     this._startX = 0;
     this._startY = 0;
     this._tracking = false;
-    this._minSwipeDistance = 20; // px para resposta rápida no celular
+    this._minSwipeDistance = 16; // px para resposta rápida no celular
 
     this._bindEvents();
+  }
+
+  _isUiTarget(target) {
+    return Boolean(target && target.closest && target.closest('button, a, .card'));
   }
 
   _handleStart(x, y) {
@@ -53,13 +57,14 @@ export class TouchControls {
   _bindEvents() {
     // TouchEvents nativos garantem funcionamento no Safari (iPhone) e Chrome (Android)
     this._onTouchStart = (e) => {
-      if (!this.enabled || e.touches.length === 0) return;
+      if (!this.enabled || e.touches.length === 0 || this._isUiTarget(e.target)) return;
       e.preventDefault();
       this._handleStart(e.touches[0].clientX, e.touches[0].clientY);
     };
 
     this._onTouchMove = (e) => {
       if (!this.enabled || e.touches.length === 0) return;
+      if (!this._tracking) return;
       e.preventDefault();
       this._handleMove(e.touches[0].clientX, e.touches[0].clientY);
     };
@@ -73,7 +78,7 @@ export class TouchControls {
 
     // PointerEvents para mouse no computador
     this._onPointerDown = (e) => {
-      if (e.pointerType === 'touch') return;
+      if (e.pointerType === 'touch' || this._isUiTarget(e.target)) return;
       this._handleStart(e.clientX, e.clientY);
     };
 
