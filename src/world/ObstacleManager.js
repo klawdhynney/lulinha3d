@@ -1,11 +1,25 @@
-import {
-  TransformNode,
-  MeshBuilder,
-  StandardMaterial,
-  DynamicTexture,
-  Color3,
-  Vector3,
-} from '@babylonjs/core';
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js';
+import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder.pure.js';
+import { CreateCapsule } from '@babylonjs/core/Meshes/Builders/capsuleBuilder.pure.js';
+import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder.pure.js';
+import { CreateDisc } from '@babylonjs/core/Meshes/Builders/discBuilder.pure.js';
+import { CreatePolyhedron } from '@babylonjs/core/Meshes/Builders/polyhedronBuilder.pure.js';
+import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder.pure.js';
+import { CreateTorus } from '@babylonjs/core/Meshes/Builders/torusBuilder.pure.js';
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js';
+import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture.js';
+import { Color3 } from '@babylonjs/core/Maths/math.color.pure.js';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector.pure.js';
+
+const MeshBuilder = {
+  CreateBox,
+  CreateCapsule,
+  CreateCylinder,
+  CreateDisc,
+  CreatePolyhedron,
+  CreateSphere,
+  CreateTorus,
+};
 
 const OBS_TYPES = [
   'rock',
@@ -64,8 +78,9 @@ export class ObstacleManager {
   }
 
   _buildCowHideTexture() {
-    const tex = new DynamicTexture('cowHideTex', { width: 256, height: 256 }, this.scene, true);
+    const tex = new DynamicTexture('cowHideTex', { width: 512, height: 512 }, this.scene, true);
     const ctx = tex.getContext();
+    ctx.scale(2, 2);
     ctx.fillStyle = '#efe5d2';
     ctx.fillRect(0, 0, 256, 256);
 
@@ -95,13 +110,15 @@ export class ObstacleManager {
     vGrad.addColorStop(1, 'rgba(65, 38, 18, 0.22)');
     ctx.fillStyle = vGrad;
     ctx.fillRect(0, 0, 256, 256);
+    tex.anisotropicFilteringLevel = 4;
     tex.update();
     return tex;
   }
 
   _buildDonkeyHideTexture() {
-    const tex = new DynamicTexture('donkeyHideTex', { width: 256, height: 256 }, this.scene, true);
+    const tex = new DynamicTexture('donkeyHideTex', { width: 512, height: 512 }, this.scene, true);
     const ctx = tex.getContext();
+    ctx.scale(2, 2);
     ctx.fillStyle = '#8b8178';
     ctx.fillRect(0, 0, 256, 256);
 
@@ -116,13 +133,15 @@ export class ObstacleManager {
     ctx.fillStyle = 'rgba(42, 36, 33, 0.85)';
     ctx.fillRect(0, 18, 256, 16);
     ctx.fillRect(108, 0, 18, 145);
+    tex.anisotropicFilteringLevel = 4;
     tex.update();
     return tex;
   }
 
   _buildGoatHideTexture() {
-    const tex = new DynamicTexture('goatHideTex', { width: 256, height: 256 }, this.scene, true);
+    const tex = new DynamicTexture('goatHideTex', { width: 512, height: 512 }, this.scene, true);
     const ctx = tex.getContext();
+    ctx.scale(2, 2);
     ctx.fillStyle = '#f2eadc';
     ctx.fillRect(0, 0, 256, 256);
     ctx.fillStyle = '#8f4d24';
@@ -130,6 +149,7 @@ export class ObstacleManager {
     ctx.beginPath();
     ctx.ellipse(175, 110, 48, 38, 0.3, 0, Math.PI * 2);
     ctx.fill();
+    tex.anisotropicFilteringLevel = 4;
     tex.update();
     return tex;
   }
@@ -332,24 +352,41 @@ export class ObstacleManager {
 
   _buildRock(idx) {
     const root = new TransformNode(`rockObs_${idx}`, this.scene);
-    this._addShadow(root, `rockSh_${idx}`, 0.95, 0.85);
+    this._addShadow(root, `rockSh_${idx}`, 0.96, 0.84);
 
-    const main = MeshBuilder.CreateSphere(`rockMain_${idx}`, { diameter: 1.32, segments: 5 }, this.scene);
+    // Poliedros facetados (flat-shaded) evitam faixas de sombreamento suave nas interseções
+    const main = MeshBuilder.CreatePolyhedron(
+      `rockMain_${idx}`,
+      { type: 2, size: 0.56, flat: true },
+      this.scene
+    );
     main.material = this._materials.rockA;
     main.parent = root;
-    main.scaling = new Vector3(1.18, 0.68, 1.0);
-    main.position = new Vector3(0, 0.32, 0);
+    main.scaling = new Vector3(1.22, 0.72, 1.04);
+    main.rotation = new Vector3(0.12, 0.45, -0.08);
+    main.position = new Vector3(-0.08, 0.34, 0);
 
-    const side = MeshBuilder.CreateSphere(`rockSide_${idx}`, { diameter: 0.82, segments: 5 }, this.scene);
+    const side = MeshBuilder.CreatePolyhedron(
+      `rockSide_${idx}`,
+      { type: 3, size: 0.34, flat: true },
+      this.scene
+    );
     side.material = this._materials.rockB;
     side.parent = root;
-    side.scaling = new Vector3(1.05, 0.62, 0.92);
-    side.position = new Vector3(0.42, 0.2, -0.18);
+    side.scaling = new Vector3(1.08, 0.76, 0.96);
+    side.rotation = new Vector3(-0.18, 1.1, 0.22);
+    side.position = new Vector3(0.56, 0.22, -0.22);
 
-    const pebble = MeshBuilder.CreateSphere(`rockPebble_${idx}`, { diameter: 0.46, segments: 4 }, this.scene);
+    const pebble = MeshBuilder.CreatePolyhedron(
+      `rockPebble_${idx}`,
+      { type: 1, size: 0.2, flat: true },
+      this.scene
+    );
     pebble.material = this._materials.rockB;
     pebble.parent = root;
-    pebble.position = new Vector3(-0.52, 0.14, 0.24);
+    pebble.scaling = new Vector3(1.15, 0.75, 1.0);
+    pebble.rotation = new Vector3(0.25, 0.6, 0.15);
+    pebble.position = new Vector3(-0.62, 0.12, 0.28);
 
     return { node: root };
   }

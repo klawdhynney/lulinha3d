@@ -2,7 +2,8 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="description" content="Corra com o Lulinha pelas estradas de terra do Sertão nordestino desviando de pedras, cactos, animais e obstáculos em LULINHA 3D." />
   <meta name="theme-color" content="#ff1f2d" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -17,11 +18,12 @@
   <link rel="stylesheet" href="/src/styles/main.css" />
 </head>
 <body>
-  <div id="app">
-    <canvas id="renderCanvas"></canvas>
+  <main id="app">
+    <canvas id="renderCanvas" tabindex="0" aria-label="Cena 3D do jogo LULINHA 3D"></canvas>
 
     <!-- Arte hiper-realista exibida apenas na tela inicial antes da partida -->
     <div id="splashScreen" class="splash-screen">
+      <img src="./images/splash-sertao.jpg" alt="" aria-hidden="true" class="splash-bg-blur" />
       <img src="./images/splash-sertao.jpg" alt="Cenário hiper-realista do LULINHA 3D no Sertão" class="splash-art" />
       <div class="splash-vignette"></div>
     </div>
@@ -38,6 +40,7 @@
           <button id="pauseBtn" class="glass-pill btn-icon" type="button" style="display: none;" aria-label="Pausar jogo">⏸</button>
         </div>
       </div>
+      <div id="onboardingHint" class="onboarding-hint" style="display: none;" aria-live="polite"></div>
       <div id="milestoneToast" class="milestone-toast" style="display: none;"></div>
     </div>
 
@@ -46,15 +49,20 @@
         <h1 class="brand-title">LULINHA <span>3D</span></h1>
         <p class="subtitle">Aventura no Sertão</p>
         <button id="playBtn" class="btn btn-primary btn-lg btn-play-cta" type="button">JOGAR AGORA</button>
+        <div class="menu-controls" aria-label="Controles do jogo">
+          <span>📱 Deslize ← → ↑ ↓</span>
+          <span>💻 Setas / WASD / Espaço</span>
+          <span>⏸ Esc / P pausa</span>
+        </div>
       </div>
     </div>
 
-    <div id="topMenuModal" class="overlay modal-backdrop" style="display: none;">
+    <div id="topMenuModal" class="overlay modal-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="topMenuTitle">
       <div class="glass-card info-card">
         <div class="info-header">
           <div style="display: flex; align-items: center; gap: 10px;">
             <img src="./icons/lulinha-badge.png" alt="LULINHA 3D" class="info-mini-avatar" />
-            <h2>LULINHA 3D</h2>
+            <h2 id="topMenuTitle">LULINHA 3D</h2>
           </div>
           <button id="closeTopMenuBtn" class="btn-close" type="button" aria-label="Fechar menu">✕</button>
         </div>
@@ -65,9 +73,9 @@
         </div>
         <p id="installHint" class="install-hint" style="display: none;"></p>
 
-        <div class="tab-bar">
-          <button id="tabRecordsBtn" class="btn btn-tab active" type="button">🏆 Recordes</button>
-          <button id="tabAboutBtn" class="btn btn-tab" type="button">🌵 Sobre o Jogo</button>
+        <div class="tab-bar" role="tablist" aria-label="Informações do jogo">
+          <button id="tabRecordsBtn" class="btn btn-tab active" type="button" role="tab" aria-selected="true">🏆 Recordes</button>
+          <button id="tabAboutBtn" class="btn btn-tab" type="button" role="tab" aria-selected="false">🌵 Sobre o Jogo</button>
         </div>
 
         <div id="panelRecords" class="tab-panel">
@@ -97,7 +105,7 @@
           </p>
           <div class="about-box">
             <strong>📱 Celular:</strong> deslize ← → para trocar de trilha, ↑ para pular e ↓ para escorregar.<br />
-            <strong>💻 PC:</strong> setas (ou W/A/S/D) e Espaço.<br />
+            <strong>💻 PC:</strong> setas (ou W/A/S/D), Espaço e Esc/P para pausar.<br />
             <strong>🔥 Desafio:</strong> velocidade e obstáculos ficam mais intensos a cada <strong>500 metros</strong>.
           </div>
         </div>
@@ -126,7 +134,7 @@
         </div>
       </div>
     </div>
-  </div>
+  </main>
   <script type="module" src="/src/main.js"></script>
 </body>
 </html>

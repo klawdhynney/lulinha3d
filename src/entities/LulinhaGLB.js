@@ -1,14 +1,12 @@
-import {
-  TransformNode,
-  SceneLoader,
-  MeshBuilder,
-  StandardMaterial,
-  DynamicTexture,
-  Color3,
-  Vector3,
-  AnimationPropertiesOverride,
-} from '@babylonjs/core';
-import '@babylonjs/loaders/glTF';
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js';
+import { ImportMeshAsync } from '@babylonjs/core/Loading/sceneLoader.js';
+import { CreateDisc } from '@babylonjs/core/Meshes/Builders/discBuilder.pure.js';
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js';
+import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture.js';
+import { Color3 } from '@babylonjs/core/Maths/math.color.pure.js';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector.pure.js';
+import { AnimationPropertiesOverride } from '@babylonjs/core/Animations/animationPropertiesOverride.js';
+import '@babylonjs/loaders/glTF/2.0/glTFLoader.js';
 import { Lulinha } from './Lulinha.js';
 
 /**
@@ -31,6 +29,7 @@ export class LulinhaGLB {
     this._nearMissTimer = 0;
     this._runSpeed = 16;
     this._loaded = false;
+    this._isPaused = false;
     this._animations = new Map();
     this._currentAnim = null;
     this._morphMap = new Map();
@@ -50,7 +49,7 @@ export class LulinhaGLB {
       this.scene.animationPropertiesOverride.blendingSpeed = 0.2;
     }
 
-    this._loadModel();
+    this.ready = this._loadModel();
     this._createContactShadow();
   }
 
@@ -74,7 +73,7 @@ export class LulinhaGLB {
     mat.disableLighting = true;
     mat.useAlphaFromDiffuseTexture = true;
 
-    const disc = MeshBuilder.CreateDisc('lulinhaShadow', { radius: 0.62, tessellation: 18 }, this.scene);
+    const disc = CreateDisc('lulinhaShadow', { radius: 0.62, tessellation: 18 }, this.scene);
     disc.material = mat;
     disc.rotation.x = Math.PI / 2;
     disc.position = new Vector3(0, 0.018, 0);
@@ -96,7 +95,7 @@ export class LulinhaGLB {
 
   async _loadModel() {
     try {
-      const result = await SceneLoader.ImportMeshAsync('', './models/', 'lulinha.glb', this.scene);
+      const result = await ImportMeshAsync('lulinha.glb', this.scene, { rootUrl: './models/' });
       const gltfRoot = result.meshes[0];
       gltfRoot.parent = this.root;
       this._visualRoot = gltfRoot;
@@ -125,6 +124,13 @@ export class LulinhaGLB {
       }
 
       for (const mesh of result.meshes) {
+        if (mesh.material?.getActiveTextures) {
+          for (const tex of mesh.material.getActiveTextures()) {
+            if (tex && typeof tex.anisotropicFilteringLevel === 'number') {
+              tex.anisotropicFilteringLevel = 8;
+            }
+          }
+        }
         if (mesh.morphTargetManager) {
           for (let i = 0; i < mesh.morphTargetManager.numTargets; i++) {
             const target = mesh.morphTargetManager.getTarget(i);
@@ -189,8 +195,21 @@ export class LulinhaGLB {
 
     const loop = key === 'run' || key === 'idle' || (this._loopPreview && key === 'slide');
     const speedRatio = this._getSpeedRatio(key);
+    this._isPaused = false;
     next.start(loop, speedRatio, next.from, next.to, false);
     this._currentAnim = next;
+  }
+
+  setPaused(paused) {
+    const nextPaused = Boolean(paused);
+    if (this._isPaused === nextPaused) return;
+    this._isPaused = nextPaused;
+    if (!this._currentAnim) return;
+    if (nextPaused) {
+      this._currentAnim.pause();
+    } else if (this._currentAnim.isPaused) {
+      this._currentAnim.restart();
+    }
   }
 
   setState(newState, forceRestart = false) {

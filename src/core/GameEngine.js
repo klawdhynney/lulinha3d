@@ -1,16 +1,13 @@
-import {
-  Engine,
-  Constants,
-  Scene,
-  Vector3,
-  Color4,
-  Color3,
-  HemisphericLight,
-  DirectionalLight,
-  FreeCamera,
-  RawCubeTexture,
-  Texture,
-} from '@babylonjs/core';
+import { Engine } from '@babylonjs/core/Engines/engine.js';
+import { Constants } from '@babylonjs/core/Engines/constants.js';
+import { Scene } from '@babylonjs/core/scene.js';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector.pure.js';
+import { Color4, Color3 } from '@babylonjs/core/Maths/math.color.pure.js';
+import { HemisphericLight } from '@babylonjs/core/Lights/hemisphericLight.js';
+import { DirectionalLight } from '@babylonjs/core/Lights/directionalLight.js';
+import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js';
+import { RawCubeTexture } from '@babylonjs/core/Materials/Textures/rawCubeTexture.js';
+import { Texture } from '@babylonjs/core/Materials/Textures/texture.js';
 
 /**
  * Gerencia o motor Babylon.js, iluminação PBR equilibrada (sem estourar a estrada)
@@ -20,18 +17,20 @@ export class GameEngine {
   constructor(canvas) {
     this.canvas = canvas;
 
-    const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-    this.engine = new Engine(this.canvas, !isMobile, {
+    this._isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    // Antialiasing ativado também no mobile + alta performance para nitidez Full HD+
+    this.engine = new Engine(this.canvas, true, {
       preserveDrawingBuffer: false,
       stencil: false,
-      powerPreference: isMobile ? 'default' : 'high-performance',
+      powerPreference: 'high-performance',
       failIfMajorPerformanceCaveat: false,
-    });
+      canvasTabIndex: 0,
+    }, false);
 
-    const dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2);
-    this.engine.setHardwareScalingLevel(1 / dpr);
+    this._applyHighQualityScaling();
 
     this.scene = new Scene(this.engine);
+    this.canvas.tabIndex = 0;
     // Céu azul claro ensolarado do Nordeste
     this.scene.clearColor = new Color4(0.45, 0.76, 0.96, 1.0);
 
@@ -39,8 +38,34 @@ export class GameEngine {
     this._createEnvironmentIBL();
     this._createLighting();
 
-    this._handleResize = () => this.engine.resize();
+    this._onUpdate = null;
+    this._isRenderingActive = false;
+    this._lastFrameTime = performance.now();
+
+    this._handleResize = () => {
+      this._applyHighQualityScaling();
+      this.engine.resize();
+      if (!this._isRenderingActive && !this.scene.isDisposed) {
+        this.scene.render();
+      }
+    };
     window.addEventListener('resize', this._handleResize);
+  }
+
+  _applyHighQualityScaling() {
+    const nativeDpr = window.devicePixelRatio || 1;
+    const cssW = Math.max(1, this.canvas.clientWidth || window.innerWidth || 390);
+    const cssH = Math.max(1, this.canvas.clientHeight || window.innerHeight || 844);
+    const shortSide = Math.min(cssW, cssH);
+    const longSide = Math.max(cssW, cssH);
+
+    // Garante no mínimo resolução Full HD (1080x1920) em celulares, com teto seguro de 3x DPR
+    const minFullHdScale = Math.max(1080 / shortSide, 1920 / longSide);
+    const targetDpr = this._isMobile
+      ? Math.min(3, Math.max(nativeDpr, minFullHdScale))
+      : Math.min(3, Math.max(nativeDpr, Math.min(minFullHdScale, 2.5)));
+
+    this.engine.setHardwareScalingLevel(1 / targetDpr);
   }
 
   _createVerticalCamera() {
@@ -90,17 +115,52 @@ export class GameEngine {
     fillLight.diffuse = new Color3(0.96, 0.97, 1.0);
   }
 
-  start(onUpdate) {
+  start(onUpdate, { autoStart = true } = {}) {
+    this._onUpdate = onUpdate;
+    if (autoStart) {
+      this.resumeRendering();
+    } else {
+      this.scene.executeWhenReady(() => {
+        if (!this._isRenderingActive && !this.scene.isDisposed) {
+          this.scene.render();
+        }
+      });
+    }
+  }
+
+  resumeRendering() {
+    if (this._isRenderingActive || !this._onUpdate || this.scene.isDisposed) return;
+    this._isRenderingActive = true;
+    this._lastFrameTime = performance.now();
+    this._applyHighQualityScaling();
+    this.engine.resize();
     this.engine.runRenderLoop(() => {
-      const deltaTime = this.engine.getDeltaTime() / 1000;
-      if (onUpdate) {
-        onUpdate(deltaTime);
-      }
+      const now = performance.now();
+      const deltaTime = Math.min(0.05, Math.max(0, (now - this._lastFrameTime) / 1000));
+      this._lastFrameTime = now;
+      this._onUpdate?.(deltaTime);
       this.scene.render();
     });
   }
 
+  pauseRendering({ renderOnce = false } = {}) {
+    if (this._isRenderingActive) {
+      this.engine.stopRenderLoop();
+      this._isRenderingActive = false;
+    }
+    if (renderOnce && !this.scene.isDisposed) {
+      this.scene.render();
+    }
+  }
+
+  renderOnce() {
+    if (!this.scene.isDisposed) {
+      this.scene.render();
+    }
+  }
+
   dispose() {
+    this.pauseRendering();
     window.removeEventListener('resize', this._handleResize);
     this.scene.dispose();
     this.engine.dispose();

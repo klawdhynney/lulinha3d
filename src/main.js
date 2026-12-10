@@ -35,9 +35,15 @@ let birdTimer = 3.0;
 let gameState = 'menu'; // 'menu' | 'playing' | 'paused' | 'gameover'
 let isMuted = false;
 let isTopMenuOpen = false;
+let showOnboardingHint = false;
+let lastControlsEnabled = null;
+let lastHudDist = -1;
+let lastHudTier = -1;
+let lastHudCoins = -1;
 
 const splashScreen = document.getElementById('splashScreen');
 const scoreBadge = document.getElementById('scoreBadge');
+const onboardingHint = document.getElementById('onboardingHint');
 const milestoneToast = document.getElementById('milestoneToast');
 const topMenuBtn = document.getElementById('topMenuBtn');
 const topMenuModal = document.getElementById('topMenuModal');
@@ -69,24 +75,37 @@ function refreshRecordStats() {
 
 refreshRecordStats();
 
+function setDisplay(el, value) {
+  if (el && el.style.display !== value) {
+    el.style.display = value;
+  }
+}
+
 function setTopMenuTab(tab) {
   const showRecords = tab === 'records';
   tabRecordsBtn?.classList.toggle('active', showRecords);
   tabAboutBtn?.classList.toggle('active', !showRecords);
-  if (panelRecords) panelRecords.style.display = showRecords ? 'block' : 'none';
-  if (panelAbout) panelAbout.style.display = showRecords ? 'none' : 'block';
+  tabRecordsBtn?.setAttribute('aria-selected', showRecords ? 'true' : 'false');
+  tabAboutBtn?.setAttribute('aria-selected', showRecords ? 'false' : 'true');
+  setDisplay(panelRecords, showRecords ? 'block' : 'none');
+  setDisplay(panelAbout, showRecords ? 'none' : 'block');
 }
 
 function setTopMenuOpen(open) {
   isTopMenuOpen = Boolean(open);
   if (isTopMenuOpen) {
     refreshRecordStats();
-    if (installHint) installHint.style.display = 'none';
+    setDisplay(installHint, 'none');
   }
-  if (topMenuModal) {
-    topMenuModal.style.display = isTopMenuOpen ? 'flex' : 'none';
-  }
+  setDisplay(topMenuModal, isTopMenuOpen ? 'flex' : 'none');
   syncOverlays();
+  if (gameState === 'gameover') {
+    if (isTopMenuOpen) {
+      game.pauseRendering({ renderOnce: true });
+    } else {
+      game.resumeRendering();
+    }
+  }
 }
 
 topMenuBtn?.addEventListener('click', () => setTopMenuOpen(true));
@@ -136,21 +155,21 @@ function syncOverlays() {
   const isPlaying = gameState === 'playing';
   const isOver = gameState === 'gameover';
 
-  if (splashScreen) {
-    splashScreen.style.display = isMenu ? 'block' : 'none';
-  }
-
-  menuOverlay.style.display = isMenu && !isTopMenuOpen ? 'flex' : 'none';
-  pauseOverlay.style.display = gameState === 'paused' ? 'flex' : 'none';
-  gameOverOverlay.style.display = isOver && !isTopMenuOpen ? 'flex' : 'none';
-  pauseBtn.style.display = isPlaying ? 'inline-flex' : 'none';
+  setDisplay(splashScreen, isMenu ? 'flex' : 'none');
+  setDisplay(menuOverlay, isMenu && !isTopMenuOpen ? 'flex' : 'none');
+  setDisplay(pauseOverlay, gameState === 'paused' ? 'flex' : 'none');
+  setDisplay(gameOverOverlay, isOver && !isTopMenuOpen ? 'flex' : 'none');
+  setDisplay(pauseBtn, isPlaying ? 'inline-flex' : 'none');
 
   // Ícone do Lulinha no topo serve como Menu na tela inicial e fim de corrida
-  if (topMenuBtn) {
-    topMenuBtn.style.display = (isMenu || isOver) ? 'inline-flex' : 'none';
-  }
-  if (scoreBadge) {
-    scoreBadge.style.display = isPlaying || gameState === 'paused' ? 'block' : 'none';
+  setDisplay(topMenuBtn, (isMenu || isOver) ? 'inline-flex' : 'none');
+  setDisplay(scoreBadge, isPlaying || gameState === 'paused' ? 'block' : 'none');
+  setDisplay(onboardingHint, isPlaying && showOnboardingHint ? 'block' : 'none');
+
+  const canControl = isPlaying && !isTopMenuOpen;
+  if (lastControlsEnabled !== canControl) {
+    lastControlsEnabled = canControl;
+    controls.setEnabled(canControl);
   }
 }
 
@@ -195,10 +214,29 @@ window.addEventListener('appinstalled', () => {
 
 function setGameState(nextState) {
   gameState = nextState;
+  if (nextState !== 'playing') {
+    showOnboardingHint = false;
+  }
   syncOverlays();
 
   if (nextState === 'menu') {
+    lulinha.setPaused(false);
     lulinha.setState('idle');
+    lulinha.root.rotation.y = Math.PI;
+    followCamera.update(1, lulinha, true);
+    game.pauseRendering({ renderOnce: true });
+  } else if (nextState === 'paused') {
+    lulinha.setPaused(true);
+    game.pauseRendering({ renderOnce: true });
+  } else if (nextState === 'playing') {
+    document.activeElement?.blur?.();
+    lulinha.setPaused(false);
+    game.resumeRendering();
+  } else if (nextState === 'gameover') {
+    lulinha.setPaused(false);
+    if (!isTopMenuOpen) {
+      game.resumeRendering();
+    }
   }
 }
 
@@ -213,7 +251,7 @@ function goToMenu() {
 function showMilestone(distMilestone, tier) {
   if (!milestoneToast) return;
   milestoneToast.textContent = `${distMilestone}m • Nível ${tier} • Sertão mais rápido!`;
-  milestoneToast.style.display = 'block';
+  setDisplay(milestoneToast, 'block');
   milestoneTimer = 2.4;
 }
 
@@ -225,9 +263,19 @@ function startNewRun() {
   lastDifficultyTier = 1;
   milestoneTimer = 0;
   birdTimer = 2.8;
+
+  const isFirstRun = totalRuns === 0;
   totalRuns += 1;
   localStorage.setItem(TOTAL_RUNS_KEY, String(totalRuns));
-  if (milestoneToast) milestoneToast.style.display = 'none';
+  setDisplay(milestoneToast, 'none');
+
+  showOnboardingHint = isFirstRun;
+  if (isFirstRun && onboardingHint) {
+    const isTouch = window.matchMedia?.('(pointer: coarse)').matches;
+    onboardingHint.textContent = isTouch
+      ? 'Deslize ← → para trocar de pista • ↑ pula • ↓ escorrega'
+      : 'Use Setas / WASD / Espaço para desviar • Esc ou P pausa';
+  }
 
   world.speed = 16.0;
   lulinha.setLoopPreview(false);
@@ -235,6 +283,9 @@ function startNewRun() {
   obstacles.reset();
   controller.resetPosition();
   lulinha.setState('run');
+  lastHudDist = 0;
+  lastHudTier = 1;
+  lastHudCoins = 0;
   scoreBadge.textContent = 'Distância: 0m • Nv 1 • Moedas: 0';
   setGameState('playing');
   sfx.playBirdCall('bem_te_vi');
@@ -248,22 +299,62 @@ document.getElementById('backMenuOverBtn')?.addEventListener('click', goToMenu);
 pauseBtn.addEventListener('click', () => setGameState('paused'));
 document.getElementById('resumeBtn').addEventListener('click', () => setGameState('playing'));
 
-setGameState('menu');
+window.addEventListener('keydown', (e) => {
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.code === 'Escape') {
+    if (isTopMenuOpen) {
+      e.preventDefault();
+      setTopMenuOpen(false);
+    } else if (gameState === 'playing') {
+      e.preventDefault();
+      setGameState('paused');
+    } else if (gameState === 'paused') {
+      e.preventDefault();
+      setGameState('playing');
+    }
+  } else if (e.code === 'KeyP' && !isTopMenuOpen) {
+    if (gameState === 'playing') {
+      e.preventDefault();
+      setGameState('paused');
+    } else if (gameState === 'paused') {
+      e.preventDefault();
+      setGameState('playing');
+    }
+  }
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && gameState === 'playing') {
+    setGameState('paused');
+  }
+});
+
+lulinha.ready.then(() => {
+  if (gameState === 'menu') {
+    lulinha.root.rotation.y = Math.PI;
+    lulinha.update(0.016);
+    followCamera.update(1, lulinha, true);
+    game.renderOnce();
+  }
+});
 
 game.start((deltaTime) => {
   const isPlaying = gameState === 'playing' && !isTopMenuOpen;
-  syncOverlays();
-  controls.setEnabled(isPlaying);
 
   if (milestoneTimer > 0) {
     milestoneTimer -= deltaTime;
-    if (milestoneTimer <= 0 && milestoneToast) {
-      milestoneToast.style.display = 'none';
+    if (milestoneTimer <= 0) {
+      setDisplay(milestoneToast, 'none');
     }
   }
 
   if (isPlaying) {
     distance += world.speed * deltaTime;
+    if (showOnboardingHint && distance >= 75) {
+      showOnboardingHint = false;
+      setDisplay(onboardingHint, 'none');
+    }
+
     const tier = Math.floor(distance / 500) + 1;
     const tierFrac = (distance % 500) / 500;
     world.speed = Math.min(34, 16.0 + (tier - 1) * 2.6 + tierFrac * 1.4);
@@ -319,6 +410,9 @@ game.start((deltaTime) => {
         refreshRecordStats();
 
         lulinha.setState('fall');
+        lastHudDist = distInt;
+        lastHudTier = tier;
+        lastHudCoins = coinsCount;
         scoreBadge.textContent = `Distância: ${distInt}m • Nv ${tier} • Moedas: ${coinsCount}`;
         finalStats.textContent = `Distância: ${distInt}m • Moedas: ${coinsCount}`;
         finalRecord.textContent = isNewRecord
@@ -333,7 +427,13 @@ game.start((deltaTime) => {
       }
     );
 
-    scoreBadge.textContent = `Distância: ${Math.floor(distance)}m • Nv ${tier} • Moedas: ${coinsCount}`;
+    const distInt = Math.floor(distance);
+    if (distInt !== lastHudDist || tier !== lastHudTier || coinsCount !== lastHudCoins) {
+      lastHudDist = distInt;
+      lastHudTier = tier;
+      lastHudCoins = coinsCount;
+      scoreBadge.textContent = `Distância: ${distInt}m • Nv ${tier} • Moedas: ${coinsCount}`;
+    }
   } else if (gameState === 'menu') {
     lulinha.root.rotation.y = Math.PI;
     lulinha.setState('idle');
@@ -347,4 +447,6 @@ game.start((deltaTime) => {
   if (gameState !== 'menu') {
     lulinha.root.rotation.y += (0 - lulinha.root.rotation.y) * Math.min(1, deltaTime * 12);
   }
-});
+}, { autoStart: false });
+
+setGameState('menu');

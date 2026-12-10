@@ -17,7 +17,7 @@ export class TouchControls {
   }
 
   _isUiTarget(target) {
-    return Boolean(target && target.closest && target.closest('button, a, .card'));
+    return Boolean(target && target.closest && target.closest('button, a, input, .card, .glass-card'));
   }
 
   _handleStart(x, y) {
@@ -98,19 +98,23 @@ export class TouchControls {
       switch (e.code) {
         case 'ArrowLeft':
         case 'KeyA':
+          e.preventDefault();
           this.callbacks.onLeft?.();
           break;
         case 'ArrowRight':
         case 'KeyD':
+          e.preventDefault();
           this.callbacks.onRight?.();
           break;
         case 'ArrowUp':
         case 'KeyW':
         case 'Space':
+          e.preventDefault();
           this.callbacks.onJump?.();
           break;
         case 'ArrowDown':
         case 'KeyS':
+          e.preventDefault();
           this.callbacks.onSlide?.();
           break;
       }

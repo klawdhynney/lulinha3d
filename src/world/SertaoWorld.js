@@ -1,12 +1,22 @@
-import {
-  TransformNode,
-  MeshBuilder,
-  StandardMaterial,
-  DynamicTexture,
-  Texture,
-  Color3,
-  Vector3,
-} from '@babylonjs/core';
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js';
+import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder.pure.js';
+import { CreateCapsule } from '@babylonjs/core/Meshes/Builders/capsuleBuilder.pure.js';
+import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder.pure.js';
+import { CreateDisc } from '@babylonjs/core/Meshes/Builders/discBuilder.pure.js';
+import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder.pure.js';
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js';
+import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture.js';
+import { Texture } from '@babylonjs/core/Materials/Textures/texture.js';
+import { Color3 } from '@babylonjs/core/Maths/math.color.pure.js';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector.pure.js';
+
+const MeshBuilder = {
+  CreateBox,
+  CreateCapsule,
+  CreateCylinder,
+  CreateDisc,
+  CreateSphere,
+};
 
 /**
  * Estrada de terra e cenário sólido do Sertão Nordestino usando Object Pooling:
@@ -34,7 +44,7 @@ export class SertaoWorld {
   }
 
   _createDirtRoadTexture() {
-    const size = 512;
+    const size = 1024;
     const tex = new DynamicTexture('sertaoDirtRoadTex', { width: size, height: size }, this.scene, true);
     const ctx = tex.getContext();
 
@@ -72,10 +82,10 @@ export class SertaoWorld {
       return (seed - 1) / 2147483646;
     };
 
-    for (let i = 0; i < 3400; i++) {
+    for (let i = 0; i < 6800; i++) {
       const x = rand() * size;
       const y = rand() * size;
-      const r = 0.8 + rand() * 2.4;
+      const r = 1.3 + rand() * 3.8;
       const pick = rand();
       ctx.fillStyle =
         pick < 0.35
@@ -87,15 +97,15 @@ export class SertaoWorld {
     }
 
     ctx.strokeStyle = 'rgba(72, 34, 14, 0.24)';
-    ctx.lineWidth = 1;
-    for (let i = 0; i < 48; i++) {
+    ctx.lineWidth = 1.5;
+    for (let i = 0; i < 96; i++) {
       let cx = rand() * size;
       let cy = rand() * size;
       ctx.beginPath();
       ctx.moveTo(cx, cy);
       for (let s = 0; s < 3; s++) {
-        cx += (rand() - 0.5) * 26;
-        cy += (rand() - 0.5) * 26;
+        cx += (rand() - 0.5) * 52;
+        cy += (rand() - 0.5) * 52;
         ctx.lineTo(cx, cy);
       }
       ctx.stroke();
@@ -104,12 +114,13 @@ export class SertaoWorld {
     tex.wrapU = Texture.WRAP_ADDRESSMODE;
     tex.wrapV = Texture.WRAP_ADDRESSMODE;
     tex.vScale = 2.6;
+    tex.anisotropicFilteringLevel = 8;
     tex.update();
     return tex;
   }
 
   _createCaatingaGroundTexture() {
-    const size = 256;
+    const size = 512;
     const tex = new DynamicTexture('sertaoCaatingaTex', { width: size, height: size }, this.scene, true);
     const ctx = tex.getContext();
 
@@ -122,10 +133,10 @@ export class SertaoWorld {
       return (seed - 1) / 2147483646;
     };
 
-    for (let i = 0; i < 1800; i++) {
+    for (let i = 0; i < 3600; i++) {
       const x = rand() * size;
       const y = rand() * size;
-      const r = 1 + rand() * 4;
+      const r = 1.6 + rand() * 5.6;
       const pick = rand();
       ctx.fillStyle =
         pick < 0.35
@@ -140,6 +151,7 @@ export class SertaoWorld {
     tex.wrapV = Texture.WRAP_ADDRESSMODE;
     tex.uScale = 5;
     tex.vScale = 4;
+    tex.anisotropicFilteringLevel = 8;
     tex.update();
     return tex;
   }
@@ -724,14 +736,14 @@ export class SertaoWorld {
       rightWing.parent = root;
       rightWing.position.x = 0.34;
 
-      root.position = new Vector3((i - 1.5) * 4.5, 5.4 + (i % 2) * 1.4, 22 + i * 18);
+      root.position = new Vector3((i - 1.5) * 4.5, 6.2 + (i % 2) * 1.1, 36 + i * 18);
       this._flyingBirds.push({
         root,
         leftWing,
         rightWing,
         phase: i * 1.7,
-        baseX: (i - 1.5) * 3.8,
-        baseY: 5.4 + (i % 2) * 1.3,
+        baseX: (i - 1.5) * 4.2,
+        baseY: 6.2 + (i % 2) * 1.1,
         speedZ: isHawk ? 5.5 : 8.5,
       });
     }
@@ -801,9 +813,9 @@ export class SertaoWorld {
           const flap = Math.sin(t * 24 + b.offset) * 0.65;
           b.wingL.rotation.z = flap;
           b.wingR.rotation.z = -flap;
-          b.bRoot.position.x = b.baseX + fl.sideSign * t * 3.8;
-          b.bRoot.position.y = t * 4.4 + b.offset * 0.35;
-          b.bRoot.position.z = b.baseZ + t * 2.2;
+          b.bRoot.position.x = b.baseX + fl.sideSign * t * 4.8;
+          b.bRoot.position.y = t * 3.4 + b.offset * 0.3;
+          b.bRoot.position.z = b.baseZ + t * 2.4;
         }
       } else {
         for (const b of fl.birds) {
@@ -819,12 +831,16 @@ export class SertaoWorld {
       b.rightWing.rotation.z = -flap;
 
       b.root.position.z -= (this.speed * 0.32 + b.speedZ) * deltaTime;
-      b.root.position.x = b.baseX + Math.sin(this._time * 0.9 + b.phase * 0.1) * 3.4;
-      b.root.position.y = b.baseY + Math.cos(this._time * 1.2 + b.phase * 0.15) * 0.35;
+      const z = b.root.position.z;
+      // Ao se aproximar, o pássaro ganha altitude e abre para as laterais evitando passar sobre a interface (HUD)
+      const approachFactor = z < 38 ? Math.max(0, (38 - z) / 22) : 0;
+      const lateralSign = b.baseX >= 0 ? 1 : -1;
+      b.root.position.x = b.baseX + Math.sin(this._time * 0.9 + b.phase * 0.1) * 3.2 + lateralSign * approachFactor * 6.5;
+      b.root.position.y = b.baseY + Math.cos(this._time * 1.2 + b.phase * 0.15) * 0.35 + approachFactor * 5.2;
 
-      if (b.root.position.z < -12) {
-        b.root.position.z = 95 + Math.random() * 25;
-        b.baseX = (Math.random() - 0.5) * 12;
+      if (z < 12) {
+        b.root.position.z = 98 + Math.random() * 24;
+        b.baseX = (Math.random() - 0.5) * 14;
       }
     }
 

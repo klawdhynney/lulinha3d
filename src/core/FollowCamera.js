@@ -1,4 +1,4 @@
-import { Vector3 } from '@babylonjs/core';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector.pure.js';
 
 /**
  * Câmera de acompanhamento inteligente para tela vertical (retrato).
@@ -20,8 +20,8 @@ export class FollowCamera {
     const h = this.engine.getRenderHeight() || 1;
     const aspect = w / h;
 
-    // Em telas muito estreitas (ex: 9:20), abre levemente o FOV para não cortar as pistas laterais
-    const targetFov = aspect < 0.55 ? 0.96 : aspect < 0.7 ? 0.88 : 0.82;
+    // Em telas muito estreitas (ex: 9:20), abre levemente o FOV; em widescreen/desktop mantém Lulinha destacado
+    const targetFov = aspect < 0.55 ? 0.96 : aspect < 0.7 ? 0.88 : aspect > 1.25 ? 0.78 : 0.82;
     this.camera.fov += (targetFov - this.camera.fov) * 0.1;
   }
 

@@ -1,11 +1,21 @@
-import {
-  TransformNode,
-  MeshBuilder,
-  StandardMaterial,
-  DynamicTexture,
-  Color3,
-  Vector3,
-} from '@babylonjs/core';
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js';
+import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder.pure.js';
+import { CreateCapsule } from '@babylonjs/core/Meshes/Builders/capsuleBuilder.pure.js';
+import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder.pure.js';
+import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder.pure.js';
+import { CreateTorus } from '@babylonjs/core/Meshes/Builders/torusBuilder.pure.js';
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js';
+import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture.js';
+import { Color3 } from '@babylonjs/core/Maths/math.color.pure.js';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector.pure.js';
+
+const MeshBuilder = {
+  CreateBox,
+  CreateCapsule,
+  CreateCylinder,
+  CreateSphere,
+  CreateTorus,
+};
 
 /**
  * Personagem principal LULINHA (fiel às imagens de referência oficiais):
