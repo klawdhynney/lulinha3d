@@ -3,6 +3,7 @@ import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder.pure.js';
 import { CreateCapsule } from '@babylonjs/core/Meshes/Builders/capsuleBuilder.pure.js';
 import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder.pure.js';
 import { CreateDisc } from '@babylonjs/core/Meshes/Builders/discBuilder.pure.js';
+import { CreatePolyhedron } from '@babylonjs/core/Meshes/Builders/polyhedronBuilder.pure.js';
 import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder.pure.js';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js';
 import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture.js';
@@ -15,6 +16,7 @@ const MeshBuilder = {
   CreateCapsule,
   CreateCylinder,
   CreateDisc,
+  CreatePolyhedron,
   CreateSphere,
 };
 
@@ -32,6 +34,7 @@ export class SertaoWorld {
     this.startOffsetZ = -24;
     this.speed = 16;
     this.segments = [];
+    this._perchingBirds = [];
     this._roadsideFlocks = [];
     this._flyingBirds = [];
     this._clouds = [];
@@ -41,6 +44,7 @@ export class SertaoWorld {
     this._createPool();
     this._createAmbientBirds();
     this._createSkyClouds();
+    this._createSertaoSun();
   }
 
   _createDirtRoadTexture() {
@@ -218,20 +222,31 @@ export class SertaoWorld {
       rockB: makeMat('sertaoLajedoB', 0.64, 0.52, 0.40),
       termite: makeMat('sertaoCupim', 0.62, 0.34, 0.19),
       hill: makeMat('sertaoSerrote', 0.72, 0.46, 0.28),
+      hillFar: makeMat('sertaoSerroteFar', 0.68, 0.50, 0.36),
       roof: makeMat('sertaoRoof', 0.70, 0.27, 0.14),
       door: makeMat('sertaoDoor', 0.35, 0.20, 0.10),
       shutterBlue: makeMat('houseShutter', 0.24, 0.48, 0.74),
+      shutterGreen: makeMat('houseShutterGreen', 0.22, 0.54, 0.34),
       clayPot: makeMat('poteBarro', 0.72, 0.36, 0.19),
       birdBody: makeMat('birdBody', 0.88, 0.86, 0.82),
       birdWing: makeMat('birdWingTip', 0.96, 0.96, 0.94),
       birdHawk: makeMat('carcaraBody', 0.30, 0.22, 0.16),
+      birdBeak: makeMat('birdBeak', 0.90, 0.72, 0.26),
       cloud: makeMat('sertaoCloud', 0.98, 0.97, 0.95),
       houseColors: [
         makeMat('houseClay', 0.92, 0.78, 0.46),
         makeMat('houseBlue', 0.36, 0.62, 0.84),
         makeMat('houseWhite', 0.95, 0.92, 0.85),
+        makeMat('houseTerracotta', 0.89, 0.62, 0.46),
       ],
     };
+  }
+
+  _optimizeStaticMeshes(root) {
+    for (const mesh of root.getChildMeshes()) {
+      mesh.isPickable = false;
+      mesh.doNotSyncBoundingInfo = true;
+    }
   }
 
   _createPool() {
@@ -332,12 +347,44 @@ export class SertaoWorld {
     if (index % 2 === 0) {
       this._addVillageHouse(root, index, 12.2, 12.5);
       this._addSerroteHill(root, index, -19.5, 13.0);
+      this._addRuralAccent(root, index, -6.2, 19.2);
     } else {
       this._addVillageHouse(root, index, -12.2, 11.0);
       this._addSerroteHill(root, index, 20.0, 14.0);
+      this._addRuralAccent(root, index, 6.2, 18.0);
     }
 
+    this._optimizeStaticMeshes(root);
     return root;
+  }
+
+  _addRuralAccent(parent, index, x, z) {
+    // Alterna placa rústica de madeira e pote/barril sertanejo para evitar repetição visual idêntica
+    if (index % 3 === 0) {
+      const post = MeshBuilder.CreateCylinder(`signPost_${index}`, { diameter: 0.14, height: 1.75, tessellation: 6 }, this.scene);
+      post.material = this._materials.wood;
+      post.parent = parent;
+      post.position = new Vector3(x, 0.82, z);
+
+      const board = MeshBuilder.CreateBox(`signBoard_${index}`, { width: 1.05, height: 0.32, depth: 0.08 }, this.scene);
+      board.material = this._materials.woodPale;
+      board.parent = post;
+      board.position = new Vector3(x > 0 ? -0.15 : 0.15, 0.52, 0);
+      board.rotation.y = x > 0 ? -0.35 : 0.35;
+      board.rotation.z = 0.06;
+    } else {
+      const barrel = MeshBuilder.CreateCylinder(`barrel_${index}`, { diameterTop: 0.58, diameterBottom: 0.52, height: 0.82, tessellation: 8 }, this.scene);
+      barrel.material = this._materials.wood;
+      barrel.parent = parent;
+      barrel.position = new Vector3(x, 0.36, z);
+      this._addGroundShadow(parent, `barrelSh_${index}`, x, z, 0.48);
+
+      const jar = MeshBuilder.CreateSphere(`jar_${index}`, { diameter: 0.42, segments: 6 }, this.scene);
+      jar.material = this._materials.clayPot;
+      jar.parent = parent;
+      jar.scaling = new Vector3(1, 1.22, 1);
+      jar.position = new Vector3(x + (x > 0 ? 0.55 : -0.55), 0.22, z + 0.35);
+    }
   }
 
   _addGroundShadow(parent, name, x, z, radius) {
@@ -582,30 +629,34 @@ export class SertaoWorld {
       tuft.parent = parent;
       tuft.position = new Vector3(sx, 0.16, z);
 
-      const stoneA = MeshBuilder.CreateSphere(
+      const stoneA = MeshBuilder.CreatePolyhedron(
         `lajedoA_${index}_${i}`,
-        { diameter: 0.95, segments: 5 },
+        { type: 2, size: 0.44, flat: true },
         this.scene
       );
       stoneA.material = this._materials.rockA;
       stoneA.parent = parent;
-      stoneA.scaling = new Vector3(1.35, 0.44, 1.1);
-      stoneA.position = new Vector3(-sx, 0.08, z + 1.5);
+      stoneA.scaling = new Vector3(1.38, 0.44, 1.12);
+      stoneA.rotation.y = (index + i) * 0.9;
+      stoneA.position = new Vector3(-sx, 0.12, z + 1.5);
 
-      const stoneB = MeshBuilder.CreateSphere(
+      const stoneB = MeshBuilder.CreatePolyhedron(
         `lajedoB_${index}_${i}`,
-        { diameter: 0.62, segments: 5 },
+        { type: 3, size: 0.28, flat: true },
         this.scene
       );
       stoneB.material = this._materials.rockB;
       stoneB.parent = parent;
-      stoneB.scaling = new Vector3(1.15, 0.52, 0.9);
-      stoneB.position = new Vector3(-sx + 0.35, 0.16, z + 1.35);
+      stoneB.scaling = new Vector3(1.15, 0.52, 0.92);
+      stoneB.rotation.y = (index + i) * 1.4;
+      stoneB.position = new Vector3(-sx + 0.52, 0.14, z + 1.25);
     }
   }
 
   _addVillageHouse(parent, index, x, z) {
     const houseColor = this._materials.houseColors[index % this._materials.houseColors.length];
+    this._addGroundShadow(parent, `houseSh_${index}`, x, z, 3.2);
+
     const walls = MeshBuilder.CreateBox(
       `houseWalls_${index}`,
       { width: 4.2, height: 2.6, depth: 4.4 },
@@ -617,13 +668,25 @@ export class SertaoWorld {
 
     const roof = MeshBuilder.CreateCylinder(
       `houseRoof_${index}`,
-      { diameter: 5.7, height: 1.55, tessellation: 4 },
+      { diameter: 5.85, height: 1.58, tessellation: 4 },
       this.scene
     );
     roof.material = this._materials.roof;
     roof.parent = walls;
     roof.position = new Vector3(0, 1.98, 0);
     roof.rotation.y = Math.PI / 4;
+
+    // Chaminé rústica em casas alternadas
+    if (index % 2 === 0) {
+      const chimney = MeshBuilder.CreateBox(
+        `houseChimney_${index}`,
+        { width: 0.55, height: 1.15, depth: 0.55 },
+        this.scene
+      );
+      chimney.material = this._materials.clayPot;
+      chimney.parent = walls;
+      chimney.position = new Vector3(x > 0 ? 0.9 : -0.9, 2.35, 0.85);
+    }
 
     const faceSide = x > 0 ? -2.14 : 2.14;
     const door = MeshBuilder.CreateBox(
@@ -641,7 +704,7 @@ export class SertaoWorld {
       { width: 0.85, height: 0.85, depth: 0.1 },
       this.scene
     );
-    win.material = this._materials.shutterBlue;
+    win.material = index % 2 === 0 ? this._materials.shutterBlue : this._materials.shutterGreen;
     win.parent = walls;
     win.position = new Vector3(faceSide, 0.15, 0.95);
     win.rotation.y = Math.PI / 2;
@@ -654,23 +717,41 @@ export class SertaoWorld {
   }
 
   _addSerroteHill(parent, index, x, z) {
+    const height = 4.6 + (index % 3) * 1.15;
     const hill = MeshBuilder.CreateCylinder(
       `serrote_${index}`,
-      { diameterTop: 6.8, diameterBottom: 13.5, height: 5.2, tessellation: 7 },
+      { diameterTop: 6.4 + (index % 2) * 1.4, diameterBottom: 13.5 + (index % 3) * 1.6, height, tessellation: 7 },
       this.scene
     );
-    hill.material = this._materials.hill;
+    hill.material = index % 2 === 0 ? this._materials.hill : this._materials.hillFar;
     hill.parent = parent;
-    hill.position = new Vector3(x, 2.2, z);
-    hill.scaling = new Vector3(1.0, 1.0, 1.5);
+    hill.position = new Vector3(x, height * 0.42, z);
+    hill.rotation.y = index * 0.65;
+    hill.scaling = new Vector3(1.0, 1.0, 1.45 + (index % 2) * 0.25);
   }
 
   _addPerchingBird(parent, name, x, y, z) {
-    const bird = MeshBuilder.CreateCapsule(name, { radius: 0.085, height: 0.26, tessellation: 6 }, this.scene);
-    bird.material = this._materials.birdBody;
-    bird.parent = parent;
-    bird.position = new Vector3(x, y, z);
-    bird.rotation.x = 0.6;
+    const root = new TransformNode(`${name}_root`, this.scene);
+    root.parent = parent;
+    root.position = new Vector3(x, y, z);
+
+    const body = MeshBuilder.CreateCapsule(name, { radius: 0.08, height: 0.24, tessellation: 6 }, this.scene);
+    body.material = this._materials.birdBody;
+    body.parent = root;
+    body.rotation.x = 0.65;
+
+    const head = MeshBuilder.CreateSphere(`${name}_hd`, { diameter: 0.12, segments: 5 }, this.scene);
+    head.material = this._materials.birdBody;
+    head.parent = root;
+    head.position = new Vector3(0, 0.12, -0.08);
+
+    const beak = MeshBuilder.CreateCylinder(`${name}_bk`, { diameterTop: 0.008, diameterBottom: 0.036, height: 0.08, tessellation: 4 }, this.scene);
+    beak.material = this._materials.birdBeak;
+    beak.parent = head;
+    beak.rotation.x = -Math.PI / 2;
+    beak.position = new Vector3(0, -0.01, -0.08);
+
+    this._perchingBirds.push({ root, head, phase: (x + z) * 0.7 });
   }
 
   _addRoadsideBirdFlock(parent, segIdx, x, z, sideSign) {
@@ -691,15 +772,27 @@ export class SertaoWorld {
       body.parent = bRoot;
       body.rotation.x = Math.PI / 2;
 
-      const wingL = MeshBuilder.CreateBox(`fbWL_${segIdx}_${i}`, { width: 0.28, height: 0.025, depth: 0.12 }, this.scene);
-      wingL.material = this._materials.birdWing;
-      wingL.parent = bRoot;
-      wingL.position.x = -0.14;
+      const head = MeshBuilder.CreateSphere(`fbHd_${segIdx}_${i}`, { diameter: 0.11, segments: 5 }, this.scene);
+      head.material = this._materials.birdBody;
+      head.parent = bRoot;
+      head.position = new Vector3(0, 0.06, -0.13);
 
-      const wingR = MeshBuilder.CreateBox(`fbWR_${segIdx}_${i}`, { width: 0.28, height: 0.025, depth: 0.12 }, this.scene);
-      wingR.material = this._materials.birdWing;
+      // Pivôs no ombro para batida natural de asas
+      const wingL = new TransformNode(`fbWLPiv_${segIdx}_${i}`, this.scene);
+      wingL.parent = bRoot;
+      wingL.position = new Vector3(-0.06, 0.02, 0);
+      const wingMeshL = MeshBuilder.CreateBox(`fbWL_${segIdx}_${i}`, { width: 0.26, height: 0.022, depth: 0.12 }, this.scene);
+      wingMeshL.material = this._materials.birdWing;
+      wingMeshL.parent = wingL;
+      wingMeshL.position.x = -0.13;
+
+      const wingR = new TransformNode(`fbWRPiv_${segIdx}_${i}`, this.scene);
       wingR.parent = bRoot;
-      wingR.position.x = 0.14;
+      wingR.position = new Vector3(0.06, 0.02, 0);
+      const wingMeshR = MeshBuilder.CreateBox(`fbWR_${segIdx}_${i}`, { width: 0.26, height: 0.022, depth: 0.12 }, this.scene);
+      wingMeshR.material = this._materials.birdWing;
+      wingMeshR.parent = wingR;
+      wingMeshR.position.x = 0.13;
 
       birds.push({ bRoot, wingL, wingR, baseX: bx, baseZ: bz, offset: i * 0.9 });
     }
@@ -726,15 +819,32 @@ export class SertaoWorld {
       body.parent = root;
       body.rotation.x = Math.PI / 2;
 
-      const leftWing = MeshBuilder.CreateBox(`skyBirdWL_${i}`, { width: 0.68, height: 0.04, depth: 0.22 }, this.scene);
-      leftWing.material = mat;
-      leftWing.parent = root;
-      leftWing.position.x = -0.34;
+      const tail = MeshBuilder.CreateCylinder(`skyBirdTail_${i}`, { diameterTop: 0.06, diameterBottom: 0.24, height: 0.22, tessellation: 5 }, this.scene);
+      tail.material = mat;
+      tail.parent = root;
+      tail.rotation.x = -Math.PI / 2;
+      tail.position = new Vector3(0, 0.01, 0.26);
 
-      const rightWing = MeshBuilder.CreateBox(`skyBirdWR_${i}`, { width: 0.68, height: 0.04, depth: 0.22 }, this.scene);
-      rightWing.material = mat;
+      // Pivôs nos ombros das asas das aves do céu
+      const leftWing = new TransformNode(`skyBirdWLPiv_${i}`, this.scene);
+      leftWing.parent = root;
+      leftWing.position = new Vector3(-0.08, 0.02, 0);
+      const lwMesh = MeshBuilder.CreateSphere(`skyBirdWL_${i}`, { diameter: 0.68, segments: 5 }, this.scene);
+      lwMesh.material = mat;
+      lwMesh.parent = leftWing;
+      lwMesh.scaling = new Vector3(1.05, 0.08, 0.34);
+      lwMesh.position.x = -0.34;
+
+      const rightWing = new TransformNode(`skyBirdWRPiv_${i}`, this.scene);
       rightWing.parent = root;
-      rightWing.position.x = 0.34;
+      rightWing.position = new Vector3(0.08, 0.02, 0);
+      const rwMesh = MeshBuilder.CreateSphere(`skyBirdWR_${i}`, { diameter: 0.68, segments: 5 }, this.scene);
+      rwMesh.material = mat;
+      rwMesh.parent = rightWing;
+      rwMesh.scaling = new Vector3(1.05, 0.08, 0.34);
+      rwMesh.position.x = 0.34;
+
+      this._optimizeStaticMeshes(root);
 
       root.position = new Vector3((i - 1.5) * 4.5, 6.2 + (i % 2) * 1.1, 36 + i * 18);
       this._flyingBirds.push({
@@ -745,6 +855,8 @@ export class SertaoWorld {
         baseX: (i - 1.5) * 4.2,
         baseY: 6.2 + (i % 2) * 1.1,
         speedZ: isHawk ? 5.5 : 8.5,
+        glideTimer: 0.8 + i * 0.45,
+        isGliding: isHawk,
       });
     }
   }
@@ -763,9 +875,40 @@ export class SertaoWorld {
         puff.scaling = new Vector3(1.3, 0.55, 0.9);
         puff.position = new Vector3(cx, pIdx === 1 ? 0.5 : 0, (pIdx - 1) * 0.4);
       });
+      this._optimizeStaticMeshes(root);
       root.position = new Vector3((i - 2) * 11, 16.5 + (i % 2) * 2.5, 25 + i * 24);
       this._clouds.push({ root, speedZ: 1.8 + (i % 3) * 0.6 });
     }
+  }
+
+  _createSertaoSun() {
+    // Sol quente do Nordeste no horizonte para reforçar profundidade atmosférica
+    const sunMat = new StandardMaterial('sertaoSunMat', this.scene);
+    sunMat.emissiveColor = new Color3(1.0, 0.94, 0.72);
+    sunMat.diffuseColor = Color3.Black();
+    sunMat.specularColor = Color3.Black();
+    sunMat.disableLighting = true;
+    sunMat.fogEnabled = false;
+
+    const sun = MeshBuilder.CreateDisc('sertaoSun', { radius: 4.8, tessellation: 18 }, this.scene);
+    sun.material = sunMat;
+    sun.position = new Vector3(-22, 27, 118);
+    sun.isPickable = false;
+    sun.doNotSyncBoundingInfo = true;
+
+    const haloMat = new StandardMaterial('sertaoSunHaloMat', this.scene);
+    haloMat.emissiveColor = new Color3(1.0, 0.88, 0.60);
+    haloMat.diffuseColor = Color3.Black();
+    haloMat.specularColor = Color3.Black();
+    haloMat.alpha = 0.24;
+    haloMat.disableLighting = true;
+    haloMat.fogEnabled = false;
+
+    const halo = MeshBuilder.CreateDisc('sertaoSunHalo', { radius: 8.6, tessellation: 18 }, this.scene);
+    halo.material = haloMat;
+    halo.position = new Vector3(-22, 27, 119);
+    halo.isPickable = false;
+    halo.doNotSyncBoundingInfo = true;
   }
 
   update(deltaTime, sfx = null) {
@@ -824,19 +967,38 @@ export class SertaoWorld {
       }
     }
 
+    for (const pb of this._perchingBirds) {
+      pb.head.rotation.y = Math.sin(this._time * 1.6 + pb.phase) * 0.38;
+    }
+
     for (const b of this._flyingBirds) {
-      b.phase += deltaTime * 8.5;
-      const flap = Math.sin(b.phase) * 0.45;
-      b.leftWing.rotation.z = flap;
-      b.rightWing.rotation.z = -flap;
+      b.glideTimer -= deltaTime;
+      if (b.glideTimer <= 0) {
+        b.isGliding = !b.isGliding;
+        b.glideTimer = b.isGliding ? 1.1 + Math.random() * 1.4 : 0.7 + Math.random() * 0.9;
+      }
+
+      const wLerp = 1 - Math.exp(-deltaTime * 10);
+      if (b.isGliding) {
+        const glideTilt = 0.08 + Math.sin(this._time * 1.5 + b.phase) * 0.05;
+        b.leftWing.rotation.z += (glideTilt - b.leftWing.rotation.z) * wLerp;
+        b.rightWing.rotation.z += (-glideTilt - b.rightWing.rotation.z) * wLerp;
+      } else {
+        b.phase += deltaTime * 8.5;
+        const flap = Math.sin(b.phase) * 0.45;
+        b.leftWing.rotation.z += (flap - b.leftWing.rotation.z) * wLerp;
+        b.rightWing.rotation.z += (-flap - b.rightWing.rotation.z) * wLerp;
+      }
 
       b.root.position.z -= (this.speed * 0.32 + b.speedZ) * deltaTime;
       const z = b.root.position.z;
       // Ao se aproximar, o pássaro ganha altitude e abre para as laterais evitando passar sobre a interface (HUD)
       const approachFactor = z < 38 ? Math.max(0, (38 - z) / 22) : 0;
       const lateralSign = b.baseX >= 0 ? 1 : -1;
-      b.root.position.x = b.baseX + Math.sin(this._time * 0.9 + b.phase * 0.1) * 3.2 + lateralSign * approachFactor * 6.5;
+      const wavePhase = this._time * 0.9 + b.phase * 0.1;
+      b.root.position.x = b.baseX + Math.sin(wavePhase) * 3.2 + lateralSign * approachFactor * 6.5;
       b.root.position.y = b.baseY + Math.cos(this._time * 1.2 + b.phase * 0.15) * 0.35 + approachFactor * 5.2;
+      b.root.rotation.z = -Math.cos(wavePhase) * 0.18;
 
       if (z < 12) {
         b.root.position.z = 98 + Math.random() * 24;

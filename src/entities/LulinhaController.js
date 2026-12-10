@@ -38,6 +38,7 @@ export class LulinhaController {
       this._isGrounded = false;
       this._slideTimer = 0;
       this.lulinha.setState('jump');
+      this.lulinha.triggerJumpImpulse?.();
     }
   }
 
@@ -48,6 +49,7 @@ export class LulinhaController {
     }
     this._slideTimer = this._slideDuration;
     this.lulinha.setState('slide', true);
+    this.lulinha.triggerSlideEntry?.();
   }
 
   resetPosition() {
@@ -59,32 +61,39 @@ export class LulinhaController {
     this._slideTimer = 0;
     this.lulinha.root.position.x = 0;
     this.lulinha.root.position.y = 0;
+    this.lulinha.resetExpressionState?.();
     this.lulinha.setState('run');
   }
 
   update(deltaTime, onLand = null) {
-    // Troca responsiva de faixa com leve inclinação
+    // Troca responsiva de faixa com inclinação corporal fluida (independente de FPS)
     const targetX = this.laneIndex * this.laneWidth;
     const diffX = targetX - this._currentX;
-    const lerpFactor = Math.min(1, deltaTime * 15);
+    const lerpFactor = 1 - Math.exp(-deltaTime * 16);
     this._currentX += diffX * lerpFactor;
     this.lulinha.root.position.x = this._currentX;
     this.lulinha.setLean(diffX * 0.16);
 
-    // Física vertical do pulo
+    // Física vertical do pulo (mantendo gravidade e altura calibradas)
     if (!this._isGrounded) {
+      const prevVy = this._velocityY;
       this._velocityY += this._gravity * deltaTime;
       this._y += this._velocityY * deltaTime;
+      this.lulinha.setVerticalVelocity?.(this._velocityY);
 
       if (this._y <= 0) {
         this._y = 0;
         this._velocityY = 0;
         this._isGrounded = true;
+        this.lulinha.setVerticalVelocity?.(0);
+        this.lulinha.triggerLandImpact?.(Math.min(1.35, Math.abs(prevVy) / 14));
         onLand?.(this._currentX);
         if (this._slideTimer <= 0) {
           this.lulinha.setState('run');
         }
       }
+    } else {
+      this.lulinha.setVerticalVelocity?.(0);
     }
     this.lulinha.root.position.y = this._y;
 

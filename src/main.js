@@ -363,6 +363,7 @@ game.start((deltaTime) => {
     if (tier > lastDifficultyTier) {
       lastDifficultyTier = tier;
       sfx.playMilestone();
+      lulinha.triggerCelebration(1.0);
       showMilestone((tier - 1) * 500, tier);
     }
 
@@ -387,6 +388,7 @@ game.start((deltaTime) => {
       () => {
         coinsCount += 1;
         sfx.playCoin();
+        lulinha.triggerCelebration(0.45);
       },
       (obsType) => {
         sfx.playHit();
@@ -420,8 +422,8 @@ game.start((deltaTime) => {
           : `Recorde: ${bestDistance}m`;
         setGameState('gameover');
       },
-      () => {
-        lulinha.triggerNearMiss();
+      (nearDir) => {
+        lulinha.triggerNearMiss(nearDir);
         sfx.playNearMiss();
         navigator.vibrate?.(25);
       }

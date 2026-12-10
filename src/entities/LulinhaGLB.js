@@ -4,7 +4,7 @@ import { CreateDisc } from '@babylonjs/core/Meshes/Builders/discBuilder.pure.js'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js';
 import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture.js';
 import { Color3 } from '@babylonjs/core/Maths/math.color.pure.js';
-import { Vector3 } from '@babylonjs/core/Maths/math.vector.pure.js';
+import { Vector3, Quaternion } from '@babylonjs/core/Maths/math.vector.pure.js';
 import { AnimationPropertiesOverride } from '@babylonjs/core/Animations/animationPropertiesOverride.js';
 import '@babylonjs/loaders/glTF/2.0/glTFLoader.js';
 import { Lulinha } from './Lulinha.js';
@@ -27,6 +27,16 @@ export class LulinhaGLB {
     this._loopPreview = false;
     this._leanZ = 0;
     this._nearMissTimer = 0;
+    this._nearMissDir = 1;
+    this._celebrateTimer = 0;
+    this._celebrateIntensity = 0;
+    this._dangerLevel = 0;
+    this._verticalVel = 0;
+    this._squashY = 1;
+    this._squashXZ = 1;
+    this._pitchX = 0;
+    this._turnY = 0;
+    this._headTime = 0;
     this._runSpeed = 16;
     this._loaded = false;
     this._isPaused = false;
@@ -35,6 +45,11 @@ export class LulinhaGLB {
     this._morphMap = new Map();
     this._morphValues = new Map();
     this._visualRoot = null;
+    this._baseScaleX = 1;
+    this._baseScaleY = 1;
+    this._baseScaleZ = 1;
+    this._headNode = null;
+    this._headAdditiveQuat = Quaternion.Identity();
     this._fallback = null;
 
     // Piscada natural infantil
@@ -46,8 +61,14 @@ export class LulinhaGLB {
     if (!this.scene.animationPropertiesOverride) {
       this.scene.animationPropertiesOverride = new AnimationPropertiesOverride();
       this.scene.animationPropertiesOverride.enableBlending = true;
-      this.scene.animationPropertiesOverride.blendingSpeed = 0.2;
+      this.scene.animationPropertiesOverride.blendingSpeed = 0.25;
     }
+
+    // Aplica micro-movimentos aditivos de cabeça após o AnimationGroup sem conflitar com o rig GLB
+    this._afterAnimObserver = this.scene.onAfterAnimationsObservable.add(() => {
+      if (!this._headNode || !this._headNode.rotationQuaternion || this._isPaused) return;
+      this._headNode.rotationQuaternion.multiplyInPlace(this._headAdditiveQuat);
+    });
 
     this.ready = this._loadModel();
     this._createContactShadow();
@@ -104,6 +125,9 @@ export class LulinhaGLB {
       const rawHeight = Math.max(0.01, bounds.max.y - bounds.min.y);
       const factor = 1.82 / rawHeight;
       gltfRoot.scaling.scaleInPlace(factor);
+      this._baseScaleX = gltfRoot.scaling.x;
+      this._baseScaleY = gltfRoot.scaling.y;
+      this._baseScaleZ = gltfRoot.scaling.z;
 
       const scaledBounds = gltfRoot.getHierarchyBoundingVectors(true);
       const centerX = (scaledBounds.min.x + scaledBounds.max.x) * 0.5;
@@ -112,18 +136,27 @@ export class LulinhaGLB {
       gltfRoot.position.z -= centerZ;
       gltfRoot.position.y -= scaledBounds.min.y;
 
+      for (const node of result.transformNodes || []) {
+        if ((node.name || '').toLowerCase() === 'head') {
+          this._headNode = node;
+          break;
+        }
+      }
+
       for (const group of result.animationGroups) {
         group.stop();
+        const isFastAction = /jump|slide/i.test(group.name || '');
         for (const ta of group.targetedAnimations) {
           if (ta.animation) {
             ta.animation.enableBlending = true;
-            ta.animation.blendingSpeed = 0.24;
+            ta.animation.blendingSpeed = isFastAction ? 0.30 : 0.24;
           }
         }
         this._animations.set(group.name.toLowerCase(), group);
       }
 
       for (const mesh of result.meshes) {
+        mesh.isPickable = false;
         if (mesh.material?.getActiveTextures) {
           for (const tex of mesh.material.getActiveTextures()) {
             if (tex && typeof tex.anisotropicFilteringLevel === 'number') {
@@ -234,11 +267,61 @@ export class LulinhaGLB {
     }
   }
 
-  triggerNearMiss() {
-    this._nearMissTimer = 0.45;
+  triggerNearMiss(dir = 1) {
+    this._nearMissTimer = 0.52;
+    this._nearMissDir = dir || 1;
     if (this._fallback) {
       this._fallback.triggerNearMiss();
     }
+  }
+
+  triggerCelebration(intensity = 0.5) {
+    const clamped = Math.max(0.25, Math.min(1.0, intensity));
+    if (clamped >= this._celebrateIntensity || this._celebrateTimer < 0.25) {
+      this._celebrateIntensity = clamped;
+      this._celebrateTimer = clamped > 0.75 ? 1.15 : 0.48;
+    }
+    if (clamped > 0.75) {
+      this._squashY = 1.06;
+      this._squashXZ = 0.97;
+    }
+  }
+
+  setDangerLevel(level) {
+    this._dangerLevel = Math.max(0, Math.min(1, level || 0));
+  }
+
+  setVerticalVelocity(vy) {
+    this._verticalVel = vy || 0;
+  }
+
+  triggerJumpImpulse() {
+    this._squashY = 1.09;
+    this._squashXZ = 0.95;
+  }
+
+  triggerLandImpact(impactStrength = 1.0) {
+    const k = Math.max(0.5, Math.min(1.4, impactStrength));
+    this._squashY = 1 - 0.13 * k;
+    this._squashXZ = 1 + 0.08 * k;
+  }
+
+  triggerSlideEntry() {
+    this._squashY = 0.91;
+    this._squashXZ = 1.06;
+  }
+
+  resetExpressionState() {
+    this._nearMissTimer = 0;
+    this._celebrateTimer = 0;
+    this._celebrateIntensity = 0;
+    this._dangerLevel = 0;
+    this._verticalVel = 0;
+    this._squashY = 1;
+    this._squashXZ = 1;
+    this._pitchX = 0;
+    this._turnY = 0;
+    this._headAdditiveQuat.set(0, 0, 0, 1);
   }
 
   _updateBlink(deltaTime) {
@@ -281,14 +364,74 @@ export class LulinhaGLB {
       return;
     }
 
+    this._headTime += deltaTime;
     if (this._nearMissTimer > 0) {
       this._nearMissTimer = Math.max(0, this._nearMissTimer - deltaTime);
     }
+    if (this._celebrateTimer > 0) {
+      this._celebrateTimer = Math.max(0, this._celebrateTimer - deltaTime);
+      if (this._celebrateTimer === 0) {
+        this._celebrateIntensity = 0;
+      }
+    }
+
+    // Sensação de peso no salto/pouso (squash & stretch suave retornando à escala oficial 1.0)
+    const squashLerp = 1 - Math.exp(-deltaTime * 13);
+    this._squashY += (1 - this._squashY) * squashLerp;
+    this._squashXZ += (1 - this._squashXZ) * squashLerp;
 
     if (this._visualRoot) {
-      const blend = Math.min(1, deltaTime * 12);
-      this._visualRoot.rotation.z += (-this._leanZ - this._visualRoot.rotation.z) * blend;
+      const blend = 1 - Math.exp(-deltaTime * 14);
+      const nearMissRoll = this._nearMissTimer > 0 ? Math.sin((this._nearMissTimer / 0.52) * Math.PI) * this._nearMissDir * 0.10 : 0;
+      const targetRoll = -this._leanZ + nearMissRoll;
+      this._visualRoot.rotation.z += (targetRoll - this._visualRoot.rotation.z) * blend;
+
+      // Leve inclinação dinâmica para frente na corrida, peso no ar e deslize fluido
+      const speedNorm = Math.max(0, Math.min(1, (this._runSpeed - 16) / 18));
+      let targetPitch = 0;
+      if (this.state === 'run') {
+        targetPitch = 0.035 + speedNorm * 0.065;
+      } else if (this.state === 'jump') {
+        targetPitch = Math.max(-0.14, Math.min(0.14, -this._verticalVel * 0.011));
+      } else if (this.state === 'slide') {
+        targetPitch = -0.05;
+      }
+      this._pitchX += (targetPitch - this._pitchX) * (1 - Math.exp(-deltaTime * 11));
+      this._visualRoot.rotation.x = this._pitchX;
+
+      // Giro corporal sutil na troca de pista
+      const targetTurnY = this.state === 'run' || this.state === 'jump' || this.state === 'slide'
+        ? this._leanZ * 0.42
+        : 0;
+      this._turnY += (targetTurnY - this._turnY) * blend;
+      this._visualRoot.rotation.y = this._turnY;
+
+      this._visualRoot.scaling.set(
+        this._baseScaleX * this._squashXZ,
+        this._baseScaleY * this._squashY,
+        this._baseScaleZ * this._squashXZ
+      );
     }
+
+    // Micro-movimentos naturais de cabeça (olhando para a pista, perigo ou comemoração)
+    let headPitch = 0;
+    let headYaw = 0;
+    let headRoll = 0;
+    if (this.state === 'idle') {
+      headYaw = Math.sin(this._headTime * 1.1) * 0.10;
+      headPitch = Math.sin(this._headTime * 1.7) * 0.04;
+    } else if (this.state !== 'fall') {
+      const celebrateNod = this._celebrateTimer > 0
+        ? Math.sin(this._headTime * 14) * 0.08 * this._celebrateIntensity
+        : 0;
+      const nearGlance = this._nearMissTimer > 0
+        ? Math.sin((this._nearMissTimer / 0.52) * Math.PI) * this._nearMissDir * 0.22
+        : 0;
+      headYaw = Math.max(-0.26, Math.min(0.26, this._leanZ * 0.55 + nearGlance + Math.sin(this._headTime * 2.1) * 0.03));
+      headPitch = celebrateNod + (this._dangerLevel > 0.2 ? -0.05 * this._dangerLevel : 0);
+      headRoll = -this._leanZ * 0.25;
+    }
+    Quaternion.FromEulerAnglesToRef(headPitch, headYaw, headRoll, this._headAdditiveQuat);
 
     if (this._shadowMesh && this._shadowMat) {
       const hScale = Math.max(0.45, 1.0 - this.root.position.y * 0.28);
@@ -301,27 +444,40 @@ export class LulinhaGLB {
 
     if (this._morphMap.size === 0) return;
 
-    // Mantém apenas expressão natural leve (sorriso brando + piscar + susto leve ao tropeçar)
+    // Expressões faciais coerentes (sem voz/fala: talk_a, talk_m e shout permanecem em 0)
     let surprise = 0;
     let smile = 0;
 
     if (this.state === 'fall') {
-      surprise = 0.55;
+      surprise = 0.65;
     } else if (this._nearMissTimer > 0) {
-      surprise = 0.35;
+      const k = Math.sin((this._nearMissTimer / 0.52) * Math.PI);
+      surprise = 0.48 * k + 0.12;
+      smile = 0.08;
+    } else if (this._dangerLevel > 0.15) {
+      surprise = 0.34 * this._dangerLevel;
+      smile = 0.10;
+    } else if (this._celebrateTimer > 0) {
+      const k = Math.min(1, this._celebrateTimer * 2.4);
+      smile = 0.45 + 0.45 * this._celebrateIntensity * k;
+      surprise = 0.08 * this._celebrateIntensity * k;
+    } else if (this.state === 'jump') {
+      smile = 0.46;
+    } else if (this.state === 'slide') {
+      smile = 0.18;
     } else if (this.state === 'idle') {
       smile = 0.45;
     } else if (this.state === 'run') {
-      smile = 0.25;
+      smile = 0.28;
     }
 
-    const blink = this._updateBlink(deltaTime);
+    const blink = this._nearMissTimer > 0.25 ? 0 : this._updateBlink(deltaTime);
 
     this._setMorphSmooth('talk_a', 0, deltaTime, 20);
     this._setMorphSmooth('talk_m', 0, deltaTime, 20);
     this._setMorphSmooth('shout', 0, deltaTime, 20);
     this._setMorphSmooth('surprise', surprise, deltaTime, 16);
-    this._setMorphSmooth('smile', smile, deltaTime, 10);
+    this._setMorphSmooth('smile', smile, deltaTime, 12);
     this._setMorphSmooth('blink', blink, deltaTime, 30);
   }
 }

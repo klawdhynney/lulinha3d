@@ -13,6 +13,8 @@ export class FollowCamera {
 
     this._currentPos = new Vector3(0, 3.6, -7.8);
     this._currentTarget = new Vector3(0, 1.1, 7.5);
+    this._desiredPos = new Vector3(0, 3.6, -7.8);
+    this._desiredTarget = new Vector3(0, 1.1, 7.5);
   }
 
   _updateAdaptiveFov() {
@@ -28,15 +30,15 @@ export class FollowCamera {
   update(deltaTime, lulinha, inViewer = false) {
     this._updateAdaptiveFov();
 
-    const lerpPos = Math.min(1, deltaTime * 8);
-    const lerpTarget = Math.min(1, deltaTime * 10);
+    const lerpPos = 1 - Math.exp(-deltaTime * 8.5);
+    const lerpTarget = 1 - Math.exp(-deltaTime * 10.5);
 
     if (inViewer) {
-      // No modo 360°, centraliza suavemente para exibir o Lulinha inteiro
-      const viewerPos = new Vector3(0, 2.4, -5.8);
-      const viewerTarget = new Vector3(0, 1.05, 0);
-      this._currentPos = Vector3.Lerp(this._currentPos, viewerPos, lerpPos);
-      this._currentTarget = Vector3.Lerp(this._currentTarget, viewerTarget, lerpTarget);
+      // No modo 360°/menu, centraliza suavemente sem alocar vetores por frame
+      this._desiredPos.set(0, 2.4, -5.8);
+      this._desiredTarget.set(0, 1.05, 0);
+      Vector3.LerpToRef(this._currentPos, this._desiredPos, lerpPos, this._currentPos);
+      Vector3.LerpToRef(this._currentTarget, this._desiredTarget, lerpTarget, this._currentTarget);
       this.camera.position.copyFrom(this._currentPos);
       this.camera.setTarget(this._currentTarget);
       return;
@@ -49,20 +51,20 @@ export class FollowCamera {
     // Ponto central do corpo (mais baixo no deslize, sem aproximar a câmera)
     const bodyCenterY = playerY + (isSliding ? 0.65 : 0.95);
 
-    const desiredPos = new Vector3(
+    this._desiredPos.set(
       playerX * 0.58,
       3.5 + playerY * 0.45,
       -7.8
     );
 
-    const desiredTarget = new Vector3(
+    this._desiredTarget.set(
       playerX * 0.42,
       bodyCenterY + 0.15,
       7.5
     );
 
-    this._currentPos = Vector3.Lerp(this._currentPos, desiredPos, lerpPos);
-    this._currentTarget = Vector3.Lerp(this._currentTarget, desiredTarget, lerpTarget);
+    Vector3.LerpToRef(this._currentPos, this._desiredPos, lerpPos, this._currentPos);
+    Vector3.LerpToRef(this._currentTarget, this._desiredTarget, lerpTarget, this._currentTarget);
 
     this.camera.position.copyFrom(this._currentPos);
     this.camera.setTarget(this._currentTarget);

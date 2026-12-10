@@ -49,6 +49,7 @@ export class ObstacleManager {
 
     this._distSinceLastWave = 14;
     this._nextWaveGap = 21;
+    this._lastWaveSig = '';
     this._time = 0;
 
     this._materials = this._createMaterials();
@@ -142,13 +143,36 @@ export class ObstacleManager {
     const tex = new DynamicTexture('goatHideTex', { width: 512, height: 512 }, this.scene, true);
     const ctx = tex.getContext();
     ctx.scale(2, 2);
+    // Base creme clara da cabra nordestina
     ctx.fillStyle = '#f2eadc';
     ctx.fillRect(0, 0, 256, 256);
+
+    // Manchas caramelo orgânicas (sem recorte retangular reto)
     ctx.fillStyle = '#8f4d24';
-    ctx.fillRect(0, 0, 118, 256);
-    ctx.beginPath();
-    ctx.ellipse(175, 110, 48, 38, 0.3, 0, Math.PI * 2);
-    ctx.fill();
+    const patches = [
+      [58, 72, 68, 52, -0.25],
+      [44, 184, 62, 48, 0.35],
+      [112, 134, 44, 34, 0.15],
+      [182, 108, 48, 36, 0.32],
+      [212, 206, 36, 26, -0.4],
+    ];
+    for (const [x, y, rx, ry, rot] of patches) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(rot);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Sombra ventral suave para dar volume cartoon
+    const vGrad = ctx.createLinearGradient(0, 0, 0, 256);
+    vGrad.addColorStop(0, 'rgba(255, 250, 240, 0.08)');
+    vGrad.addColorStop(0.72, 'rgba(0, 0, 0, 0)');
+    vGrad.addColorStop(1, 'rgba(72, 40, 18, 0.22)');
+    ctx.fillStyle = vGrad;
+    ctx.fillRect(0, 0, 256, 256);
     tex.anisotropicFilteringLevel = 4;
     tex.update();
     return tex;
@@ -202,6 +226,8 @@ export class ObstacleManager {
       wood: makeMat('obsWood', 0.44, 0.28, 0.15),
       woodDark: makeMat('obsWoodDark', 0.30, 0.18, 0.10),
       leaf: makeMat('obsLeaf', 0.29, 0.50, 0.18),
+      leafLight: makeMat('obsLeafLight', 0.38, 0.58, 0.22),
+      dirtBase: makeMat('obsDirtBase', 0.60, 0.37, 0.20),
       cowHide: cowMat,
       cowPatch: makeMat('obsCowPatch', 0.44, 0.21, 0.10),
       cowCream: makeMat('obsCowCream', 0.92, 0.86, 0.76),
@@ -209,6 +235,7 @@ export class ObstacleManager {
       horn: makeMat('obsHorn', 0.86, 0.79, 0.64),
       hoofDark: makeMat('obsHoofDark', 0.16, 0.13, 0.11),
       eyeDark: makeMat('obsEyeDark', 0.08, 0.06, 0.05, 0, 0.4),
+      eyeWhite: makeMat('obsEyeWhite', 0.98, 0.98, 0.97, 0.04, 0.15),
       bellGold: makeMat('obsBellGold', 0.92, 0.74, 0.16, 0.12, 0.3),
       strapRed: makeMat('obsStrapRed', 0.78, 0.16, 0.12),
       donkeyHide: donkeyMat,
@@ -218,6 +245,7 @@ export class ObstacleManager {
       donkeySaddle: makeMat('obsDonkeySaddle', 0.62, 0.42, 0.20),
       goatHide: goatMat,
       goatCaramel: makeMat('obsGoatCaramel', 0.56, 0.30, 0.14),
+      goatMuzzle: makeMat('obsGoatMuzzle', 0.88, 0.80, 0.70),
       carcaraBrown: makeMat('obsCarcaraBrown', 0.24, 0.17, 0.13),
       carcaraCap: makeMat('obsCarcaraCap', 0.12, 0.10, 0.09),
       carcaraFace: makeMat('obsCarcaraFace', 0.90, 0.32, 0.14),
@@ -256,10 +284,46 @@ export class ObstacleManager {
           kickTimer: 0,
           pawTimer: 0,
           hopPhase: 0,
+          hopSpeed: 1.85,
           moveSpeed: 0,
           lateralTargetX: 0,
           lateralSpeed: 0,
           animPhase: Math.random() * Math.PI * 2,
+          breathPhase: Math.random() * Math.PI * 2,
+          breathRate: 2.5,
+          headPhase: Math.random() * Math.PI * 2,
+          headRate: 1.0,
+          tailPhase: Math.random() * Math.PI * 2,
+          tailBurstTimer: 1.2,
+          tailBurstDur: 0,
+          earPhaseL: Math.random() * Math.PI * 2,
+          earPhaseR: Math.random() * Math.PI * 2,
+          earTwitchTimerL: 1.0,
+          earTwitchDurL: 0,
+          earTwitchAmpL: 0.22,
+          earTwitchTimerR: 1.5,
+          earTwitchDurR: 0,
+          earTwitchAmpR: 0.22,
+          blinkCooldown: 1.8,
+          blinkProgress: 0,
+          blinkSpeed: 6.8,
+          isBlinking: false,
+          doubleBlinkQueued: false,
+          idleStepTimer: 1.6,
+          idleStepDur: 0,
+          idleStepLeg: 0,
+          startleTimer: 0,
+          startleDir: 1,
+          landBounceTimer: 0,
+          chewPhase: Math.random() * Math.PI * 2,
+          chewBurstTimer: 0.6,
+          chewBurstDur: 1.4,
+          brayTimer: 0,
+          glideTimer: 0.9,
+          isGliding: false,
+          cruiseY: 2.45,
+          bankSign: 1,
+          pawDustDone: false,
         });
       }
     }
@@ -284,6 +348,10 @@ export class ObstacleManager {
       rim.parent = root;
       rim.rotation.x = Math.PI / 2;
 
+      body.isPickable = false;
+      body.doNotSyncBoundingInfo = true;
+      rim.isPickable = false;
+      rim.doNotSyncBoundingInfo = true;
       root.setEnabled(false);
       this.coins.push({ node: root, active: false, baseY: 0.85, phase: i * 0.45 });
     }
@@ -295,6 +363,8 @@ export class ObstacleManager {
         this.scene
       );
       spark.material = this._materials.spark;
+      spark.isPickable = false;
+      spark.doNotSyncBoundingInfo = true;
       spark.setEnabled(false);
       this.coinSparks.push({
         mesh: spark,
@@ -312,6 +382,8 @@ export class ObstacleManager {
         this.scene
       );
       dust.material = this._materials.dust;
+      dust.isPickable = false;
+      dust.doNotSyncBoundingInfo = true;
       dust.setEnabled(false);
       this.dustPuffs.push({
         mesh: dust,
@@ -350,9 +422,23 @@ export class ObstacleManager {
     }
   }
 
+  _addGroundMound(parent, name, x, z, radiusX, radiusZ, height = 0.08) {
+    const mound = MeshBuilder.CreateCylinder(
+      name,
+      { diameterTop: radiusX * 1.15, diameterBottom: radiusX * 1.95, height, tessellation: 8 },
+      this.scene
+    );
+    mound.material = this._materials.dirtBase;
+    mound.parent = parent;
+    mound.position = new Vector3(x, height * 0.42, z);
+    mound.scaling = new Vector3(1, 1, radiusZ / Math.max(0.01, radiusX));
+    return mound;
+  }
+
   _buildRock(idx) {
     const root = new TransformNode(`rockObs_${idx}`, this.scene);
     this._addShadow(root, `rockSh_${idx}`, 0.96, 0.84);
+    this._addGroundMound(root, `rockBase_${idx}`, 0, 0, 0.72, 0.62, 0.07);
 
     // Poliedros facetados (flat-shaded) evitam faixas de sombreamento suave nas interseções
     const main = MeshBuilder.CreatePolyhedron(
@@ -388,6 +474,7 @@ export class ObstacleManager {
     pebble.rotation = new Vector3(0.25, 0.6, 0.15);
     pebble.position = new Vector3(-0.62, 0.12, 0.28);
 
+    this._optimizeAnimalMeshes(root);
     return { node: root };
   }
 
@@ -396,35 +483,45 @@ export class ObstacleManager {
 
     const rim = MeshBuilder.CreateTorus(
       `holeRim_${idx}`,
-      { diameter: 1.72, thickness: 0.24, tessellation: 14 },
+      { diameter: 1.72, thickness: 0.26, tessellation: 14 },
       this.scene
     );
     rim.material = this._materials.holeRim;
     rim.parent = root;
-    rim.position = new Vector3(0, 0.04, 0);
-    rim.scaling = new Vector3(1, 0.45, 0.85);
+    rim.position = new Vector3(0, 0.036, 0);
+    rim.scaling = new Vector3(1, 0.42, 0.85);
 
     const pit = MeshBuilder.CreateCylinder(
       `holePit_${idx}`,
-      { diameter: 1.56, height: 0.05, tessellation: 14 },
+      { diameter: 1.54, height: 0.03, tessellation: 14 },
       this.scene
     );
     pit.material = this._materials.holeDark;
     pit.parent = root;
-    pit.position = new Vector3(0, 0.02, 0);
+    pit.position = new Vector3(0, 0.016, 0);
     pit.scaling = new Vector3(1, 1, 0.85);
 
-    const clod = MeshBuilder.CreateSphere(`holeClod_${idx}`, { diameter: 0.28, segments: 4 }, this.scene);
-    clod.material = this._materials.rockB;
-    clod.parent = root;
-    clod.position = new Vector3(-0.72, 0.09, -0.4);
+    // Torrões facetados ao redor da borda integrando o buraco ao solo
+    [
+      { x: -0.74, z: -0.36, s: 0.16, r: 0.5 },
+      { x: 0.68, z: 0.34, s: 0.13, r: 1.3 },
+    ].forEach((c, i) => {
+      const clod = MeshBuilder.CreatePolyhedron(`holeClod_${idx}_${i}`, { type: 2, size: c.s, flat: true }, this.scene);
+      clod.material = this._materials.dirtBase;
+      clod.parent = root;
+      clod.scaling = new Vector3(1.15, 0.65, 1.0);
+      clod.rotation.y = c.r;
+      clod.position = new Vector3(c.x, 0.075, c.z);
+    });
 
+    this._optimizeAnimalMeshes(root);
     return { node: root };
   }
 
   _buildCactusLow(idx) {
     const root = new TransformNode(`cactusLow_${idx}`, this.scene);
     this._addShadow(root, `clSh_${idx}`, 0.68, 0.55);
+    this._addGroundMound(root, `clBase_${idx}`, 0, 0, 0.42, 0.38, 0.08);
 
     const stem = MeshBuilder.CreateCapsule(
       `cactusLowStem_${idx}`,
@@ -452,12 +549,14 @@ export class ObstacleManager {
     flower.parent = root;
     flower.position = new Vector3(0, 0.91, 0);
 
+    this._optimizeAnimalMeshes(root);
     return { node: root };
   }
 
   _buildMandacaru(idx) {
     const root = new TransformNode(`mandacaruObs_${idx}`, this.scene);
     this._addShadow(root, `mdSh_${idx}`, 0.75, 0.75);
+    this._addGroundMound(root, `mdBase_${idx}`, 0, 0, 0.48, 0.48, 0.10);
 
     const trunk = MeshBuilder.CreateCylinder(
       `mandacaruTrunk_${idx}`,
@@ -486,6 +585,13 @@ export class ObstacleManager {
       arm.parent = root;
       arm.position = new Vector3(a.dx, a.dy, 0);
       arm.rotation.z = a.rot;
+
+      if (i === 0) {
+        const bud = MeshBuilder.CreateSphere(`mandacaruBud_${idx}`, { diameter: 0.18, segments: 5 }, this.scene);
+        bud.material = this._materials.flower;
+        bud.parent = arm;
+        bud.position = new Vector3(0, 0.47, 0);
+      }
     });
 
     const flower = MeshBuilder.CreateSphere(`mandacaruFl_${idx}`, { diameter: 0.25, segments: 5 }, this.scene);
@@ -493,6 +599,7 @@ export class ObstacleManager {
     flower.parent = root;
     flower.position = new Vector3(0, 2.55, 0);
 
+    this._optimizeAnimalMeshes(root);
     return { node: root };
   }
 
@@ -568,11 +675,12 @@ export class ObstacleManager {
     hump.scaling = new Vector3(0.75, 1.05, 1.15);
     hump.position = new Vector3(0, 0.40, -0.40);
 
-    const dewlap = MeshBuilder.CreateBox(`cowDewlap_${idx}`, { width: 0.14, height: 0.36, depth: 0.42 }, this.scene);
+    const dewlap = MeshBuilder.CreateCapsule(`cowDewlap_${idx}`, { radius: 0.11, height: 0.42, tessellation: 6 }, this.scene);
     dewlap.material = this._materials.cowCream;
     dewlap.parent = bodyPivot;
-    dewlap.rotation.x = 0.45;
-    dewlap.position = new Vector3(0, -0.26, -0.68);
+    dewlap.scaling = new Vector3(0.75, 1.0, 1.2);
+    dewlap.rotation.x = 0.55;
+    dewlap.position = new Vector3(0, -0.25, -0.66);
 
     const udder = MeshBuilder.CreateSphere(`cowUdder_${idx}`, { diameter: 0.28, segments: 6 }, this.scene);
     udder.material = this._materials.cowMuzzle;
@@ -587,7 +695,7 @@ export class ObstacleManager {
       br: this._buildArticulatedLeg(bodyPivot, `cowLegBR_${idx}`, new Vector3(-0.24, -0.20, 0.50), this._materials.cowCream, this._materials.hoofDark, 0.40, 0.36, 0.125, 0.078, 0.065),
     };
 
-    // Pescoço e cabeça esculpida com focinho rosado, orelhas caídas e chifres em lira
+    // Pescoço e cabeça esculpida com focinho arredondado, mandíbula (mastigação), olhos expressivos e orelhas com pivô na raiz
     const headPivot = new TransformNode(`cowHead_${idx}`, this.scene);
     headPivot.parent = bodyPivot;
     headPivot.position = new Vector3(0, 0.16, -0.78);
@@ -604,16 +712,27 @@ export class ObstacleManager {
     skull.scaling = new Vector3(0.95, 0.90, 1.25);
     skull.position = new Vector3(0, 0.08, -0.18);
 
-    const muzzle = MeshBuilder.CreateBox(`cowMuzzle_${idx}`, { width: 0.28, height: 0.22, depth: 0.24 }, this.scene);
+    const muzzle = MeshBuilder.CreateSphere(`cowMuzzle_${idx}`, { diameter: 0.30, segments: 7 }, this.scene);
     muzzle.material = this._materials.cowMuzzle;
     muzzle.parent = headPivot;
-    muzzle.position = new Vector3(0, -0.02, -0.38);
+    muzzle.scaling = new Vector3(1.06, 0.78, 0.92);
+    muzzle.position = new Vector3(0, -0.01, -0.37);
+
+    // Mandíbula inferior sutil para mastigação natural da vaca
+    const jawPivot = new TransformNode(`cowJawPiv_${idx}`, this.scene);
+    jawPivot.parent = headPivot;
+    jawPivot.position = new Vector3(0, -0.085, -0.31);
+    const jaw = MeshBuilder.CreateSphere(`cowJaw_${idx}`, { diameter: 0.22, segments: 6 }, this.scene);
+    jaw.material = this._materials.cowMuzzle;
+    jaw.parent = jawPivot;
+    jaw.scaling = new Vector3(1.02, 0.56, 1.05);
+    jaw.position = new Vector3(0, -0.02, -0.05);
 
     [-1, 1].forEach((dir, i) => {
-      const eye = MeshBuilder.CreateSphere(`cowEye_${idx}_${i}`, { diameter: 0.07, segments: 5 }, this.scene);
-      eye.material = this._materials.eyeDark;
-      eye.parent = headPivot;
-      eye.position = new Vector3(dir * 0.18, 0.14, -0.24);
+      const nostril = MeshBuilder.CreateSphere(`cowNostril_${idx}_${i}`, { diameter: 0.036, segments: 4 }, this.scene);
+      nostril.material = this._materials.eyeDark;
+      nostril.parent = headPivot;
+      nostril.position = new Vector3(dir * 0.072, 0.015, -0.495);
 
       // Chifres curvos em 2 segmentos
       const hornA = MeshBuilder.CreateCylinder(`cowHornA_${idx}_${i}`, { diameterTop: 0.055, diameterBottom: 0.085, height: 0.24, tessellation: 6 }, this.scene);
@@ -630,19 +749,31 @@ export class ObstacleManager {
       hornB.rotation.x = 0.25;
     });
 
+    const eyeL = this._buildExpressiveEye(headPivot, `cowEyeL_${idx}`, new Vector3(0.175, 0.135, -0.255), 0.042, 1);
+    const eyeR = this._buildExpressiveEye(headPivot, `cowEyeR_${idx}`, new Vector3(-0.175, 0.135, -0.255), 0.042, -1);
+
+    // Orelhas com pivô na raiz da cabeça
+    const earPivotL = new TransformNode(`cowEarPivL_${idx}`, this.scene);
+    earPivotL.parent = headPivot;
+    earPivotL.position = new Vector3(0.18, 0.10, -0.07);
     const earL = MeshBuilder.CreateSphere(`cowEarL_${idx}`, { diameter: 0.24, segments: 6 }, this.scene);
     earL.material = this._materials.cowPatch;
-    earL.parent = headPivot;
+    earL.parent = earPivotL;
     earL.scaling = new Vector3(1.15, 0.35, 0.65);
-    earL.position = new Vector3(0.28, 0.06, -0.06);
-    earL.rotation.z = -0.55;
+    earL.position = new Vector3(0.11, -0.04, 0);
+    earL.rotation.z = -0.35;
 
-    const earR = earL.clone(`cowEarR_${idx}`);
-    earR.parent = headPivot;
-    earR.position.x = -0.28;
-    earR.rotation.z = 0.55;
+    const earPivotR = new TransformNode(`cowEarPivR_${idx}`, this.scene);
+    earPivotR.parent = headPivot;
+    earPivotR.position = new Vector3(-0.18, 0.10, -0.07);
+    const earR = MeshBuilder.CreateSphere(`cowEarR_${idx}`, { diameter: 0.24, segments: 6 }, this.scene);
+    earR.material = this._materials.cowPatch;
+    earR.parent = earPivotR;
+    earR.scaling = new Vector3(1.15, 0.35, 0.65);
+    earR.position = new Vector3(-0.11, -0.04, 0);
+    earR.rotation.z = 0.35;
 
-    // Coleira vermelha + chocalho oscilante
+    // Coleira vermelha + chocalho oscilante acompanhando pescoço/peito
     const collar = MeshBuilder.CreateTorus(`cowCollar_${idx}`, { diameter: 0.52, thickness: 0.065, tessellation: 10 }, this.scene);
     collar.material = this._materials.strapRed;
     collar.parent = bodyPivot;
@@ -674,7 +805,9 @@ export class ObstacleManager {
     tuft.parent = tailPivot;
     tuft.position = new Vector3(0, -0.64, 0.15);
 
-    return { node: root, bodyPivot, headPivot, bellPivot, tailPivot, earL, earR, legs };
+    this._optimizeAnimalMeshes(root);
+
+    return { node: root, bodyPivot, torso: barrel, headPivot, jawPivot, bellPivot, tailPivot, earPivotL, earPivotR, eyeL, eyeR, legs };
   }
 
   _buildDonkey(idx) {
@@ -695,11 +828,13 @@ export class ObstacleManager {
     croup.parent = bodyPivot;
     croup.position = new Vector3(0, 0.03, 0.42);
 
-    // Manta vermelha + Cangalha tradicional nordestina
-    const blanket = MeshBuilder.CreateBox(`donkeyBlanket_${idx}`, { width: 0.66, height: 0.24, depth: 0.58 }, this.scene);
+    // Manta vermelha arredondada + Cangalha tradicional nordestina
+    const blanket = MeshBuilder.CreateCapsule(`donkeyBlanket_${idx}`, { radius: 0.325, height: 0.72, tessellation: 8 }, this.scene);
     blanket.material = this._materials.donkeyBlanket;
     blanket.parent = bodyPivot;
-    blanket.position = new Vector3(0, 0.19, 0.02);
+    blanket.rotation.x = Math.PI / 2;
+    blanket.scaling = new Vector3(1.02, 1.0, 0.78);
+    blanket.position = new Vector3(0, 0.08, 0.02);
 
     [-0.36, 0.36].forEach((sx, i) => {
       const pack = MeshBuilder.CreateCylinder(`donkeyPack_${idx}_${i}`, { diameter: 0.28, height: 0.54, tessellation: 7 }, this.scene);
@@ -716,7 +851,7 @@ export class ObstacleManager {
       br: this._buildArticulatedLeg(bodyPivot, `dnkLegBR_${idx}`, new Vector3(-0.18, -0.18, 0.42), this._materials.donkeyHide, this._materials.hoofDark, 0.35, 0.33, 0.098, 0.06, 0.052),
     };
 
-    // Pescoço arqueado + crina arrepiada + focinho claro + orelhas articuladas
+    // Pescoço arqueado + crina arrepiada + cabeça esculpida + focinho claro + olhos + orelhas articuladas na raiz
     const headPivot = new TransformNode(`donkeyHead_${idx}`, this.scene);
     headPivot.parent = bodyPivot;
     headPivot.position = new Vector3(0, 0.14, -0.56);
@@ -727,41 +862,56 @@ export class ObstacleManager {
     neck.rotation.x = 0.52;
     neck.position = new Vector3(0, 0.18, -0.06);
 
-    const mane = MeshBuilder.CreateBox(`donkeyMane_${idx}`, { width: 0.06, height: 0.44, depth: 0.12 }, this.scene);
+    const mane = MeshBuilder.CreateCapsule(`donkeyMane_${idx}`, { radius: 0.048, height: 0.46, tessellation: 6 }, this.scene);
     mane.material = this._materials.donkeyDark;
     mane.parent = headPivot;
+    mane.scaling = new Vector3(0.75, 1.0, 1.35);
     mane.position = new Vector3(0, 0.24, 0.06);
     mane.rotation.x = 0.52;
 
-    const head = MeshBuilder.CreateBox(`donkeySkull_${idx}`, { width: 0.24, height: 0.25, depth: 0.34 }, this.scene);
+    const head = MeshBuilder.CreateSphere(`donkeySkull_${idx}`, { diameter: 0.30, segments: 7 }, this.scene);
     head.material = this._materials.donkeyHide;
     head.parent = headPivot;
+    head.scaling = new Vector3(0.84, 0.88, 1.32);
     head.rotation.x = -0.32;
-    head.position = new Vector3(0, 0.38, -0.24);
+    head.position = new Vector3(0, 0.38, -0.22);
 
-    const muzzle = MeshBuilder.CreateSphere(`donkeyMuzzle_${idx}`, { diameter: 0.22, segments: 6 }, this.scene);
+    const muzzle = MeshBuilder.CreateSphere(`donkeyMuzzle_${idx}`, { diameter: 0.23, segments: 7 }, this.scene);
     muzzle.material = this._materials.donkeyPale;
     muzzle.parent = headPivot;
-    muzzle.scaling = new Vector3(0.95, 0.85, 1.35);
+    muzzle.scaling = new Vector3(0.92, 0.84, 1.35);
     muzzle.position = new Vector3(0, 0.28, -0.44);
 
     [-1, 1].forEach((dir, i) => {
-      const eye = MeshBuilder.CreateSphere(`dnkEye_${idx}_${i}`, { diameter: 0.055, segments: 5 }, this.scene);
-      eye.material = this._materials.eyeDark;
-      eye.parent = headPivot;
-      eye.position = new Vector3(dir * 0.12, 0.42, -0.26);
+      const nostril = MeshBuilder.CreateSphere(`dnkNostril_${idx}_${i}`, { diameter: 0.028, segments: 4 }, this.scene);
+      nostril.material = this._materials.eyeDark;
+      nostril.parent = headPivot;
+      nostril.position = new Vector3(dir * 0.048, 0.295, -0.575);
     });
 
-    const earL = MeshBuilder.CreateCapsule(`dnkEarL_${idx}`, { radius: 0.048, height: 0.36, tessellation: 6 }, this.scene);
-    earL.material = this._materials.donkeyDark;
-    earL.parent = headPivot;
-    earL.position = new Vector3(0.11, 0.62, -0.14);
-    earL.rotation.z = -0.24;
+    const eyeL = this._buildExpressiveEye(headPivot, `dnkEyeL_${idx}`, new Vector3(0.115, 0.42, -0.265), 0.036, 1);
+    const eyeR = this._buildExpressiveEye(headPivot, `dnkEyeR_${idx}`, new Vector3(-0.115, 0.42, -0.265), 0.036, -1);
 
-    const earR = earL.clone(`dnkEarR_${idx}`);
-    earR.parent = headPivot;
-    earR.position.x = -0.11;
-    earR.rotation.z = 0.24;
+    // Orelhas icônicas do jumento com pivô na base do crânio (sem atravessar a cabeça ao murchar!)
+    const earPivotL = new TransformNode(`dnkEarPivL_${idx}`, this.scene);
+    earPivotL.parent = headPivot;
+    earPivotL.position = new Vector3(0.088, 0.49, -0.14);
+    const earL = MeshBuilder.CreateCapsule(`dnkEarL_${idx}`, { radius: 0.046, height: 0.36, tessellation: 6 }, this.scene);
+    earL.material = this._materials.donkeyDark;
+    earL.parent = earPivotL;
+    earL.scaling = new Vector3(0.92, 1.0, 0.65);
+    earL.position = new Vector3(0.025, 0.155, 0);
+    earL.rotation.z = -0.18;
+
+    const earPivotR = new TransformNode(`dnkEarPivR_${idx}`, this.scene);
+    earPivotR.parent = headPivot;
+    earPivotR.position = new Vector3(-0.088, 0.49, -0.14);
+    const earR = MeshBuilder.CreateCapsule(`dnkEarR_${idx}`, { radius: 0.046, height: 0.36, tessellation: 6 }, this.scene);
+    earR.material = this._materials.donkeyDark;
+    earR.parent = earPivotR;
+    earR.scaling = new Vector3(0.92, 1.0, 0.65);
+    earR.position = new Vector3(-0.025, 0.155, 0);
+    earR.rotation.z = 0.18;
 
     const tailPivot = new TransformNode(`dnkTailPiv_${idx}`, this.scene);
     tailPivot.parent = bodyPivot;
@@ -773,7 +923,48 @@ export class ObstacleManager {
     tail.position = new Vector3(0, -0.24, 0.06);
     tail.rotation.x = 0.2;
 
-    return { node: root, bodyPivot, headPivot, earL, earR, tailPivot, legs };
+    const tailTuft = MeshBuilder.CreateSphere(`dnkTailTuft_${idx}`, { diameter: 0.10, segments: 5 }, this.scene);
+    tailTuft.material = this._materials.donkeyDark;
+    tailTuft.parent = tailPivot;
+    tailTuft.scaling = new Vector3(0.85, 1.25, 0.85);
+    tailTuft.position = new Vector3(0, -0.50, 0.11);
+
+    this._optimizeAnimalMeshes(root);
+
+    return { node: root, bodyPivot, torso, headPivot, earPivotL, earPivotR, eyeL, eyeR, tailPivot, legs };
+  }
+
+  _buildExpressiveEye(parent, name, pos, radius = 0.032, sideDir = 1) {
+    const pivot = new TransformNode(`${name}_piv`, this.scene);
+    pivot.parent = parent;
+    pivot.position = pos;
+
+    const sclera = MeshBuilder.CreateSphere(
+      `${name}_sclera`,
+      { diameter: radius * 2, segments: 6 },
+      this.scene
+    );
+    sclera.material = this._materials.eyeWhite;
+    sclera.parent = pivot;
+    sclera.scaling = new Vector3(0.76, 1.0, 0.94);
+
+    const pupil = MeshBuilder.CreateSphere(
+      `${name}_pupil`,
+      { diameter: radius * 1.18, segments: 5 },
+      this.scene
+    );
+    pupil.material = this._materials.eyeDark;
+    pupil.parent = pivot;
+    pupil.position = new Vector3(sideDir * radius * 0.34, 0, -radius * 0.32);
+
+    return pivot;
+  }
+
+  _optimizeAnimalMeshes(root) {
+    for (const mesh of root.getChildMeshes()) {
+      mesh.isPickable = false;
+      mesh.doNotSyncBoundingInfo = true;
+    }
   }
 
   _buildGoat(idx) {
@@ -806,11 +997,26 @@ export class ObstacleManager {
     neck.rotation.x = 0.45;
     neck.position = new Vector3(0, 0.12, -0.04);
 
-    const head = MeshBuilder.CreateBox(`goatSkull_${idx}`, { width: 0.18, height: 0.18, depth: 0.28 }, this.scene);
+    // Crânio arredondado + focinho suave mantendo a silhueta original da cabra
+    const head = MeshBuilder.CreateSphere(`goatSkull_${idx}`, { diameter: 0.24, segments: 7 }, this.scene);
     head.material = this._materials.goatHide;
     head.parent = headPivot;
-    head.rotation.x = -0.2;
-    head.position = new Vector3(0, 0.26, -0.16);
+    head.scaling = new Vector3(0.84, 0.86, 1.15);
+    head.rotation.x = -0.18;
+    head.position = new Vector3(0, 0.27, -0.13);
+
+    const muzzle = MeshBuilder.CreateSphere(`goatMuzzle_${idx}`, { diameter: 0.15, segments: 6 }, this.scene);
+    muzzle.material = this._materials.goatMuzzle;
+    muzzle.parent = headPivot;
+    muzzle.scaling = new Vector3(0.92, 0.78, 1.18);
+    muzzle.position = new Vector3(0, 0.22, -0.25);
+
+    [-1, 1].forEach((dir, i) => {
+      const nostril = MeshBuilder.CreateSphere(`gtNostril_${idx}_${i}`, { diameter: 0.022, segments: 4 }, this.scene);
+      nostril.material = this._materials.eyeDark;
+      nostril.parent = headPivot;
+      nostril.position = new Vector3(dir * 0.032, 0.23, -0.335);
+    });
 
     // Cavanhaque característico do bode + chifres curvados para trás
     const beard = MeshBuilder.CreateCylinder(`goatBeard_${idx}`, { diameterTop: 0.07, diameterBottom: 0.015, height: 0.16, tessellation: 5 }, this.scene);
@@ -825,29 +1031,58 @@ export class ObstacleManager {
       horn.position = new Vector3(dir * 0.08, 0.40, -0.04);
       horn.rotation.x = -0.65;
       horn.rotation.z = dir * -0.18;
-
-      const eye = MeshBuilder.CreateSphere(`gtEye_${idx}_${i}`, { diameter: 0.045, segments: 4 }, this.scene);
-      eye.material = this._materials.eyeDark;
-      eye.parent = headPivot;
-      eye.position = new Vector3(dir * 0.09, 0.29, -0.18);
     });
+
+    // Olhos expressivos com esclera, pupila e suporte a piscada/susto
+    const eyeL = this._buildExpressiveEye(headPivot, `gtEyeL_${idx}`, new Vector3(0.086, 0.295, -0.185), 0.031, 1);
+    const eyeR = this._buildExpressiveEye(headPivot, `gtEyeR_${idx}`, new Vector3(-0.086, 0.295, -0.185), 0.031, -1);
+
+    // Orelhas independentes com pivô na raiz da cabeça
+    const earPivotL = new TransformNode(`gtEarPivL_${idx}`, this.scene);
+    earPivotL.parent = headPivot;
+    earPivotL.position = new Vector3(0.095, 0.315, -0.085);
+    const earMeshL = MeshBuilder.CreateCapsule(`gtEarL_${idx}`, { radius: 0.032, height: 0.165, tessellation: 6 }, this.scene);
+    earMeshL.material = this._materials.goatCaramel;
+    earMeshL.parent = earPivotL;
+    earMeshL.scaling = new Vector3(0.85, 1.0, 0.52);
+    earMeshL.rotation.z = -1.18;
+    earMeshL.position = new Vector3(0.072, -0.018, 0);
+
+    const earPivotR = new TransformNode(`gtEarPivR_${idx}`, this.scene);
+    earPivotR.parent = headPivot;
+    earPivotR.position = new Vector3(-0.095, 0.315, -0.085);
+    const earMeshR = MeshBuilder.CreateCapsule(`gtEarR_${idx}`, { radius: 0.032, height: 0.165, tessellation: 6 }, this.scene);
+    earMeshR.material = this._materials.goatCaramel;
+    earMeshR.parent = earPivotR;
+    earMeshR.scaling = new Vector3(0.85, 1.0, 0.52);
+    earMeshR.rotation.z = 1.18;
+    earMeshR.position = new Vector3(-0.072, -0.018, 0);
+
+    // Cauda articulada com pivô na base
+    const tailPivot = new TransformNode(`goatTailPiv_${idx}`, this.scene);
+    tailPivot.parent = bodyPivot;
+    tailPivot.position = new Vector3(0, 0.14, 0.41);
 
     const tail = MeshBuilder.CreateCapsule(`goatTail_${idx}`, { radius: 0.035, height: 0.16, tessellation: 5 }, this.scene);
     tail.material = this._materials.goatCaramel;
-    tail.parent = bodyPivot;
-    tail.position = new Vector3(0, 0.18, 0.44);
+    tail.parent = tailPivot;
+    tail.position = new Vector3(0, 0.04, 0.035);
     tail.rotation.x = -0.65;
 
-    return { node: root, bodyPivot, headPivot, legs };
+    this._optimizeAnimalMeshes(root);
+
+    return { node: root, bodyPivot, torso, headPivot, tailPivot, earPivotL, earPivotR, eyeL, eyeR, legs };
   }
 
   _buildPorteira(idx) {
     const root = new TransformNode(`porteiraObs_${idx}`, this.scene);
+    this._addShadow(root, `portSh_${idx}`, 1.05, 0.35);
 
     [-0.92, 0.92].forEach((x, i) => {
+      this._addGroundMound(root, `portBase_${idx}_${i}`, x, 0, 0.24, 0.24, 0.08);
       const post = MeshBuilder.CreateCylinder(
         `portPost_${idx}_${i}`,
-        { diameterTop: 0.18, diameterBottom: 0.22, height: 2.34, tessellation: 6 },
+        { diameterTop: 0.18, diameterBottom: 0.23, height: 2.34, tessellation: 6 },
         this.scene
       );
       post.material = this._materials.woodDark;
@@ -867,13 +1102,16 @@ export class ObstacleManager {
       beam.position = new Vector3(0, yPos, 0);
     });
 
+    this._optimizeAnimalMeshes(root);
     return { node: root };
   }
 
   _buildBranch(idx) {
     const root = new TransformNode(`branchObs_${idx}`, this.scene);
+    this._addShadow(root, `brSh_${idx}`, 1.12, 0.45);
 
     [-0.95, 0.95].forEach((x, i) => {
+      this._addGroundMound(root, `brBase_${idx}_${i}`, x, 0, 0.28, 0.26, 0.09);
       const fork = MeshBuilder.CreateCylinder(
         `brSupport_${idx}_${i}`,
         { diameterTop: 0.18, diameterBottom: 0.26, height: 1.58, tessellation: 6 },
@@ -895,19 +1133,24 @@ export class ObstacleManager {
     limb.rotation.z = Math.PI / 2 + 0.05;
     limb.position = new Vector3(0, 1.60, 0);
 
+    const foliagePivot = new TransformNode(`brFolPiv_${idx}`, this.scene);
+    foliagePivot.parent = root;
+    foliagePivot.position = new Vector3(0, 1.72, 0);
+
     [-0.45, 0.15, 0.55].forEach((lx, i) => {
       const bush = MeshBuilder.CreateSphere(
         `brLeaf_${idx}_${i}`,
         { diameter: 0.92 - i * 0.08, segments: 5 },
         this.scene
       );
-      bush.material = this._materials.leaf;
-      bush.parent = root;
+      bush.material = i === 1 ? this._materials.leafLight : this._materials.leaf;
+      bush.parent = foliagePivot;
       bush.scaling = new Vector3(1.1, 0.55, 0.95);
-      bush.position = new Vector3(lx, 1.86 + (i % 2) * 0.14, (i - 1) * 0.12);
+      bush.position = new Vector3(lx, 0.14 + (i % 2) * 0.14, (i - 1) * 0.12);
     });
 
-    return { node: root };
+    this._optimizeAnimalMeshes(root);
+    return { node: root, foliagePivot };
   }
 
   _buildCarcaraSwoop(idx) {
@@ -918,7 +1161,7 @@ export class ObstacleManager {
     birdPivot.parent = root;
     birdPivot.position = new Vector3(0, 2.35, 0);
 
-    // Corpo estilizado de rapina + peito barrado claro + cauda em leque
+    // Corpo estilizado de rapina + peito claro
     const body = MeshBuilder.CreateCapsule(`ccBody_${idx}`, { radius: 0.17, height: 0.78, tessellation: 8 }, this.scene);
     body.material = this._materials.carcaraBrown;
     body.parent = birdPivot;
@@ -929,71 +1172,116 @@ export class ObstacleManager {
     chest.parent = birdPivot;
     chest.position = new Vector3(0, -0.04, -0.22);
 
-    const head = MeshBuilder.CreateSphere(`ccHead_${idx}`, { diameter: 0.22, segments: 6 }, this.scene);
+    // Cabeça articulada para escanear o ambiente e focar no alvo
+    const headPivot = new TransformNode(`ccHeadPiv_${idx}`, this.scene);
+    headPivot.parent = birdPivot;
+    headPivot.position = new Vector3(0, 0.08, -0.38);
+
+    const head = MeshBuilder.CreateSphere(`ccHead_${idx}`, { diameter: 0.22, segments: 7 }, this.scene);
     head.material = this._materials.carcaraWhite;
-    head.parent = birdPivot;
-    head.position = new Vector3(0, 0.08, -0.40);
+    head.parent = headPivot;
 
-    // Topete escuro + cera vermelha no rosto + bico adunco
-    const crest = MeshBuilder.CreateBox(`ccCrest_${idx}`, { width: 0.14, height: 0.09, depth: 0.22 }, this.scene);
+    // Topete escuro + cera vermelha arredondada + olhos expressivos + bico adunco
+    const crest = MeshBuilder.CreateSphere(`ccCrest_${idx}`, { diameter: 0.18, segments: 6 }, this.scene);
     crest.material = this._materials.carcaraCap;
-    crest.parent = birdPivot;
-    crest.position = new Vector3(0, 0.16, -0.38);
-    crest.rotation.x = 0.25;
+    crest.parent = headPivot;
+    crest.scaling = new Vector3(0.84, 0.52, 1.35);
+    crest.position = new Vector3(0, 0.08, 0.02);
+    crest.rotation.x = 0.22;
 
-    const face = MeshBuilder.CreateBox(`ccFace_${idx}`, { width: 0.16, height: 0.11, depth: 0.12 }, this.scene);
+    const face = MeshBuilder.CreateSphere(`ccFace_${idx}`, { diameter: 0.15, segments: 6 }, this.scene);
     face.material = this._materials.carcaraFace;
-    face.parent = birdPivot;
-    face.position = new Vector3(0, 0.07, -0.49);
+    face.parent = headPivot;
+    face.scaling = new Vector3(0.95, 0.74, 0.95);
+    face.position = new Vector3(0, -0.01, -0.10);
+
+    const eyeL = this._buildExpressiveEye(headPivot, `ccEyeL_${idx}`, new Vector3(0.078, 0.022, -0.075), 0.026, 1);
+    const eyeR = this._buildExpressiveEye(headPivot, `ccEyeR_${idx}`, new Vector3(-0.078, 0.022, -0.075), 0.026, -1);
 
     const beak = MeshBuilder.CreateCylinder(`ccBeak_${idx}`, { diameterTop: 0.015, diameterBottom: 0.09, height: 0.18, tessellation: 5 }, this.scene);
     beak.material = this._materials.carcaraBeak;
-    beak.parent = birdPivot;
+    beak.parent = headPivot;
     beak.rotation.x = -Math.PI / 2 - 0.35;
-    beak.position = new Vector3(0, 0.03, -0.58);
+    beak.position = new Vector3(0, -0.045, -0.20);
+
+    // Cauda articulada em leque (abre/abaixa no mergulho e arremetida)
+    const tailPivot = new TransformNode(`ccTailPiv_${idx}`, this.scene);
+    tailPivot.parent = birdPivot;
+    tailPivot.position = new Vector3(0, 0.03, 0.34);
 
     const tail = MeshBuilder.CreateCylinder(`ccTail_${idx}`, { diameterTop: 0.12, diameterBottom: 0.44, height: 0.42, tessellation: 6 }, this.scene);
     tail.material = this._materials.carcaraWhite;
-    tail.parent = birdPivot;
-    tail.rotation.x = -Math.PI / 2 + 0.15;
-    tail.position = new Vector3(0, 0.04, 0.48);
+    tail.parent = tailPivot;
+    tail.rotation.x = -Math.PI / 2 + 0.12;
+    tail.position = new Vector3(0, 0.01, 0.16);
 
-    // Asas bi-articuladas (ombro -> ponta primária) para bater realista de ave de rapina
+    // Garras retraídas (estendem levemente no rasante)
+    const talonPivot = new TransformNode(`ccTalonPiv_${idx}`, this.scene);
+    talonPivot.parent = birdPivot;
+    talonPivot.position = new Vector3(0, -0.13, 0.08);
+    [-0.075, 0.075].forEach((tx, i) => {
+      const leg = MeshBuilder.CreateCylinder(`ccLeg_${idx}_${i}`, { diameter: 0.042, height: 0.16, tessellation: 5 }, this.scene);
+      leg.material = this._materials.carcaraBeak;
+      leg.parent = talonPivot;
+      leg.position = new Vector3(tx, -0.05, 0.02);
+      leg.rotation.x = 0.55;
+    });
+
+    // Asas bi-articuladas (ombro -> ponta primária) para bater e planar realista de ave de rapina
     const innerWingL = new TransformNode(`ccInWL_${idx}`, this.scene);
     innerWingL.parent = birdPivot;
     innerWingL.position = new Vector3(-0.14, 0.06, -0.05);
-    const inMeshL = MeshBuilder.CreateBox(`ccInML_${idx}`, { width: 0.56, height: 0.055, depth: 0.38 }, this.scene);
+    const inMeshL = MeshBuilder.CreateSphere(`ccInML_${idx}`, { diameter: 0.58, segments: 6 }, this.scene);
     inMeshL.material = this._materials.carcaraBrown;
     inMeshL.parent = innerWingL;
+    inMeshL.scaling = new Vector3(1.04, 0.12, 0.68);
     inMeshL.position = new Vector3(-0.28, 0, 0.04);
 
     const outerWingL = new TransformNode(`ccOutWL_${idx}`, this.scene);
     outerWingL.parent = innerWingL;
     outerWingL.position = new Vector3(-0.54, 0, 0.04);
-    const outMeshL = MeshBuilder.CreateBox(`ccOutML_${idx}`, { width: 0.52, height: 0.04, depth: 0.28 }, this.scene);
+    const outMeshL = MeshBuilder.CreateSphere(`ccOutML_${idx}`, { diameter: 0.54, segments: 6 }, this.scene);
     outMeshL.material = this._materials.carcaraCap;
     outMeshL.parent = outerWingL;
+    outMeshL.scaling = new Vector3(1.06, 0.09, 0.50);
     outMeshL.position = new Vector3(-0.25, 0, 0.08);
     outMeshL.rotation.y = 0.22;
 
     const innerWingR = new TransformNode(`ccInWR_${idx}`, this.scene);
     innerWingR.parent = birdPivot;
     innerWingR.position = new Vector3(0.14, 0.06, -0.05);
-    const inMeshR = MeshBuilder.CreateBox(`ccInMR_${idx}`, { width: 0.56, height: 0.055, depth: 0.38 }, this.scene);
+    const inMeshR = MeshBuilder.CreateSphere(`ccInMR_${idx}`, { diameter: 0.58, segments: 6 }, this.scene);
     inMeshR.material = this._materials.carcaraBrown;
     inMeshR.parent = innerWingR;
+    inMeshR.scaling = new Vector3(1.04, 0.12, 0.68);
     inMeshR.position = new Vector3(0.28, 0, 0.04);
 
     const outerWingR = new TransformNode(`ccOutWR_${idx}`, this.scene);
     outerWingR.parent = innerWingR;
     outerWingR.position = new Vector3(0.54, 0, 0.04);
-    const outMeshR = MeshBuilder.CreateBox(`ccOutMR_${idx}`, { width: 0.52, height: 0.04, depth: 0.28 }, this.scene);
+    const outMeshR = MeshBuilder.CreateSphere(`ccOutMR_${idx}`, { diameter: 0.54, segments: 6 }, this.scene);
     outMeshR.material = this._materials.carcaraCap;
     outMeshR.parent = outerWingR;
+    outMeshR.scaling = new Vector3(1.06, 0.09, 0.50);
     outMeshR.position = new Vector3(0.25, 0, 0.08);
     outMeshR.rotation.y = -0.22;
 
-    return { node: root, birdPivot, groundShadow, innerWingL, outerWingL, innerWingR, outerWingR };
+    this._optimizeAnimalMeshes(root);
+
+    return {
+      node: root,
+      birdPivot,
+      headPivot,
+      tailPivot,
+      talonPivot,
+      eyeL,
+      eyeR,
+      groundShadow,
+      innerWingL,
+      outerWingL,
+      innerWingR,
+      outerWingR,
+    };
   }
 
   _spawnCoinTrail(laneIdx, startZ, arcHeight = 0.85, count = 3, gapZ = 2.6) {
@@ -1003,7 +1291,7 @@ export class ObstacleManager {
       freeCoin.active = true;
       const yPos = Array.isArray(arcHeight) ? arcHeight[i] || 0.85 : arcHeight;
       freeCoin.baseY = yPos;
-      freeCoin.node.position = new Vector3(this.lanes[laneIdx], yPos, startZ + i * gapZ);
+      freeCoin.node.position.set(this.lanes[laneIdx], yPos, startZ + i * gapZ);
       freeCoin.node.setEnabled(true);
     }
   }
@@ -1037,7 +1325,33 @@ export class ObstacleManager {
     dust.vel.set((Math.random() - 0.5) * 1.6, 0.9 + Math.random() * 0.8, -3.5 - Math.random() * 2.0);
   }
 
-  _activateObstacle(type, laneIdx, zPos, tier) {
+  emitNearMissBurst(playerX, obsX) {
+    const midX = (playerX + obsX) * 0.5;
+    const awayDir = Math.sign(playerX - obsX) || 1;
+    // Efeito sutil de vento/poeira e 2 faíscas rápidas marcando a raspada sem poluir a visão
+    for (let i = 0; i < 2; i++) {
+      const dust = this.dustPuffs.find((d) => !d.active);
+      if (!dust) break;
+      dust.active = true;
+      dust.life = 0.08;
+      dust.mesh.position.set(midX + (Math.random() - 0.5) * 0.25, 0.48 + i * 0.32, 0.2);
+      dust.mesh.scaling.setAll(0.58);
+      dust.mesh.setEnabled(true);
+      dust.vel.set(awayDir * (1.8 + Math.random() * 0.9), 0.7 + Math.random() * 0.5, -5.2 - i * 1.2);
+    }
+    for (let i = 0; i < 2; i++) {
+      const spark = this.coinSparks.find((s) => !s.active);
+      if (!spark) break;
+      spark.active = true;
+      spark.life = 0.10;
+      spark.mesh.position.set(midX, 0.85 + i * 0.22, 0.15);
+      spark.mesh.scaling.setAll(0.72);
+      spark.mesh.setEnabled(true);
+      spark.vel.set(awayDir * (2.4 + i * 0.8), 1.6 + Math.random() * 0.8, -3.8);
+    }
+  }
+
+  _activateObstacle(type, laneIdx, zPos, tier, blockedLanes = null, allowLateral = true) {
     const freeObs = this.obstacles.find((o) => !o.active && o.type === type);
     if (!freeObs) return null;
 
@@ -1048,31 +1362,133 @@ export class ObstacleManager {
     freeObs.kickTimer = 0;
     freeObs.pawTimer = 0;
     freeObs.hopPhase = 0;
-    freeObs.node.position = new Vector3(this.lanes[laneIdx], 0, zPos);
+    freeObs.hopSpeed = 1.74 + Math.random() * 0.24;
+    freeObs.startleTimer = 0;
+    freeObs.startleDir = 1;
+    freeObs.landBounceTimer = 0;
+    freeObs.breathPhase = Math.random() * Math.PI * 2;
+    freeObs.breathRate = 2.2 + Math.random() * 0.85;
+    freeObs.headPhase = Math.random() * Math.PI * 2;
+    freeObs.headRate = 0.8 + Math.random() * 0.45;
+    freeObs.tailPhase = Math.random() * Math.PI * 2;
+    freeObs.tailBurstTimer = 0.7 + Math.random() * 2.1;
+    freeObs.tailBurstDur = 0;
+    freeObs.earPhaseL = Math.random() * Math.PI * 2;
+    freeObs.earPhaseR = Math.random() * Math.PI * 2;
+    freeObs.earTwitchTimerL = 0.6 + Math.random() * 2.2;
+    freeObs.earTwitchDurL = 0;
+    freeObs.earTwitchAmpL = 0.22;
+    freeObs.earTwitchTimerR = 0.9 + Math.random() * 2.4;
+    freeObs.earTwitchDurR = 0;
+    freeObs.earTwitchAmpR = 0.22;
+    freeObs.blinkCooldown = 0.8 + Math.random() * 2.4;
+    freeObs.blinkProgress = 0;
+    freeObs.blinkSpeed = 1 / (0.13 + Math.random() * 0.04);
+    freeObs.isBlinking = false;
+    freeObs.doubleBlinkQueued = false;
+    freeObs.idleStepTimer = 1.1 + Math.random() * 2.3;
+    freeObs.idleStepDur = 0;
+    freeObs.idleStepLeg = Math.random() < 0.5 ? 0 : 1;
+    freeObs.chewPhase = Math.random() * Math.PI * 2;
+    freeObs.chewBurstTimer = 0.4 + Math.random() * 1.4;
+    freeObs.chewBurstDur = 1.1 + Math.random() * 1.5;
+    freeObs.brayTimer = 0;
+    freeObs.glideTimer = 0.6 + Math.random() * 1.0;
+    freeObs.isGliding = Math.random() < 0.45;
+    freeObs.cruiseY = 2.36 + Math.random() * 0.24;
+    freeObs.bankSign = Math.random() < 0.5 ? 1 : -1;
+    freeObs.pawDustDone = false;
+    freeObs.node.position.set(this.lanes[laneIdx], 0, zPos);
     freeObs.lateralTargetX = this.lanes[laneIdx];
     freeObs.lateralSpeed = 0;
 
     if (freeObs.bodyPivot) {
       freeObs.bodyPivot.rotation.setAll(0);
+      if (type === 'goat') {
+        freeObs.bodyPivot.position.y = 0.56;
+      } else if (type === 'cow') {
+        freeObs.bodyPivot.position.y = 0.96;
+      } else if (type === 'donkey') {
+        freeObs.bodyPivot.position.y = 0.84;
+      }
     }
+    if (freeObs.birdPivot) {
+      freeObs.birdPivot.rotation.setAll(0);
+      freeObs.birdPivot.position.x = 0;
+      freeObs.birdPivot.position.y = freeObs.cruiseY;
+    }
+    if (freeObs.torso) {
+      freeObs.torso.scaling.setAll(1);
+    }
+    if (freeObs.headPivot) {
+      freeObs.headPivot.rotation.setAll(0);
+    }
+    if (freeObs.jawPivot) {
+      freeObs.jawPivot.rotation.setAll(0);
+      freeObs.jawPivot.position.x = 0;
+    }
+    if (freeObs.bellPivot) {
+      freeObs.bellPivot.rotation.setAll(0);
+    }
+    if (freeObs.tailPivot) {
+      freeObs.tailPivot.rotation.setAll(0);
+      freeObs.tailPivot.scaling.setAll(1);
+    }
+    if (freeObs.talonPivot) {
+      freeObs.talonPivot.rotation.setAll(0);
+    }
+    if (freeObs.earPivotL) {
+      freeObs.earPivotL.rotation.setAll(0);
+    }
+    if (freeObs.earPivotR) {
+      freeObs.earPivotR.rotation.setAll(0);
+    }
+    if (freeObs.eyeL) {
+      freeObs.eyeL.scaling.setAll(1);
+    }
+    if (freeObs.eyeR) {
+      freeObs.eyeR.scaling.setAll(1);
+    }
+    if (freeObs.legs) {
+      this._animateQuadrupedWalk(freeObs.legs, 0, 0);
+    }
+
+    // Escolhe pista lateral apenas se livre nesta onda (evita animais atravessando obstáculos ou criando paredes impossíveis)
+    const pickFreeAdjLane = () => {
+      const candidates = [];
+      if (laneIdx > 0 && (!blockedLanes || !blockedLanes.has(laneIdx - 1))) candidates.push(laneIdx - 1);
+      if (laneIdx < 2 && (!blockedLanes || !blockedLanes.has(laneIdx + 1))) candidates.push(laneIdx + 1);
+      if (candidates.length === 0) return -1;
+      return candidates[Math.floor(Math.random() * candidates.length)];
+    };
 
     if (type === 'carcara_swoop') {
       freeObs.moveSpeed = 6.5 + Math.min(6, (tier - 1) * 1.2);
       if (freeObs.birdPivot) {
-        freeObs.birdPivot.position.y = 2.45;
+        freeObs.birdPivot.position.y = freeObs.cruiseY;
       }
     } else if (type === 'donkey' && tier >= 2 && Math.random() < 0.65) {
       freeObs.moveSpeed = 3.4 + Math.min(3.2, (tier - 2) * 0.8);
-    } else if (type === 'cow' && tier >= 2 && Math.random() < 0.50) {
-      const altLane = Math.max(0, Math.min(2, laneIdx + (laneIdx === 0 ? 1 : laneIdx === 2 ? -1 : Math.random() < 0.5 ? -1 : 1)));
-      freeObs.lateralTargetX = this.lanes[altLane];
-      freeObs.lateralSpeed = 2.4 + Math.min(1.4, (tier - 2) * 0.35);
-      freeObs.moveSpeed = 1.0;
-    } else if (type === 'goat' && Math.random() < 0.55) {
-      const altLane = Math.max(0, Math.min(2, laneIdx + (laneIdx === 0 ? 1 : laneIdx === 2 ? -1 : Math.random() < 0.5 ? -1 : 1)));
-      freeObs.lateralTargetX = this.lanes[altLane];
-      freeObs.lateralSpeed = 3.2;
-      freeObs.moveSpeed = 1.4;
+    } else if (type === 'cow' && allowLateral && tier >= 2 && Math.random() < 0.50) {
+      const altLane = pickFreeAdjLane();
+      if (altLane >= 0) {
+        freeObs.lateralTargetX = this.lanes[altLane];
+        freeObs.lateralSpeed = 2.4 + Math.min(1.4, (tier - 2) * 0.35);
+        freeObs.moveSpeed = 1.0;
+        blockedLanes?.add(altLane);
+      } else {
+        freeObs.moveSpeed = 0;
+      }
+    } else if (type === 'goat' && allowLateral && Math.random() < 0.55) {
+      const altLane = pickFreeAdjLane();
+      if (altLane >= 0) {
+        freeObs.lateralTargetX = this.lanes[altLane];
+        freeObs.lateralSpeed = 3.2;
+        freeObs.moveSpeed = 1.4;
+        blockedLanes?.add(altLane);
+      } else {
+        freeObs.moveSpeed = 0;
+      }
     } else {
       freeObs.moveSpeed = 0;
     }
@@ -1081,8 +1497,25 @@ export class ObstacleManager {
     return freeObs;
   }
 
-  _pickFrom(arr) {
-    return arr[Math.floor(Math.random() * arr.length)];
+  _pickFrom(arr, exclude = null) {
+    if (!exclude || arr.length <= 1) {
+      return arr[Math.floor(Math.random() * arr.length)];
+    }
+    const filtered = arr.filter((item) => item !== exclude);
+    const pool = filtered.length > 0 ? filtered : arr;
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
+
+  _hasUnsafeFastOverlap(laneIdx, zSpawn) {
+    // Evita que um Carcará veloz alcance um obstáculo baixo na mesma faixa no ponto de colisão
+    const laneX = this.lanes[laneIdx];
+    for (const obs of this.obstacles) {
+      if (!obs.active) continue;
+      if (Math.abs(obs.node.position.x - laneX) < 1.0 && obs.node.position.z > zSpawn - 38) {
+        return true;
+      }
+    }
+    return false;
   }
 
   _spawnWave(tier) {
@@ -1106,41 +1539,65 @@ export class ObstacleManager {
       laneCount = r < 0.38 ? 2 : 3;
     }
 
+    const pickSafeType = (pool, laneIdx, prevType = null) => {
+      let chosen = this._pickFrom(pool, prevType);
+      if (chosen === 'carcara_swoop' && this._hasUnsafeFastOverlap(laneIdx, zBase)) {
+        chosen = this._pickFrom(pool.filter((t) => t !== 'carcara_swoop'), prevType);
+      }
+      return chosen;
+    };
+
     if (laneCount === 1) {
-      const obsType = this._pickFrom(allTypes);
       const lane = lanesOrder[0];
-      this._activateObstacle(obsType, lane, zBase, tier);
+      const obsType = pickSafeType(allTypes, lane, this._lastWaveSig);
+      this._lastWaveSig = obsType;
+      const blocked = new Set([lane]);
+      this._activateObstacle(obsType, lane, zBase, tier, blocked, true);
 
       if (slideTypes.includes(obsType)) {
         this._spawnCoinTrail(lane, zBase - 2.2, [0.42, 0.42, 0.42], 3, 2.2);
       } else if (lowTypes.includes(obsType)) {
         this._spawnCoinTrail(lane, zBase - 2.0, [1.1, 1.85, 1.1], 3, 2.0);
       } else {
-        this._spawnCoinTrail(lanesOrder[1], zBase - 1.5, 0.85, 3, 2.8);
+        const coinLane = blocked.has(lanesOrder[1]) ? lanesOrder[2] : lanesOrder[1];
+        this._spawnCoinTrail(coinLane, zBase - 1.5, 0.85, 3, 2.8);
       }
       return;
     }
 
     if (laneCount === 2) {
-      const obsA = this._pickFrom(allTypes);
-      const obsB = this._pickFrom(allTypes);
-      this._activateObstacle(obsA, lanesOrder[0], zBase, tier);
-      this._activateObstacle(obsB, lanesOrder[1], zBase + (Math.random() < 0.4 ? 4.5 : 0), tier);
-
+      const laneA = lanesOrder[0];
+      const laneB = lanesOrder[1];
       const freeLane = lanesOrder[2];
+      // Mantém a 3ª pista garantidamente livre contra cruzamento lateral se ambos forem altos
+      const obsA = pickSafeType(allTypes, laneA, this._lastWaveSig);
+      const obsB = pickSafeType(allTypes, laneB, obsA);
+      this._lastWaveSig = obsA;
+
+      const blocked = new Set([laneA, laneB]);
+      const bothTallDodge = dodgeTypes.includes(obsA) && dodgeTypes.includes(obsB);
+      if (bothTallDodge) blocked.add(freeLane);
+
+      this._activateObstacle(obsA, laneA, zBase, tier, blocked, !bothTallDodge);
+      this._activateObstacle(obsB, laneB, zBase + (Math.random() < 0.4 ? 4.5 : 0), tier, blocked, !bothTallDodge);
+
       this._spawnCoinTrail(freeLane, zBase - 1.5, 0.85, 3, 2.7);
       return;
     }
 
     const passablePool = [...lowTypes, ...slideTypes];
     const passableLane = lanesOrder[0];
-    const passType = this._pickFrom(passablePool);
-    this._activateObstacle(passType, passableLane, zBase, tier);
+    const passType = pickSafeType(passablePool, passableLane, this._lastWaveSig);
+    this._lastWaveSig = passType;
 
-    const otherA = this._pickFrom(allTypes);
-    const otherB = this._pickFrom(allTypes);
-    this._activateObstacle(otherA, lanesOrder[1], zBase, tier);
-    this._activateObstacle(otherB, lanesOrder[2], zBase, tier);
+    // Em onda de 3 pistas, desabilita cruzamento lateral para nunca sobrepor obstáculos ou fechar a rota superável
+    const blockedAll = new Set([0, 1, 2]);
+    this._activateObstacle(passType, passableLane, zBase, tier, blockedAll, false);
+
+    const otherA = pickSafeType(allTypes, lanesOrder[1], passType);
+    const otherB = pickSafeType(allTypes, lanesOrder[2], otherA);
+    this._activateObstacle(otherA, lanesOrder[1], zBase, tier, blockedAll, false);
+    this._activateObstacle(otherB, lanesOrder[2], zBase, tier, blockedAll, false);
 
     if (slideTypes.includes(passType)) {
       this._spawnCoinTrail(passableLane, zBase - 1.8, [0.42, 0.42, 0.42], 3, 1.8);
@@ -1164,187 +1621,842 @@ export class ObstacleManager {
     legs.bl.kneePivot.rotation.x = -Math.max(0, -sB) * amp * 0.8;
   }
 
-  _updateSpeciesBehavior(obs, deltaTime, sfx) {
+  _updateAnimalBlink(obs, deltaTime, suppress = false) {
+    if (suppress) {
+      obs.isBlinking = false;
+      obs.blinkProgress = 0;
+      return 0;
+    }
+
+    if (!obs.isBlinking) {
+      obs.blinkCooldown -= deltaTime;
+      if (obs.blinkCooldown <= 0) {
+        obs.isBlinking = true;
+        obs.blinkProgress = 0;
+        obs.blinkSpeed = 1 / (0.12 + Math.random() * 0.05);
+        obs.doubleBlinkQueued = Math.random() < 0.24;
+      }
+      return 0;
+    }
+
+    obs.blinkProgress += deltaTime * obs.blinkSpeed;
+    if (obs.blinkProgress >= 1) {
+      if (obs.doubleBlinkQueued) {
+        obs.doubleBlinkQueued = false;
+        obs.blinkProgress = 0;
+      } else {
+        obs.isBlinking = false;
+        obs.blinkCooldown = 1.6 + Math.random() * 2.8;
+      }
+      return 0;
+    }
+    return Math.sin(obs.blinkProgress * Math.PI);
+  }
+
+  _updateGoatBehavior(obs, deltaTime, sfx, playerX) {
     const z = obs.node.position.z;
-    obs.animPhase += deltaTime * 8;
+    const dxPlayer = playerX - obs.node.position.x;
 
-    if (obs.type === 'cow') {
-      const alerted = z < 32;
-      // Som e reação de alerta quando Lulinha se aproxima
-      if (!obs.soundPlayed && z < 44 && z > 10) {
-        obs.soundPlayed = true;
-        sfx?.playCowMoo(obs.lateralSpeed > 0);
-      }
-      if (!obs.reacted && z < 26) {
-        obs.reacted = true;
-        obs.pawTimer = 0.65;
-      }
-      if (obs.pawTimer > 0) {
-        obs.pawTimer = Math.max(0, obs.pawTimer - deltaTime);
+    // Contexto espacial: calmo -> percebendo Lulinha -> perto -> susto (near-miss) -> retorno natural
+    const approaching = z < 38 && z > 1.2;
+    const closeAlert = z < 26 && z > -1.0;
+    const passed = z <= -1.0;
+
+    if (!obs.soundPlayed && z < 42 && z > 10) {
+      obs.soundPlayed = true;
+      sfx?.playGoatBleat();
+    }
+    if (!obs.reacted && z < 34) {
+      obs.reacted = true;
+      obs.hopPhase = 0.001;
+    }
+
+    if (obs.startleTimer > 0) {
+      obs.startleTimer = Math.max(0, obs.startleTimer - deltaTime);
+    }
+    if (obs.landBounceTimer > 0) {
+      obs.landBounceTimer = Math.max(0, obs.landBounceTimer - deltaTime);
+    }
+
+    const startleK = obs.startleTimer > 0 ? Math.sin((obs.startleTimer / 0.68) * Math.PI) : 0;
+    const startled = obs.startleTimer > 0;
+
+    // 1. Respiração natural no tronco (acelera sutilmente em alerta e no susto)
+    obs.breathPhase += deltaTime * obs.breathRate * (startled ? 1.85 : approaching ? 1.25 : 1.0);
+    const breath = Math.sin(obs.breathPhase);
+    if (obs.torso) {
+      const bAmp = startled ? 0.036 : approaching ? 0.028 : 0.022;
+      obs.torso.scaling.set(1 + breath * bAmp, 1 + breath * bAmp * 0.85, 1 - breath * bAmp * 0.45);
+    }
+
+    // 2. Piscar dos olhos com intervalos variados + expressão de alerta/susto
+    const blink = this._updateAnimalBlink(obs, deltaTime, startled && startleK > 0.35);
+    if (obs.eyeL && obs.eyeR) {
+      const baseScaleY = startled ? 1 + startleK * 0.24 : closeAlert ? 1.07 : 1.0;
+      const eyeScaleY = Math.max(0.11, baseScaleY * (1 - blink * 0.88));
+      const eyeScaleZ = startled ? 1 + startleK * 0.08 : 1.0;
+      obs.eyeL.scaling.set(1, eyeScaleY, eyeScaleZ);
+      obs.eyeR.scaling.set(1, eyeScaleY, eyeScaleZ);
+    }
+
+    // 3. Orelhas independentes com micro-movimentos e reação contextual
+    obs.earPhaseL += deltaTime * (startled ? 7.5 : approaching ? 3.8 : 2.1);
+    obs.earPhaseR += deltaTime * (startled ? 8.2 : approaching ? 4.2 : 1.85);
+
+    obs.earTwitchTimerL -= deltaTime;
+    if (obs.earTwitchTimerL <= 0) {
+      obs.earTwitchDurL = 0.16 + Math.random() * 0.14;
+      obs.earTwitchAmpL = 0.22 + Math.random() * 0.22;
+      obs.earTwitchTimerL = (approaching ? 0.9 : 1.7) + Math.random() * 2.4;
+    }
+    let twitchL = 0;
+    if (obs.earTwitchDurL > 0) {
+      obs.earTwitchDurL = Math.max(0, obs.earTwitchDurL - deltaTime);
+      twitchL = Math.sin(obs.earTwitchDurL * 22) * obs.earTwitchAmpL;
+    }
+
+    obs.earTwitchTimerR -= deltaTime;
+    if (obs.earTwitchTimerR <= 0) {
+      obs.earTwitchDurR = 0.16 + Math.random() * 0.14;
+      obs.earTwitchAmpR = 0.22 + Math.random() * 0.22;
+      obs.earTwitchTimerR = (approaching ? 1.0 : 1.9) + Math.random() * 2.6;
+    }
+    let twitchR = 0;
+    if (obs.earTwitchDurR > 0) {
+      obs.earTwitchDurR = Math.max(0, obs.earTwitchDurR - deltaTime);
+      twitchR = Math.sin(obs.earTwitchDurR * 24) * obs.earTwitchAmpR;
+    }
+
+    const earLerp = 1 - Math.exp(-deltaTime * 11);
+    const attentionBias = Math.max(-1, Math.min(1, dxPlayer * 0.35));
+    if (obs.earPivotL && obs.earPivotR) {
+      // Relaxado: levemente caídas | Alerta: erguidas/atentas | Susto: recuo rápido
+      const targetEarZL = startled
+        ? 0.32 * startleK + Math.sin(obs.earPhaseL) * 0.16
+        : approaching
+        ? 0.22 + Math.sin(obs.earPhaseL) * 0.08 + twitchL
+        : -0.18 + Math.sin(obs.earPhaseL) * 0.06 + twitchL;
+      const targetEarZR = startled
+        ? -0.32 * startleK - Math.sin(obs.earPhaseR) * 0.16
+        : approaching
+        ? -0.22 - Math.sin(obs.earPhaseR) * 0.08 - twitchR
+        : 0.18 - Math.sin(obs.earPhaseR) * 0.06 - twitchR;
+
+      const targetEarXL = startled
+        ? 0.32 * startleK
+        : approaching
+        ? -0.18 + Math.max(0, attentionBias) * -0.12
+        : 0.04 + Math.sin(obs.earPhaseL * 0.7) * 0.05;
+      const targetEarXR = startled
+        ? 0.28 * startleK
+        : approaching
+        ? -0.18 + Math.max(0, -attentionBias) * -0.12
+        : 0.04 + Math.cos(obs.earPhaseR * 0.7) * 0.05;
+
+      obs.earPivotL.rotation.z += (targetEarZL - obs.earPivotL.rotation.z) * earLerp;
+      obs.earPivotR.rotation.z += (targetEarZR - obs.earPivotR.rotation.z) * earLerp;
+      obs.earPivotL.rotation.x += (targetEarXL - obs.earPivotL.rotation.x) * earLerp;
+      obs.earPivotR.rotation.x += (targetEarXR - obs.earPivotR.rotation.x) * earLerp;
+    }
+
+    // 4. Pequenos movimentos de cabeça + acompanhamento do Lulinha + susto + retorno calmo
+    obs.headPhase += deltaTime * obs.headRate;
+    const headLerp = 1 - Math.exp(-deltaTime * (startled ? 15 : 7.5));
+    if (obs.headPivot) {
+      let targetHeadX;
+      let targetHeadY;
+      let targetHeadZ;
+
+      if (startled) {
+        // Susto curto: ergue rápido a cabeça e olha na direção de quem passou raspando
+        targetHeadX = 0.34 * startleK + 0.06;
+        targetHeadY = obs.startleDir * 0.46 * startleK;
+        targetHeadZ = -obs.startleDir * 0.16 * startleK;
+      } else if (approaching || closeAlert) {
+        const lookYaw = Math.max(-0.46, Math.min(0.46, -dxPlayer * 0.22));
+        targetHeadX = (closeAlert ? 0.22 : 0.09) + Math.sin(obs.headPhase * 1.4) * 0.045;
+        targetHeadY = lookYaw + Math.sin(obs.headPhase * 0.8) * 0.04;
+        targetHeadZ = -lookYaw * 0.22;
+      } else {
+        // Comportamento normal / retorno após interação (pastando e observando o ambiente)
+        const calmBlend = passed ? 0.85 : 1.0;
+        targetHeadX = (-0.14 + Math.sin(obs.headPhase) * 0.10) * calmBlend;
+        targetHeadY = Math.sin(obs.headPhase * 0.62) * 0.18;
+        targetHeadZ = Math.sin(obs.headPhase * 0.45) * 0.055;
       }
 
-      if (obs.lateralSpeed > 0 && z < 48 && z > 12) {
+      obs.headPivot.rotation.x += (targetHeadX - obs.headPivot.rotation.x) * headLerp;
+      obs.headPivot.rotation.y += (targetHeadY - obs.headPivot.rotation.y) * headLerp;
+      obs.headPivot.rotation.z += (targetHeadZ - obs.headPivot.rotation.z) * headLerp;
+    }
+
+    // 5. Corpo, patas e pequenos saltos (preservando altura/colisão originais da cabriola!)
+    const bodyLerp = 1 - Math.exp(-deltaTime * 10);
+    const inHop = obs.hopPhase > 0 && obs.hopPhase < 1;
+
+    if (inHop) {
+      obs.hopPhase = Math.min(1, obs.hopPhase + deltaTime * obs.hopSpeed);
+      const lift = Math.sin(obs.hopPhase * Math.PI);
+      const hopY = lift * 0.62;
+      obs.bodyPivot.position.y = 0.56 + hopY;
+      obs.bodyPivot.rotation.x = Math.cos(obs.hopPhase * Math.PI) * -0.26;
+
+      // Patas recolhem no ápice da cabriola e estendem para amortecer o pouso
+      const tuck = lift;
+      const push = obs.hopPhase < 0.38 ? (1 - obs.hopPhase / 0.38) : 0;
+      const landPrep = obs.hopPhase > 0.72 ? (obs.hopPhase - 0.72) / 0.28 : 0;
+      obs.legs.fl.hipPivot.rotation.x = -0.68 * tuck + 0.18 * landPrep;
+      obs.legs.fl.kneePivot.rotation.x = 0.96 * tuck * (1 - landPrep * 0.65);
+      obs.legs.fr.hipPivot.rotation.x = -0.58 * tuck + 0.14 * landPrep;
+      obs.legs.fr.kneePivot.rotation.x = 0.88 * tuck * (1 - landPrep * 0.65);
+
+      obs.legs.bl.hipPivot.rotation.x = 0.58 * push - 0.34 * tuck * (1 - push);
+      obs.legs.bl.kneePivot.rotation.x = -0.58 * tuck;
+      obs.legs.br.hipPivot.rotation.x = 0.52 * push - 0.28 * tuck * (1 - push);
+      obs.legs.br.kneePivot.rotation.x = -0.52 * tuck;
+
+      if (obs.lateralSpeed > 0) {
         const diff = obs.lateralTargetX - obs.node.position.x;
         const step = Math.sign(diff) * Math.min(Math.abs(diff), obs.lateralSpeed * deltaTime);
         obs.node.position.x += step;
-        obs.bodyPivot.rotation.y = Math.sign(diff) * -0.35;
-        this._animateQuadrupedWalk(obs.legs, obs.animPhase * 1.1, 0.34);
-      } else {
-        obs.bodyPivot.rotation.y *= 0.88;
-        this._animateQuadrupedWalk(obs.legs, 0, 0);
-        // Pata dianteira direita raspando o chão em reação bovina de alerta!
-        if (obs.pawTimer > 0 && obs.legs?.fr) {
-          const pawSwing = Math.sin(obs.pawTimer * 18);
-          obs.legs.fr.hipPivot.rotation.x = -0.38 + pawSwing * 0.35;
-          obs.legs.fr.kneePivot.rotation.x = 0.55;
-        }
+        const targetYaw = Math.abs(diff) > 0.04 ? Math.sign(diff) * -0.45 : 0;
+        const targetRoll = Math.abs(diff) > 0.04 ? Math.sign(diff) * -0.14 : 0;
+        obs.bodyPivot.rotation.y += (targetYaw - obs.bodyPivot.rotation.y) * bodyLerp;
+        obs.bodyPivot.rotation.z += (targetRoll - obs.bodyPivot.rotation.z) * bodyLerp;
       }
 
-      if (obs.headPivot) {
-        // Pastando devagar longe -> ergue a cabeça encarando com os chifres baixos perto
-        const targetHead = alerted ? 0.14 : -0.42 + Math.sin(obs.animPhase * 0.4) * 0.12;
-        obs.headPivot.rotation.x += (targetHead - obs.headPivot.rotation.x) * Math.min(1, deltaTime * 7);
+      if (obs.hopPhase >= 1) {
+        obs.landBounceTimer = 0.24;
+        this.emitSlideDust(obs.node.position.x, obs.node.position.z);
       }
-      if (obs.bellPivot) {
-        obs.bellPivot.rotation.z = Math.sin(obs.animPhase * 1.3) * (alerted ? 0.28 : 0.08);
+    } else {
+      const bounce = obs.landBounceTimer > 0 ? Math.sin((obs.landBounceTimer / 0.24) * Math.PI) : 0;
+      // Micro-salto de susto apenas após near-miss (jogador já passou lateralmente, zero impacto na colisão)
+      const startleHop = startled ? Math.sin((obs.startleTimer / 0.68) * Math.PI) * 0.14 : 0;
+      const idleBob = obs.moveSpeed > 0 ? Math.abs(Math.sin(obs.animPhase * 1.5)) * 0.028 : breath * 0.008;
+
+      obs.bodyPivot.position.y = 0.56 + startleHop + idleBob - bounce * 0.032;
+
+      const targetBodyX = startled ? -0.14 * startleK : bounce * 0.08;
+      const targetBodyY = startled ? obs.startleDir * 0.18 * startleK : 0;
+      const targetBodyZ = startled ? -obs.startleDir * 0.16 * startleK : 0;
+      obs.bodyPivot.rotation.x += (targetBodyX - obs.bodyPivot.rotation.x) * bodyLerp;
+      obs.bodyPivot.rotation.y += (targetBodyY - obs.bodyPivot.rotation.y) * bodyLerp;
+      obs.bodyPivot.rotation.z += (targetBodyZ - obs.bodyPivot.rotation.z) * bodyLerp;
+
+      if (startled) {
+        // Recuo rápido das patas ao se assustar
+        obs.legs.fl.hipPivot.rotation.x = -0.34 * startleK;
+        obs.legs.fl.kneePivot.rotation.x = 0.52 * startleK;
+        obs.legs.fr.hipPivot.rotation.x = -0.22 * startleK;
+        obs.legs.fr.kneePivot.rotation.x = 0.36 * startleK;
+        obs.legs.bl.hipPivot.rotation.x = 0.22 * startleK;
+        obs.legs.bl.kneePivot.rotation.x = -0.26 * startleK;
+        obs.legs.br.hipPivot.rotation.x = 0.18 * startleK;
+        obs.legs.br.kneePivot.rotation.x = -0.22 * startleK;
+      } else if (obs.moveSpeed > 0) {
+        this._animateQuadrupedWalk(obs.legs, obs.animPhase * 1.5, 0.38);
+      } else {
+        // Postura viva quando parada: leve amortecimento + passo ocasional de acomodação
+        obs.idleStepTimer -= deltaTime;
+        if (obs.idleStepTimer <= 0) {
+          obs.idleStepDur = 0.34 + Math.random() * 0.18;
+          obs.idleStepLeg = obs.idleStepLeg === 0 ? 1 : 0;
+          obs.idleStepTimer = (approaching ? 1.0 : 2.1) + Math.random() * 2.2;
+        }
+        let stepWave = 0;
+        if (obs.idleStepDur > 0) {
+          obs.idleStepDur = Math.max(0, obs.idleStepDur - deltaTime);
+          stepWave = Math.sin(obs.idleStepDur * 9.5);
+        }
+
+        const cushion = bounce * 0.26;
+        const flStep = obs.idleStepLeg === 0 ? Math.max(0, stepWave) * 0.24 : 0;
+        const frStep = obs.idleStepLeg === 1 ? Math.max(0, stepWave) * 0.24 : 0;
+
+        obs.legs.fl.hipPivot.rotation.x = -flStep - cushion * 0.5 + breath * 0.025;
+        obs.legs.fl.kneePivot.rotation.x = flStep * 1.4 + cushion;
+        obs.legs.fr.hipPivot.rotation.x = -frStep - cushion * 0.5 - breath * 0.025;
+        obs.legs.fr.kneePivot.rotation.x = frStep * 1.4 + cushion;
+        obs.legs.bl.hipPivot.rotation.x = cushion * 0.45 - breath * 0.02;
+        obs.legs.bl.kneePivot.rotation.x = -cushion * 0.85;
+        obs.legs.br.hipPivot.rotation.x = cushion * 0.45 + breath * 0.02;
+        obs.legs.br.kneePivot.rotation.x = -cushion * 0.85;
       }
-      if (obs.tailPivot) {
-        obs.tailPivot.rotation.z = Math.sin(obs.animPhase * (alerted ? 1.8 : 0.7)) * 0.42;
+    }
+
+    // 6. Cauda viva com rajadas ocasionais, alerta e susto
+    if (obs.tailPivot) {
+      obs.tailBurstTimer -= deltaTime;
+      if (obs.tailBurstTimer <= 0) {
+        obs.tailBurstDur = 0.35 + Math.random() * 0.45;
+        obs.tailBurstTimer = 1.4 + Math.random() * 2.6;
       }
-      if (obs.earL && obs.earR) {
-        const earFlap = Math.sin(obs.animPhase * 1.4) * (alerted ? 0.22 : 0.06);
-        obs.earL.rotation.z = -0.55 + earFlap;
-        obs.earR.rotation.z = 0.55 - earFlap;
+      if (obs.tailBurstDur > 0) {
+        obs.tailBurstDur = Math.max(0, obs.tailBurstDur - deltaTime);
       }
+      const tailRate = startled ? 22 : approaching || inHop ? 12.5 : obs.tailBurstDur > 0 ? 10 : 3.2;
+      const tailAmp = startled ? 0.55 * startleK + 0.15 : approaching || inHop ? 0.34 : obs.tailBurstDur > 0 ? 0.28 : 0.06;
+      obs.tailPhase += deltaTime * tailRate;
+      obs.tailPivot.rotation.z = Math.sin(obs.tailPhase) * tailAmp;
+      obs.tailPivot.rotation.x = startled ? 0.28 * startleK : inHop ? 0.16 : 0;
+    }
+  }
+
+  _updateCowBehavior(obs, deltaTime, sfx, playerX) {
+    const z = obs.node.position.z;
+    const dxPlayer = playerX - obs.node.position.x;
+    const approaching = z < 36 && z > 1.2;
+    const alerted = z < 30 && z > -1.0;
+
+    if (!obs.soundPlayed && z < 44 && z > 10) {
+      obs.soundPlayed = true;
+      obs.brayTimer = 0.65;
+      sfx?.playCowMoo(obs.lateralSpeed > 0);
+    }
+    if (!obs.reacted && z < 26) {
+      obs.reacted = true;
+      obs.pawTimer = 0.65;
+      obs.pawDustDone = false;
+    }
+    if (obs.pawTimer > 0) {
+      obs.pawTimer = Math.max(0, obs.pawTimer - deltaTime);
+      if (!obs.pawDustDone && obs.pawTimer < 0.38) {
+        obs.pawDustDone = true;
+        this.emitSlideDust(obs.node.position.x - 0.22, obs.node.position.z - 0.55);
+      }
+    }
+    if (obs.brayTimer > 0) {
+      obs.brayTimer = Math.max(0, obs.brayTimer - deltaTime);
+    }
+    if (obs.startleTimer > 0) {
+      obs.startleTimer = Math.max(0, obs.startleTimer - deltaTime);
+    }
+
+    const startled = obs.startleTimer > 0;
+    const startleK = startled ? Math.sin((obs.startleTimer / 0.62) * Math.PI) : 0;
+
+    // 1. Respiração bovina profunda e lenta
+    obs.breathPhase += deltaTime * obs.breathRate * (startled ? 1.45 : alerted ? 1.15 : 0.72);
+    const breath = Math.sin(obs.breathPhase);
+    if (obs.torso) {
+      const bAmp = startled ? 0.028 : 0.02;
+      obs.torso.scaling.set(1 + breath * bAmp, 1 + breath * bAmp * 0.85, 1);
+    }
+
+    // 2. Olhos com piscadas variadas e atenção ao jogador
+    const blink = this._updateAnimalBlink(obs, deltaTime, startled && startleK > 0.4);
+    if (obs.eyeL && obs.eyeR) {
+      const baseScaleY = startled ? 1 + startleK * 0.18 : alerted ? 1.05 : 1.0;
+      const eyeScaleY = Math.max(0.11, baseScaleY * (1 - blink * 0.88));
+      obs.eyeL.scaling.set(1, eyeScaleY, 1);
+      obs.eyeR.scaling.set(1, eyeScaleY, 1);
+    }
+
+    // 3. Movimento lateral + patas + postura idle viva
+    const bodyLerp = 1 - Math.exp(-deltaTime * 7.5);
+    const isCrossing = obs.lateralSpeed > 0 && z < 48 && z > 12 && Math.abs(obs.lateralTargetX - obs.node.position.x) > 0.03;
+
+    if (isCrossing) {
+      const diff = obs.lateralTargetX - obs.node.position.x;
+      const step = Math.sign(diff) * Math.min(Math.abs(diff), obs.lateralSpeed * deltaTime);
+      obs.node.position.x += step;
+      const targetYaw = Math.sign(diff) * -0.35;
+      const targetRoll = Math.sign(diff) * -0.055;
+      obs.bodyPivot.rotation.y += (targetYaw - obs.bodyPivot.rotation.y) * bodyLerp;
+      obs.bodyPivot.rotation.z += (targetRoll - obs.bodyPivot.rotation.z) * bodyLerp;
+      obs.bodyPivot.rotation.x += (0 - obs.bodyPivot.rotation.x) * bodyLerp;
+      obs.bodyPivot.position.y = 0.96 + Math.abs(Math.sin(obs.animPhase * 1.1)) * 0.025;
+      this._animateQuadrupedWalk(obs.legs, obs.animPhase * 1.1, 0.34);
+    } else {
+      const pawDip = obs.pawTimer > 0 ? Math.sin((obs.pawTimer / 0.65) * Math.PI) * 0.045 : 0;
+      const targetYaw = startled ? obs.startleDir * 0.10 * startleK : 0;
+      const targetRoll = startled ? -obs.startleDir * 0.075 * startleK : pawDip * 0.8;
+      const targetPitch = pawDip * 1.1;
+
+      obs.bodyPivot.rotation.y += (targetYaw - obs.bodyPivot.rotation.y) * bodyLerp;
+      obs.bodyPivot.rotation.z += (targetRoll - obs.bodyPivot.rotation.z) * bodyLerp;
+      obs.bodyPivot.rotation.x += (targetPitch - obs.bodyPivot.rotation.x) * bodyLerp;
+      obs.bodyPivot.position.y = 0.96 + breath * 0.008 - pawDip * 0.35;
+
+      // Postura viva (leve transferência de peso sem ficar rígida)
+      obs.legs.fl.hipPivot.rotation.x = breath * 0.02;
+      obs.legs.fl.kneePivot.rotation.x = 0.03;
+      obs.legs.fr.hipPivot.rotation.x = -breath * 0.02;
+      obs.legs.fr.kneePivot.rotation.x = 0.03;
+      obs.legs.bl.hipPivot.rotation.x = -breath * 0.015;
+      obs.legs.bl.kneePivot.rotation.x = 0;
+      obs.legs.br.hipPivot.rotation.x = breath * 0.015;
+      obs.legs.br.kneePivot.rotation.x = 0;
+
+      // Pata dianteira direita raspando o chão em reação bovina de alerta
+      if (obs.pawTimer > 0 && obs.legs?.fr) {
+        const pawSwing = Math.sin(obs.pawTimer * 18);
+        obs.legs.fr.hipPivot.rotation.x = -0.38 + pawSwing * 0.35;
+        obs.legs.fr.kneePivot.rotation.x = 0.55;
+      }
+    }
+
+    // 4. Cabeça + mastigação natural (pausa quando alerta/mugindo)
+    obs.headPhase += deltaTime * obs.headRate * 0.72;
+    const headLerp = 1 - Math.exp(-deltaTime * 6.5);
+    const mooLift = obs.brayTimer > 0 ? Math.sin((obs.brayTimer / 0.65) * Math.PI) * 0.16 : 0;
+
+    if (obs.headPivot) {
+      let targetHeadX;
+      let targetHeadY;
+      let targetHeadZ;
+
+      if (startled) {
+        targetHeadX = 0.22 * startleK + 0.04;
+        targetHeadY = obs.startleDir * 0.36 * startleK;
+        targetHeadZ = -obs.startleDir * 0.09 * startleK;
+      } else if (alerted || approaching) {
+        const lookYaw = Math.max(-0.38, Math.min(0.38, -dxPlayer * 0.18));
+        targetHeadX = (alerted ? 0.14 : -0.10) + mooLift;
+        targetHeadY = lookYaw;
+        targetHeadZ = -lookYaw * 0.16;
+      } else {
+        targetHeadX = -0.36 + Math.sin(obs.headPhase) * 0.10 + mooLift;
+        targetHeadY = Math.sin(obs.headPhase * 0.52) * 0.12;
+        targetHeadZ = Math.sin(obs.headPhase * 0.38) * 0.04;
+      }
+
+      obs.headPivot.rotation.x += (targetHeadX - obs.headPivot.rotation.x) * headLerp;
+      obs.headPivot.rotation.y += (targetHeadY - obs.headPivot.rotation.y) * headLerp;
+      obs.headPivot.rotation.z += (targetHeadZ - obs.headPivot.rotation.z) * headLerp;
+    }
+
+    // Mastigação intermitente no estado calmo
+    if (obs.jawPivot) {
+      if (!alerted && !startled && obs.brayTimer <= 0) {
+        if (obs.chewBurstDur > 0) {
+          obs.chewBurstDur = Math.max(0, obs.chewBurstDur - deltaTime);
+          obs.chewPhase += deltaTime * 7.2;
+          obs.jawPivot.rotation.x = Math.max(0, Math.sin(obs.chewPhase)) * 0.18;
+          obs.jawPivot.position.x = Math.sin(obs.chewPhase * 0.5) * 0.018;
+        } else {
+          obs.chewBurstTimer -= deltaTime;
+          obs.jawPivot.rotation.x *= 1 - Math.min(1, deltaTime * 8);
+          obs.jawPivot.position.x *= 1 - Math.min(1, deltaTime * 8);
+          if (obs.chewBurstTimer <= 0) {
+            obs.chewBurstDur = 1.2 + Math.random() * 1.8;
+            obs.chewBurstTimer = 0.8 + Math.random() * 1.6;
+          }
+        }
+      } else {
+        // Abre sutilmente a boca durante o mugido
+        const targetJaw = mooLift * 0.9;
+        obs.jawPivot.rotation.x += (targetJaw - obs.jawPivot.rotation.x) * Math.min(1, deltaTime * 10);
+        obs.jawPivot.position.x *= 1 - Math.min(1, deltaTime * 10);
+      }
+    }
+
+    // 5. Orelhas independentes com pivô na raiz
+    obs.earPhaseL += deltaTime * (alerted ? 3.2 : 1.7);
+    obs.earPhaseR += deltaTime * (alerted ? 3.6 : 1.5);
+    obs.earTwitchTimerL -= deltaTime;
+    if (obs.earTwitchTimerL <= 0) {
+      obs.earTwitchDurL = 0.22 + Math.random() * 0.18;
+      obs.earTwitchAmpL = 0.22 + Math.random() * 0.20;
+      obs.earTwitchTimerL = 1.6 + Math.random() * 2.8;
+    }
+    let twitchL = 0;
+    if (obs.earTwitchDurL > 0) {
+      obs.earTwitchDurL = Math.max(0, obs.earTwitchDurL - deltaTime);
+      twitchL = Math.sin(obs.earTwitchDurL * 18) * obs.earTwitchAmpL;
+    }
+
+    obs.earTwitchTimerR -= deltaTime;
+    if (obs.earTwitchTimerR <= 0) {
+      obs.earTwitchDurR = 0.22 + Math.random() * 0.18;
+      obs.earTwitchAmpR = 0.22 + Math.random() * 0.20;
+      obs.earTwitchTimerR = 1.9 + Math.random() * 3.0;
+    }
+    let twitchR = 0;
+    if (obs.earTwitchDurR > 0) {
+      obs.earTwitchDurR = Math.max(0, obs.earTwitchDurR - deltaTime);
+      twitchR = Math.sin(obs.earTwitchDurR * 20) * obs.earTwitchAmpR;
+    }
+
+    if (obs.earPivotL && obs.earPivotR) {
+      const eLerp = 1 - Math.exp(-deltaTime * 9);
+      const tZL = (alerted || startled ? 0.18 : -0.14) + Math.sin(obs.earPhaseL) * 0.06 + twitchL;
+      const tZR = (alerted || startled ? -0.18 : 0.14) - Math.sin(obs.earPhaseR) * 0.06 - twitchR;
+      obs.earPivotL.rotation.z += (tZL - obs.earPivotL.rotation.z) * eLerp;
+      obs.earPivotR.rotation.z += (tZR - obs.earPivotR.rotation.z) * eLerp;
+    }
+
+    // 6. Chocalho e cauda em intervalos variados
+    if (obs.bellPivot) {
+      const bellAmp = startled ? 0.42 * startleK + 0.12 : isCrossing ? 0.28 : alerted ? 0.20 : 0.06;
+      const bellSpeed = startled ? 2.4 : isCrossing ? 1.5 : 1.05;
+      obs.bellPivot.rotation.z = Math.sin(obs.animPhase * bellSpeed) * bellAmp;
+    }
+
+    if (obs.tailPivot) {
+      obs.tailBurstTimer -= deltaTime;
+      if (obs.tailBurstTimer <= 0) {
+        obs.tailBurstDur = 0.6 + Math.random() * 0.9;
+        obs.tailBurstTimer = 1.6 + Math.random() * 2.8;
+      }
+      if (obs.tailBurstDur > 0) {
+        obs.tailBurstDur = Math.max(0, obs.tailBurstDur - deltaTime);
+      }
+      const tailRate = startled ? 14 : alerted ? 7.5 : obs.tailBurstDur > 0 ? 6.2 : 1.6;
+      const tailAmp = startled ? 0.56 : alerted ? 0.36 : obs.tailBurstDur > 0 ? 0.44 : 0.07;
+      obs.tailPhase += deltaTime * tailRate;
+      obs.tailPivot.rotation.z = Math.sin(obs.tailPhase) * tailAmp;
+    }
+  }
+
+  _updateDonkeyBehavior(obs, deltaTime, sfx, playerX) {
+    const z = obs.node.position.z;
+    const dxPlayer = playerX - obs.node.position.x;
+    const noticing = z < 42 && z > 26;
+    const alerted = z < 30 && z > -1.0;
+
+    if (!obs.soundPlayed && z < 48 && z > 10) {
+      obs.soundPlayed = true;
+      obs.brayTimer = 0.72;
+      sfx?.playDonkeyBray();
+    }
+    if (!obs.reacted && z < 22) {
+      obs.reacted = true;
+      obs.kickTimer = 0.48;
+      this.emitSlideDust(obs.node.position.x, obs.node.position.z + 0.6);
+    }
+    if (obs.kickTimer > 0) {
+      obs.kickTimer = Math.max(0, obs.kickTimer - deltaTime);
+    }
+    if (obs.brayTimer > 0) {
+      obs.brayTimer = Math.max(0, obs.brayTimer - deltaTime);
+    }
+    if (obs.startleTimer > 0) {
+      obs.startleTimer = Math.max(0, obs.startleTimer - deltaTime);
+    }
+
+    const startled = obs.startleTimer > 0;
+    const startleK = startled ? Math.sin((obs.startleTimer / 0.64) * Math.PI) : 0;
+    const kick = obs.kickTimer > 0 ? Math.sin((obs.kickTimer / 0.48) * Math.PI) : 0;
+
+    // 1. Respiração no tronco
+    obs.breathPhase += deltaTime * obs.breathRate * (startled ? 1.6 : alerted ? 1.2 : 0.9);
+    const breath = Math.sin(obs.breathPhase);
+    if (obs.torso) {
+      const bAmp = startled ? 0.032 : 0.022;
+      obs.torso.scaling.set(1 + breath * bAmp, 1 + breath * bAmp * 0.85, 1);
+    }
+
+    // 2. Piscar dos olhos + alerta/susto
+    const blink = this._updateAnimalBlink(obs, deltaTime, startled && startleK > 0.35);
+    if (obs.eyeL && obs.eyeR) {
+      const baseScaleY = startled ? 1 + startleK * 0.22 : alerted ? 1.07 : 1.0;
+      const eyeScaleY = Math.max(0.11, baseScaleY * (1 - blink * 0.88));
+      obs.eyeL.scaling.set(1, eyeScaleY, 1);
+      obs.eyeR.scaling.set(1, eyeScaleY, 1);
+    }
+
+    // 3. Corpo e patas (inclinação física no coice + postura viva quando empacado)
+    const bodyLerp = 1 - Math.exp(-deltaTime * 9);
+    const targetPitch = kick * 0.22;
+    const targetYaw = startled ? obs.startleDir * 0.14 * startleK : 0;
+    const targetRoll = startled ? -obs.startleDir * 0.12 * startleK : 0;
+
+    obs.bodyPivot.rotation.x += (targetPitch - obs.bodyPivot.rotation.x) * bodyLerp;
+    obs.bodyPivot.rotation.y += (targetYaw - obs.bodyPivot.rotation.y) * bodyLerp;
+    obs.bodyPivot.rotation.z += (targetRoll - obs.bodyPivot.rotation.z) * bodyLerp;
+
+    if (obs.moveSpeed > 0 && kick <= 0.05) {
+      this._animateQuadrupedWalk(obs.legs, obs.animPhase * 1.4, 0.48);
+      obs.bodyPivot.position.y = 0.84 + Math.abs(Math.sin(obs.animPhase * 1.4)) * 0.055;
+    } else {
+      obs.bodyPivot.position.y = 0.84 + breath * 0.008 + kick * 0.04;
+      // Leve acomodação quando empacado
+      obs.idleStepTimer -= deltaTime;
+      if (obs.idleStepTimer <= 0) {
+        obs.idleStepDur = 0.36 + Math.random() * 0.2;
+        obs.idleStepLeg = obs.idleStepLeg === 0 ? 1 : 0;
+        obs.idleStepTimer = 1.7 + Math.random() * 2.4;
+      }
+      let stepWave = 0;
+      if (obs.idleStepDur > 0) {
+        obs.idleStepDur = Math.max(0, obs.idleStepDur - deltaTime);
+        stepWave = Math.sin(obs.idleStepDur * 9);
+      }
+      const flStep = obs.idleStepLeg === 0 ? Math.max(0, stepWave) * 0.18 : 0;
+      const frStep = obs.idleStepLeg === 1 ? Math.max(0, stepWave) * 0.18 : 0;
+
+      obs.legs.fl.hipPivot.rotation.x = -flStep + breath * 0.02;
+      obs.legs.fl.kneePivot.rotation.x = flStep * 1.3;
+      obs.legs.fr.hipPivot.rotation.x = -frStep - breath * 0.02;
+      obs.legs.fr.kneePivot.rotation.x = frStep * 1.3;
+      obs.legs.bl.hipPivot.rotation.x = -breath * 0.015;
+      obs.legs.bl.kneePivot.rotation.x = 0;
+      obs.legs.br.hipPivot.rotation.x = breath * 0.015;
+      obs.legs.br.kneePivot.rotation.x = 0;
+    }
+
+    // Coice defensivo com as patas traseiras
+    if (kick > 0 && obs.legs?.bl && obs.legs?.br) {
+      obs.legs.bl.hipPivot.rotation.x = kick * 0.88;
+      obs.legs.br.hipPivot.rotation.x = kick * 0.78;
+      obs.legs.bl.kneePivot.rotation.x = -kick * 0.68;
+      obs.legs.br.kneePivot.rotation.x = -kick * 0.65;
+    }
+
+    // 4. Orelhas longas independentes (radar quando calmo -> atentas -> murchas para trás quando empaca/susto)
+    obs.earPhaseL += deltaTime * (alerted ? 3.5 : 1.9);
+    obs.earPhaseR += deltaTime * (alerted ? 4.0 : 1.65);
+
+    obs.earTwitchTimerL -= deltaTime;
+    if (obs.earTwitchTimerL <= 0) {
+      obs.earTwitchDurL = 0.22 + Math.random() * 0.18;
+      obs.earTwitchAmpL = 0.24 + Math.random() * 0.22;
+      obs.earTwitchTimerL = 1.1 + Math.random() * 2.2;
+    }
+    let twitchL = 0;
+    if (obs.earTwitchDurL > 0) {
+      obs.earTwitchDurL = Math.max(0, obs.earTwitchDurL - deltaTime);
+      twitchL = Math.sin(obs.earTwitchDurL * 18) * obs.earTwitchAmpL;
+    }
+
+    obs.earTwitchTimerR -= deltaTime;
+    if (obs.earTwitchTimerR <= 0) {
+      obs.earTwitchDurR = 0.22 + Math.random() * 0.18;
+      obs.earTwitchAmpR = 0.24 + Math.random() * 0.22;
+      obs.earTwitchTimerR = 1.3 + Math.random() * 2.4;
+    }
+    let twitchR = 0;
+    if (obs.earTwitchDurR > 0) {
+      obs.earTwitchDurR = Math.max(0, obs.earTwitchDurR - deltaTime);
+      twitchR = Math.sin(obs.earTwitchDurR * 20) * obs.earTwitchAmpR;
+    }
+
+    if (obs.earPivotL && obs.earPivotR) {
+      const eLerp = 1 - Math.exp(-deltaTime * 9.5);
+      const targetXL = alerted || startled
+        ? 0.56 + startleK * 0.18 + Math.sin(obs.earPhaseL) * 0.06
+        : noticing
+        ? -0.22 + twitchL * 0.5
+        : -0.06 + Math.sin(obs.earPhaseL) * 0.12 + twitchL;
+      const targetXR = alerted || startled
+        ? 0.52 + startleK * 0.18 + Math.cos(obs.earPhaseR) * 0.06
+        : noticing
+        ? -0.20 + twitchR * 0.5
+        : -0.06 + Math.cos(obs.earPhaseR) * 0.12 + twitchR;
+
+      const targetZL = alerted || startled ? -0.18 : Math.sin(obs.earPhaseL * 0.8) * 0.12;
+      const targetZR = alerted || startled ? 0.18 : -Math.cos(obs.earPhaseR * 0.8) * 0.12;
+
+      obs.earPivotL.rotation.x += (targetXL - obs.earPivotL.rotation.x) * eLerp;
+      obs.earPivotR.rotation.x += (targetXR - obs.earPivotR.rotation.x) * eLerp;
+      obs.earPivotL.rotation.z += (targetZL - obs.earPivotL.rotation.z) * eLerp;
+      obs.earPivotR.rotation.z += (targetZR - obs.earPivotR.rotation.z) * eLerp;
+    }
+
+    // 5. Cabeça (movimentos sutis + zurro + acompanhamento + susto)
+    obs.headPhase += deltaTime * obs.headRate;
+    const headLerp = 1 - Math.exp(-deltaTime * 8);
+    const brayNod = obs.brayTimer > 0 ? Math.sin(obs.brayTimer * 18) * 0.14 + 0.12 : 0;
+
+    if (obs.headPivot) {
+      let targetHeadX;
+      let targetHeadY;
+      let targetHeadZ;
+
+      if (startled) {
+        targetHeadX = 0.20 * startleK;
+        targetHeadY = obs.startleDir * 0.40 * startleK;
+        targetHeadZ = -obs.startleDir * 0.12 * startleK;
+      } else if (alerted || noticing) {
+        const lookYaw = Math.max(-0.42, Math.min(0.42, -dxPlayer * 0.20));
+        targetHeadX = (alerted ? -0.16 : 0.04) + brayNod + Math.sin(obs.headPhase * 1.4) * 0.05;
+        targetHeadY = lookYaw;
+        targetHeadZ = -lookYaw * 0.18;
+      } else {
+        targetHeadX = -0.04 + Math.sin(obs.headPhase) * 0.07 + brayNod;
+        targetHeadY = Math.sin(obs.headPhase * 0.6) * 0.15;
+        targetHeadZ = Math.sin(obs.headPhase * 0.45) * 0.04;
+      }
+
+      obs.headPivot.rotation.x += (targetHeadX - obs.headPivot.rotation.x) * headLerp;
+      obs.headPivot.rotation.y += (targetHeadY - obs.headPivot.rotation.y) * headLerp;
+      obs.headPivot.rotation.z += (targetHeadZ - obs.headPivot.rotation.z) * headLerp;
+    }
+
+    // 6. Cauda com intervalos variados e reação no coice/susto
+    if (obs.tailPivot) {
+      obs.tailBurstTimer -= deltaTime;
+      if (obs.tailBurstTimer <= 0) {
+        obs.tailBurstDur = 0.5 + Math.random() * 0.7;
+        obs.tailBurstTimer = 1.5 + Math.random() * 2.5;
+      }
+      if (obs.tailBurstDur > 0) {
+        obs.tailBurstDur = Math.max(0, obs.tailBurstDur - deltaTime);
+      }
+      const tailRate = startled || kick > 0 ? 16 : alerted ? 9 : obs.tailBurstDur > 0 ? 7.5 : 2.2;
+      const tailAmp = startled || kick > 0 ? 0.52 : alerted ? 0.34 : obs.tailBurstDur > 0 ? 0.38 : 0.07;
+      obs.tailPhase += deltaTime * tailRate;
+      obs.tailPivot.rotation.z = Math.sin(obs.tailPhase) * tailAmp;
+    }
+  }
+
+  _updateCarcaraBehavior(obs, deltaTime, sfx, playerX) {
+    if (!obs.birdPivot) return;
+    const z = obs.node.position.z;
+    const dxPlayer = playerX - obs.node.position.x;
+
+    if (!obs.soundPlayed && z < 44 && z > 12) {
+      obs.soundPlayed = true;
+      sfx?.playBirdCall('carcara');
+    }
+    if (obs.startleTimer > 0) {
+      obs.startleTimer = Math.max(0, obs.startleTimer - deltaTime);
+    }
+
+    const startled = obs.startleTimer > 0;
+    const startleK = startled ? Math.sin((obs.startleTimer / 0.55) * Math.PI) : 0;
+
+    // Fases de voo: observação/cruzeiro alto (z >= 36) -> mergulho rasante (0.5 < z < 36) -> arremetida (z <= 0.5)
+    const inCruise = z >= 36;
+    const inSwoop = z < 36 && z > 0.5;
+    const inPullUp = z <= 0.5;
+
+    // Alternância natural entre batidas de asa e planar durante o cruzeiro
+    obs.glideTimer -= deltaTime;
+    if (obs.glideTimer <= 0) {
+      obs.isGliding = !obs.isGliding;
+      obs.glideTimer = obs.isGliding ? 0.75 + Math.random() * 0.95 : 0.55 + Math.random() * 0.65;
+    }
+
+    // Variações suaves de altura, trajetória lateral discreta e inclinação (bank)
+    obs.breathPhase += deltaTime * 2.1;
+    let targetY = obs.cruiseY + Math.sin(obs.breathPhase) * 0.14;
+    let targetOffsetX = Math.sin(obs.breathPhase * 0.75) * 0.22 * obs.bankSign;
+    let divePitch = Math.cos(obs.breathPhase) * 0.05;
+    let targetBank = Math.cos(obs.breathPhase * 0.75) * 0.14 * obs.bankSign;
+
+    if (inSwoop) {
+      targetY = 1.56 + Math.sin(obs.breathPhase * 1.4) * 0.04;
+      targetOffsetX = 0;
+      divePitch = z > 10 ? 0.24 : -0.05;
+      targetBank = Math.max(-0.24, Math.min(0.24, -dxPlayer * 0.07)) + (startled ? -obs.startleDir * 0.34 * startleK : 0);
+    } else if (inPullUp) {
+      targetY = 2.68;
+      targetOffsetX = startled ? obs.startleDir * 0.32 * startleK : 0;
+      divePitch = -0.36;
+      targetBank = startled ? -obs.startleDir * 0.36 * startleK : obs.bankSign * 0.18;
+    }
+
+    const posLerp = 1 - Math.exp(-deltaTime * 5.6);
+    const rotLerp = 1 - Math.exp(-deltaTime * 7.5);
+    obs.birdPivot.position.y += (targetY - obs.birdPivot.position.y) * posLerp;
+    obs.birdPivot.position.x += (targetOffsetX - obs.birdPivot.position.x) * posLerp;
+    obs.birdPivot.rotation.x += (divePitch - obs.birdPivot.rotation.x) * rotLerp;
+    obs.birdPivot.rotation.z += (targetBank - obs.birdPivot.rotation.z) * rotLerp;
+
+    // Asas: alterna batida e planeio no cruzeiro; planeio tenso no mergulho; batida forte na arremetida
+    const activeGliding = (inCruise && obs.isGliding) || (inSwoop && z < 26 && z > 4 && !startled);
+    const flapSpeed = inPullUp || startled ? 19.5 : inSwoop ? 12.5 : 13.5;
+    obs.tailPhase += deltaTime * flapSpeed;
+
+    const wingLerp = 1 - Math.exp(-deltaTime * 12);
+    let targetInL;
+    let targetOutL;
+    if (activeGliding) {
+      const glideSway = Math.sin(obs.breathPhase * 1.6) * 0.06;
+      targetInL = (inSwoop ? -0.14 : 0.08) + glideSway;
+      targetOutL = (inSwoop ? -0.12 : 0.12) - glideSway * 0.6;
+    } else {
+      const spread = inPullUp || startled ? 1.25 : 1.0;
+      targetInL = Math.sin(obs.tailPhase) * 0.44 * spread;
+      targetOutL = Math.sin(obs.tailPhase - 0.55) * 0.38 * spread;
+    }
+
+    if (obs.innerWingL && obs.outerWingL) {
+      obs.innerWingL.rotation.z += (targetInL - obs.innerWingL.rotation.z) * wingLerp;
+      obs.outerWingL.rotation.z += (targetOutL - obs.outerWingL.rotation.z) * wingLerp;
+    }
+    if (obs.innerWingR && obs.outerWingR) {
+      obs.innerWingR.rotation.z += (-targetInL - obs.innerWingR.rotation.z) * wingLerp;
+      obs.outerWingR.rotation.z += (-targetOutL - obs.outerWingR.rotation.z) * wingLerp;
+    }
+
+    // Cabeça: escaneia o sertão em cruzeiro -> trava olhar estabilizado no Lulinha no rasante
+    obs.headPhase += deltaTime * obs.headRate * 1.3;
+    const blink = this._updateAnimalBlink(obs, deltaTime, inSwoop);
+    if (obs.eyeL && obs.eyeR) {
+      const eyeY = Math.max(0.12, (inSwoop ? 1.12 : 1.0) * (1 - blink * 0.88));
+      obs.eyeL.scaling.set(1, eyeY, 1);
+      obs.eyeR.scaling.set(1, eyeY, 1);
+    }
+
+    if (obs.headPivot) {
+      const hLerp = 1 - Math.exp(-deltaTime * 10);
+      const targetHeadY = inCruise
+        ? Math.sin(obs.headPhase) * 0.38
+        : Math.max(-0.42, Math.min(0.42, -dxPlayer * 0.18));
+      // Estabilização natural da cabeça de rapina compensando parte do pitch/bank do corpo
+      const targetHeadX = inCruise ? -0.18 : -obs.birdPivot.rotation.x * 0.55 - 0.08;
+      const targetHeadZ = -obs.birdPivot.rotation.z * 0.6;
+      obs.headPivot.rotation.x += (targetHeadX - obs.headPivot.rotation.x) * hLerp;
+      obs.headPivot.rotation.y += (targetHeadY - obs.headPivot.rotation.y) * hLerp;
+      obs.headPivot.rotation.z += (targetHeadZ - obs.headPivot.rotation.z) * hLerp;
+    }
+
+    // Cauda em leque e garras
+    if (obs.tailPivot) {
+      const tailPitch = inSwoop ? -0.18 : inPullUp ? 0.26 : 0.04;
+      const tailFan = inSwoop || inPullUp ? 1.24 : 1.0;
+      obs.tailPivot.rotation.x += (tailPitch - obs.tailPivot.rotation.x) * rotLerp;
+      obs.tailPivot.rotation.z += (-obs.birdPivot.rotation.z * 0.45 - obs.tailPivot.rotation.z) * rotLerp;
+      obs.tailPivot.scaling.x += (tailFan - obs.tailPivot.scaling.x) * rotLerp;
+    }
+    if (obs.talonPivot) {
+      const talonAngle = inSwoop && z < 16 ? -0.55 : 0.12;
+      obs.talonPivot.rotation.x += (talonAngle - obs.talonPivot.rotation.x) * rotLerp;
+    }
+
+    if (obs.groundShadow) {
+      const sScale = Math.max(0.55, 1.15 - obs.birdPivot.position.y * 0.18);
+      obs.groundShadow.position.x = obs.birdPivot.position.x;
+      obs.groundShadow.scaling.set(0.85 * sScale, 0.55 * sScale, 1);
+    }
+  }
+
+  _updateSpeciesBehavior(obs, deltaTime, sfx, playerX = 0) {
+    obs.animPhase += deltaTime * 8;
+
+    if (obs.type === 'cow') {
+      this._updateCowBehavior(obs, deltaTime, sfx, playerX);
       return;
     }
 
     if (obs.type === 'donkey') {
-      const alerted = z < 30;
-      if (!obs.soundPlayed && z < 48 && z > 10) {
-        obs.soundPlayed = true;
-        sfx?.playDonkeyBray();
-      }
-      if (!obs.reacted && z < 22) {
-        obs.reacted = true;
-        obs.kickTimer = 0.48;
-        this.emitSlideDust(obs.node.position.x, obs.node.position.z + 0.6);
-      }
-      if (obs.kickTimer > 0) {
-        obs.kickTimer = Math.max(0, obs.kickTimer - deltaTime);
-      }
-
-      if (obs.moveSpeed > 0) {
-        this._animateQuadrupedWalk(obs.legs, obs.animPhase * 1.4, 0.48);
-        obs.bodyPivot.position.y = 0.84 + Math.abs(Math.sin(obs.animPhase * 1.4)) * 0.06;
-      } else {
-        this._animateQuadrupedWalk(obs.legs, 0, 0);
-        obs.bodyPivot.position.y = 0.84;
-      }
-
-      // Coice defensivo com as patas traseiras ao empacar!
-      if (obs.kickTimer > 0 && obs.legs?.bl && obs.legs?.br) {
-        const kick = Math.sin((obs.kickTimer / 0.48) * Math.PI);
-        obs.legs.bl.hipPivot.rotation.x = kick * 0.85;
-        obs.legs.br.hipPivot.rotation.x = kick * 0.75;
-        obs.legs.bl.kneePivot.rotation.x = -kick * 0.65;
-        obs.legs.br.kneePivot.rotation.x = -kick * 0.65;
-      }
-
-      // Orelhas icônicas: atentas para frente -> murcham para trás quando empaca/zurra
-      if (obs.earL && obs.earR) {
-        const pinBack = alerted ? 0.55 : -0.15 + Math.sin(obs.animPhase * 0.6) * 0.14;
-        obs.earL.rotation.x += (pinBack - obs.earL.rotation.x) * Math.min(1, deltaTime * 8);
-        obs.earR.rotation.x = obs.earL.rotation.x;
-      }
-      if (obs.headPivot) {
-        obs.headPivot.rotation.x = alerted ? -0.18 + Math.sin(obs.animPhase * 1.5) * 0.12 : 0.05 * Math.sin(obs.animPhase * 0.5);
-      }
-      if (obs.tailPivot) {
-        obs.tailPivot.rotation.z = Math.sin(obs.animPhase * 1.2) * 0.35;
-      }
+      this._updateDonkeyBehavior(obs, deltaTime, sfx, playerX);
       return;
     }
 
     if (obs.type === 'goat') {
-      if (!obs.soundPlayed && z < 42 && z > 10) {
-        obs.soundPlayed = true;
-        sfx?.playGoatBleat();
-      }
-      if (!obs.reacted && z < 34) {
-        obs.reacted = true;
-        obs.hopPhase = 0.001;
-      }
-
-      // Cabriola típica: pulinho ágil + troca de faixa antecipada
-      if (obs.hopPhase > 0 && obs.hopPhase < 1) {
-        obs.hopPhase = Math.min(1, obs.hopPhase + deltaTime * 1.85);
-        const hopY = Math.sin(obs.hopPhase * Math.PI) * 0.62;
-        obs.bodyPivot.position.y = 0.56 + hopY;
-        obs.bodyPivot.rotation.x = Math.cos(obs.hopPhase * Math.PI) * -0.25;
-        this._animateQuadrupedWalk(obs.legs, obs.hopPhase * Math.PI * 2, 0.55);
-
-        if (obs.lateralSpeed > 0) {
-          const diff = obs.lateralTargetX - obs.node.position.x;
-          const step = Math.sign(diff) * Math.min(Math.abs(diff), obs.lateralSpeed * deltaTime);
-          obs.node.position.x += step;
-          obs.bodyPivot.rotation.y = Math.sign(diff) * -0.45;
-        }
-      } else {
-        obs.bodyPivot.position.y = 0.56;
-        obs.bodyPivot.rotation.x = 0;
-        obs.bodyPivot.rotation.y *= 0.85;
-        this._animateQuadrupedWalk(obs.legs, obs.moveSpeed > 0 ? obs.animPhase * 1.5 : 0, 0.38);
-      }
-      if (obs.headPivot) {
-        obs.headPivot.rotation.x = z < 26 ? 0.22 : Math.sin(obs.animPhase * 0.8) * 0.1;
-      }
+      this._updateGoatBehavior(obs, deltaTime, sfx, playerX);
       return;
     }
 
-    if (obs.type === 'carcara_swoop' && obs.birdPivot) {
-      if (!obs.soundPlayed && z < 44 && z > 12) {
-        obs.soundPlayed = true;
-        sfx?.playBirdCall('carcara');
-      }
+    if (obs.type === 'carcara_swoop') {
+      this._updateCarcaraBehavior(obs, deltaTime, sfx, playerX);
+      return;
+    }
 
-      // Voo alto -> mergulho rasante em z = 36..4m -> arremetida pós-passagem!
-      let targetY = 2.45;
-      let divePitch = 0;
-      let wingSpread = 1.0;
-
-      if (z < 36 && z > 0.5) {
-        targetY = 1.56;
-        divePitch = z > 10 ? 0.24 : -0.05;
-        wingSpread = 1.15;
-      } else if (z <= 0.5) {
-        targetY = 2.6;
-        divePitch = -0.35;
-      }
-
-      obs.birdPivot.position.y += (targetY - obs.birdPivot.position.y) * Math.min(1, deltaTime * 5.2);
-      obs.birdPivot.rotation.x += (divePitch - obs.birdPivot.rotation.x) * Math.min(1, deltaTime * 7);
-
-      const flap = Math.sin(obs.animPhase * 1.7) * 0.44 * wingSpread;
-      const outerLag = Math.sin(obs.animPhase * 1.7 - 0.55) * 0.36;
-      if (obs.innerWingL && obs.outerWingL) {
-        obs.innerWingL.rotation.z = flap;
-        obs.outerWingL.rotation.z = outerLag;
-      }
-      if (obs.innerWingR && obs.outerWingR) {
-        obs.innerWingR.rotation.z = -flap;
-        obs.outerWingR.rotation.z = -outerLag;
-      }
-      if (obs.groundShadow) {
-        const sScale = Math.max(0.55, 1.15 - obs.birdPivot.position.y * 0.18);
-        obs.groundShadow.scaling.set(0.85 * sScale, 0.55 * sScale, 1);
-      }
+    if (obs.type === 'branch' && obs.foliagePivot) {
+      obs.foliagePivot.rotation.z = Math.sin(this._time * 2.2 + obs.animPhase * 0.15) * 0.04;
     }
   }
 
   reset() {
     this._distSinceLastWave = 14;
     this._nextWaveGap = 21;
+    this._lastWaveSig = '';
     for (const obs of this.obstacles) {
       obs.active = false;
       obs.nearMissed = false;
@@ -1353,6 +2465,10 @@ export class ObstacleManager {
       obs.kickTimer = 0;
       obs.pawTimer = 0;
       obs.hopPhase = 0;
+      obs.startleTimer = 0;
+      obs.landBounceTimer = 0;
+      obs.brayTimer = 0;
+      obs.pawDustDone = false;
       obs.node.setEnabled(false);
     }
     for (const coin of this.coins) {
@@ -1410,16 +2526,28 @@ export class ObstacleManager {
       }
     }
 
+    let imminentDanger = 0;
+
     for (const obs of this.obstacles) {
       if (!obs.active) continue;
 
       obs.node.position.z -= (speed + obs.moveSpeed) * deltaTime;
-      this._updateSpeciesBehavior(obs, deltaTime, sfx);
+      this._updateSpeciesBehavior(obs, deltaTime, sfx, playerX);
 
-      const dz = Math.abs(obs.node.position.z);
+      const zObs = obs.node.position.z;
+      const dz = Math.abs(zObs);
       const dx = Math.abs(obs.node.position.x - playerX);
 
-      if (dz < 0.85 && dx < 0.88) {
+      // Antecipação de perigo imediato na mesma faixa (alimenta expressão facial coerente do Lulinha)
+      if (zObs > 1.0 && zObs < 11.5 && dx < 0.85) {
+        const threat = 1 - (zObs - 1.0) / 10.5;
+        if (threat > imminentDanger) {
+          imminentDanger = threat;
+        }
+      }
+
+      const zHitWindow = obs.type === 'hole' ? 0.78 : 0.85;
+      if (dz < zHitWindow && dx < 0.88) {
         let hit = false;
         if (obs.type === 'rock') {
           hit = playerY < 0.72;
@@ -1439,21 +2567,33 @@ export class ObstacleManager {
         }
 
         if (hit) {
+          lulinha.setDangerLevel?.(0);
           onCollision?.(obs.type);
           return;
         }
       } else if (!obs.nearMissed && dz < 1.15 && dx >= 0.88 && dx < 2.25) {
         obs.nearMissed = true;
+        const nearDir = Math.sign(obs.node.position.x - playerX) || 1;
+        this.emitNearMissBurst(playerX, obs.node.position.x);
         if (obs.type === 'donkey') {
           obs.kickTimer = 0.45;
+          obs.startleTimer = 0.64;
+          obs.startleDir = nearDir;
           sfx?.playDonkeyBray();
         } else if (obs.type === 'cow') {
           obs.pawTimer = 0.5;
+          obs.startleTimer = 0.62;
+          obs.startleDir = nearDir;
           sfx?.playCowBell();
         } else if (obs.type === 'goat') {
+          obs.startleTimer = 0.68;
+          obs.startleDir = nearDir;
           sfx?.playGoatBleat();
+        } else if (obs.type === 'carcara_swoop') {
+          obs.startleTimer = 0.55;
+          obs.startleDir = nearDir;
         }
-        onNearMiss?.();
+        onNearMiss?.(nearDir);
       }
 
       if (obs.node.position.z < -12) {
@@ -1465,6 +2605,8 @@ export class ObstacleManager {
       }
     }
 
+    lulinha.setDangerLevel?.(imminentDanger);
+
     for (const sp of this.coinSparks) {
       if (!sp.active) continue;
       sp.life += deltaTime;
@@ -1474,7 +2616,9 @@ export class ObstacleManager {
         continue;
       }
       const k = 1 - sp.life / sp.maxLife;
-      sp.mesh.position.addInPlace(sp.vel.scale(deltaTime));
+      sp.mesh.position.x += sp.vel.x * deltaTime;
+      sp.mesh.position.y += sp.vel.y * deltaTime;
+      sp.mesh.position.z += sp.vel.z * deltaTime;
       sp.vel.y -= 7.5 * deltaTime;
       sp.mesh.scaling.setAll(k * 1.1);
       sp.mesh.rotation.y += deltaTime * 8;
@@ -1489,7 +2633,9 @@ export class ObstacleManager {
         continue;
       }
       const k = 1 - d.life / d.maxLife;
-      d.mesh.position.addInPlace(d.vel.scale(deltaTime));
+      d.mesh.position.x += d.vel.x * deltaTime;
+      d.mesh.position.y += d.vel.y * deltaTime;
+      d.mesh.position.z += d.vel.z * deltaTime;
       d.mesh.scaling.setAll(k * 0.9);
     }
   }

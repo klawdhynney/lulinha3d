@@ -18,6 +18,12 @@ export class GameEngine {
     this.canvas = canvas;
 
     this._isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    this._qualityScale = 1.0; // Ajuste adaptativo (1.0 -> 0.85 -> 0.72) para manter ~60 FPS sem aquecimento
+    this._avgFrameMs = 16.67;
+    this._slowTime = 0;
+    this._fastTime = 0;
+    this._warmupTime = 1.8;
+
     // Antialiasing ativado também no mobile + alta performance para nitidez Full HD+
     this.engine = new Engine(this.canvas, true, {
       preserveDrawingBuffer: false,
@@ -31,8 +37,12 @@ export class GameEngine {
 
     this.scene = new Scene(this.engine);
     this.canvas.tabIndex = 0;
-    // Céu azul claro ensolarado do Nordeste
+    // Céu azul claro ensolarado do Nordeste + neblina atmosférica quente para profundidade
     this.scene.clearColor = new Color4(0.45, 0.76, 0.96, 1.0);
+    this.scene.fogMode = Scene.FOGMODE_LINEAR;
+    this.scene.fogColor = new Color3(0.75, 0.85, 0.94);
+    this.scene.fogStart = 64;
+    this.scene.fogEnd = 132;
 
     this.camera = this._createVerticalCamera();
     this._createEnvironmentIBL();
@@ -59,13 +69,51 @@ export class GameEngine {
     const shortSide = Math.min(cssW, cssH);
     const longSide = Math.max(cssW, cssH);
 
-    // Garante no mínimo resolução Full HD (1080x1920) em celulares, com teto seguro de 3x DPR
+    // Garante Full HD (1080x1920) em celulares compatíveis e reduz suavemente via _qualityScale se houver queda de FPS
     const minFullHdScale = Math.max(1080 / shortSide, 1920 / longSide);
-    const targetDpr = this._isMobile
+    const baseDpr = this._isMobile
       ? Math.min(3, Math.max(nativeDpr, minFullHdScale))
       : Math.min(3, Math.max(nativeDpr, Math.min(minFullHdScale, 2.5)));
+    const targetDpr = Math.max(1.25, baseDpr * this._qualityScale);
 
     this.engine.setHardwareScalingLevel(1 / targetDpr);
+  }
+
+  _updateAdaptiveQuality(rawFrameMs) {
+    // Ignora picos isolados de troca de aba ou pausas; monitora desempenho sustentado
+    if (rawFrameMs <= 0 || rawFrameMs > 120) return;
+    const dt = rawFrameMs / 1000;
+    if (this._warmupTime > 0) {
+      this._warmupTime -= dt;
+      return;
+    }
+
+    this._avgFrameMs = this._avgFrameMs * 0.92 + rawFrameMs * 0.08;
+    const tiers = [1.0, 0.85, 0.72];
+    const currentIdx = tiers.indexOf(this._qualityScale);
+
+    if (this._avgFrameMs > 23.5) {
+      this._slowTime += dt;
+      this._fastTime = 0;
+      if (this._slowTime >= 2.5 && currentIdx >= 0 && currentIdx < tiers.length - 1) {
+        this._qualityScale = tiers[currentIdx + 1];
+        this._slowTime = 0;
+        this._applyHighQualityScaling();
+        this.engine.resize();
+      }
+    } else if (this._avgFrameMs < 17.5 && currentIdx > 0) {
+      this._fastTime += dt;
+      this._slowTime = 0;
+      if (this._fastTime >= 4.0) {
+        this._qualityScale = tiers[currentIdx - 1];
+        this._fastTime = 0;
+        this._applyHighQualityScaling();
+        this.engine.resize();
+      }
+    } else {
+      this._slowTime = Math.max(0, this._slowTime - dt * 0.5);
+      this._fastTime = Math.max(0, this._fastTime - dt * 0.5);
+    }
   }
 
   _createVerticalCamera() {
@@ -103,12 +151,13 @@ export class GameEngine {
   _createLighting() {
     // Iluminação balanceada para não estourar a estrada nem deixar o PBR escuro
     const hemiLight = new HemisphericLight('hemiLight', new Vector3(0, 1, 0), this.scene);
-    hemiLight.intensity = 0.65;
-    hemiLight.groundColor = new Color3(0.42, 0.28, 0.16);
+    hemiLight.intensity = 0.68;
+    hemiLight.diffuse = new Color3(0.98, 0.99, 1.0);
+    hemiLight.groundColor = new Color3(0.46, 0.30, 0.17);
 
     const sunLight = new DirectionalLight('sunLight', new Vector3(-0.35, -0.75, 0.55), this.scene);
-    sunLight.intensity = 0.85;
-    sunLight.diffuse = new Color3(1.0, 0.96, 0.88);
+    sunLight.intensity = 0.90;
+    sunLight.diffuse = new Color3(1.0, 0.96, 0.87);
 
     const fillLight = new DirectionalLight('fillLight', new Vector3(0.25, -0.2, -0.85), this.scene);
     fillLight.intensity = 0.45;
@@ -132,12 +181,15 @@ export class GameEngine {
     if (this._isRenderingActive || !this._onUpdate || this.scene.isDisposed) return;
     this._isRenderingActive = true;
     this._lastFrameTime = performance.now();
+    this._warmupTime = 1.5;
     this._applyHighQualityScaling();
     this.engine.resize();
     this.engine.runRenderLoop(() => {
       const now = performance.now();
-      const deltaTime = Math.min(0.05, Math.max(0, (now - this._lastFrameTime) / 1000));
+      const rawMs = now - this._lastFrameTime;
+      const deltaTime = Math.min(0.05, Math.max(0, rawMs / 1000));
       this._lastFrameTime = now;
+      this._updateAdaptiveQuality(rawMs);
       this._onUpdate?.(deltaTime);
       this.scene.render();
     });
