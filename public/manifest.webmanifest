@@ -7,8 +7,8 @@
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#e5b87b",
-  "theme_color": "#d97736",
+  "background_color": "#1a0609",
+  "theme_color": "#ff1f2d",
   "lang": "pt-BR",
   "categories": ["games", "entertainment"],
   "icons": [
@@ -22,7 +22,13 @@
       "src": "./icons/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }
