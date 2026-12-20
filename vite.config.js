@@ -18,6 +18,28 @@ function walkDir(dir, baseDir = dir) {
   return results;
 }
 
+// Chunks dinâmicos opcionais do Babylon.js (formatos de textura/debug/OpenPBR/OIT não usados em runtime)
+// Continuam disponíveis no dist/ e entram no cache sob demanda caso venham a ser requisitados.
+const PRECACHE_EXCLUDE_PATTERNS = [
+  /\/assets\/openpbr/i,
+  /\/assets\/pbrDebug/i,
+  /\/assets\/oitFragment/i,
+  /\/assets\/(exr|hdr|ies|tga|ktx|basis|dds|env)TextureLoader/i,
+  /\/assets\/dds\.pure/i,
+  /\/assets\/dumpTools/i,
+  /\/assets\/textureProcessor/i,
+  /\/assets\/rgbd(Encode|Decode)/i,
+  /\/assets\/(pass|postprocess|procedural)\./i,
+  /\/assets\/geometry\./i,
+  /\/assets\/logDepth/i,
+  /\/assets\/clipPlane/i,
+  /\/assets\/renderTargetTexture/i,
+];
+
+function shouldPrecache(relUrl) {
+  return !PRECACHE_EXCLUDE_PATTERNS.some((re) => re.test(relUrl));
+}
+
 function pwaPrecachePlugin() {
   return {
     name: 'run3d-pwa-precache',
@@ -27,7 +49,7 @@ function pwaPrecachePlugin() {
       const swPath = path.join(distDir, 'sw.js');
       if (!fs.existsSync(swPath)) return;
 
-      const urls = ['./', ...walkDir(distDir)];
+      const urls = ['./', ...walkDir(distDir).filter(shouldPrecache)];
       const version = `run3d-${Date.now().toString(36)}`;
       let swSource = fs.readFileSync(swPath, 'utf8');
       swSource = swSource.replace(

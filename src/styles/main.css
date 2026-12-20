@@ -105,16 +105,16 @@ body {
   gap: 8px;
 }
 
-/* Apple Liquid Glass Fosco */
+/* Apple Liquid Glass Fosco otimizado para HUD em tempo real sobre WebGL */
 .glass-pill {
   pointer-events: auto;
-  background: rgba(255, 255, 255, 0.72);
-  backdrop-filter: blur(22px) saturate(190%);
-  -webkit-backdrop-filter: blur(22px) saturate(190%);
-  border: 1px solid rgba(255, 255, 255, 0.88);
+  background: rgba(255, 255, 255, 0.84);
+  backdrop-filter: blur(10px) saturate(160%);
+  -webkit-backdrop-filter: blur(10px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.92);
   box-shadow:
-    0 8px 24px rgba(0, 0, 0, 0.16),
-    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+    0 6px 18px rgba(0, 0, 0, 0.15),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96);
   color: #141416;
 }
 
@@ -237,13 +237,13 @@ body {
 }
 
 .menu-controls span {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   color: #1f1f24;
-  background: rgba(255, 255, 255, 0.74);
+  background: rgba(255, 255, 255, 0.80);
   border: 1px solid rgba(255, 255, 255, 0.94);
   border-radius: 999px;
-  padding: 4px 9px;
+  padding: 4px 10px;
   white-space: nowrap;
 }
 
@@ -343,11 +343,11 @@ body {
 }
 
 .install-hint {
-  font-size: 11.5px;
-  line-height: 1.35;
-  color: #b80014;
-  background: rgba(255, 31, 45, 0.08);
-  border: 1px solid rgba(255, 31, 45, 0.22);
+  font-size: 12px;
+  line-height: 1.38;
+  color: #a80014;
+  background: rgba(220, 20, 38, 0.08);
+  border: 1px solid rgba(220, 20, 38, 0.24);
   border-radius: 12px;
   padding: 8px 10px;
   margin-bottom: 12px;
@@ -378,9 +378,9 @@ body {
 }
 
 .btn-tab.active {
-  background: linear-gradient(180deg, #ff3342 0%, #e10017 100%);
+  background: linear-gradient(180deg, #dc1426 0%, #b80016 100%);
   color: #ffffff;
-  box-shadow: 0 4px 12px rgba(225, 0, 23, 0.28);
+  box-shadow: 0 4px 12px rgba(184, 0, 22, 0.30);
 }
 
 .stat-grid {
@@ -399,8 +399,8 @@ body {
 
 .stat-label {
   display: block;
-  font-size: 11px;
-  color: rgba(20, 20, 22, 0.65);
+  font-size: 12px;
+  color: rgba(20, 20, 22, 0.74);
   font-weight: 600;
   margin-bottom: 4px;
 }
@@ -456,12 +456,12 @@ body {
 }
 
 .btn-primary {
-  background: linear-gradient(180deg, #ff3342 0%, #e10017 100%);
+  background: linear-gradient(180deg, #dc1426 0%, #b80016 100%);
   color: #ffffff;
   border: 1px solid rgba(255, 255, 255, 0.35);
   box-shadow:
-    0 10px 24px rgba(225, 0, 23, 0.36),
-    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+    0 10px 24px rgba(184, 0, 22, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.40);
 }
 
 .btn-play-cta {
@@ -489,16 +489,16 @@ body {
   margin: 12px auto 0;
   width: fit-content;
   max-width: 92%;
-  background: linear-gradient(180deg, rgba(255, 45, 58, 0.92), rgba(217, 4, 41, 0.92));
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  background: linear-gradient(180deg, rgba(220, 20, 38, 0.95), rgba(180, 0, 22, 0.95));
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   color: #ffffff;
   padding: 7px 18px;
   border-radius: 999px;
   font-size: 13px;
   font-weight: 800;
   text-align: center;
-  box-shadow: 0 8px 22px rgba(217, 4, 41, 0.35);
+  box-shadow: 0 8px 22px rgba(180, 0, 22, 0.35);
   border: 1px solid rgba(255, 255, 255, 0.75);
 }
 
@@ -586,7 +586,7 @@ body {
   }
 
   .menu-controls span {
-    font-size: 10.5px;
+    font-size: 12px;
     padding: 3px 8px;
   }
 
@@ -623,7 +623,7 @@ body {
 
 @media (max-width: 350px) {
   .btn-tab {
-    font-size: 11.5px;
+    font-size: 12px;
     padding: 7px 6px;
   }
 }

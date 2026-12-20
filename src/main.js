@@ -21,11 +21,29 @@ const RECORD_KEY = 'run3d_best_distance';
 const BEST_COINS_KEY = 'run3d_best_coins';
 const BEST_LEVEL_KEY = 'run3d_best_level';
 const TOTAL_RUNS_KEY = 'run3d_total_runs';
+const MUTED_KEY = 'run3d_muted';
 
-let bestDistance = Number(localStorage.getItem(RECORD_KEY) || 0);
-let bestCoins = Number(localStorage.getItem(BEST_COINS_KEY) || 0);
-let bestLevel = Number(localStorage.getItem(BEST_LEVEL_KEY) || 1);
-let totalRuns = Number(localStorage.getItem(TOTAL_RUNS_KEY) || 0);
+function safeGetStorage(key, fallback = null) {
+  try {
+    const val = localStorage.getItem(key);
+    return val !== null ? val : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function safeSetStorage(key, value) {
+  try {
+    localStorage.setItem(key, String(value));
+  } catch {
+    // Ignora erros de storage em navegação privada/restrita
+  }
+}
+
+let bestDistance = Number(safeGetStorage(RECORD_KEY, 0));
+let bestCoins = Number(safeGetStorage(BEST_COINS_KEY, 0));
+let bestLevel = Number(safeGetStorage(BEST_LEVEL_KEY, 1));
+let totalRuns = Number(safeGetStorage(TOTAL_RUNS_KEY, 0));
 
 let coinsCount = 0;
 let distance = 0;
@@ -33,7 +51,8 @@ let lastDifficultyTier = 1;
 let milestoneTimer = 0;
 let birdTimer = 3.0;
 let gameState = 'menu'; // 'menu' | 'playing' | 'paused' | 'gameover'
-let isMuted = false;
+let isMuted = safeGetStorage(MUTED_KEY, '0') === '1';
+sfx.setMuted(isMuted);
 let isTopMenuOpen = false;
 let showOnboardingHint = false;
 let lastControlsEnabled = null;
@@ -116,10 +135,17 @@ topMenuModal?.addEventListener('click', (e) => {
 tabRecordsBtn?.addEventListener('click', () => setTopMenuTab('records'));
 tabAboutBtn?.addEventListener('click', () => setTopMenuTab('about'));
 
+if (muteBtn) {
+  muteBtn.textContent = isMuted ? '🔇 Som: Mudo' : '🔊 Som: Ligado';
+}
+
 muteBtn?.addEventListener('click', () => {
-  sfx.unlock();
   isMuted = !isMuted;
   sfx.setMuted(isMuted);
+  safeSetStorage(MUTED_KEY, isMuted ? '1' : '0');
+  if (!isMuted) {
+    sfx.unlock();
+  }
   muteBtn.textContent = isMuted ? '🔇 Som: Mudo' : '🔊 Som: Ligado';
 });
 
@@ -135,16 +161,15 @@ const controls = new TouchControls(appEl, {
   },
   onJump: () => {
     sfx.unlock();
-    const wasGrounded = controller._isGrounded;
-    controller.jump();
-    if (wasGrounded) {
+    if (controller.jump()) {
       sfx.playJump();
     }
   },
   onSlide: () => {
     sfx.unlock();
-    controller.slide();
-    sfx.playSlide();
+    if (controller.slide()) {
+      sfx.playSlide();
+    }
   },
 });
 
@@ -242,6 +267,7 @@ function setGameState(nextState) {
 
 function goToMenu() {
   setTopMenuOpen(false);
+  world.reset?.();
   obstacles.reset();
   controller.resetPosition();
   lulinha.root.rotation.y = Math.PI;
@@ -266,7 +292,7 @@ function startNewRun() {
 
   const isFirstRun = totalRuns === 0;
   totalRuns += 1;
-  localStorage.setItem(TOTAL_RUNS_KEY, String(totalRuns));
+  safeSetStorage(TOTAL_RUNS_KEY, totalRuns);
   setDisplay(milestoneToast, 'none');
 
   showOnboardingHint = isFirstRun;
@@ -278,6 +304,7 @@ function startNewRun() {
   }
 
   world.speed = 16.0;
+  world.reset?.();
   lulinha.setLoopPreview(false);
   lulinha.setRunSpeed(world.speed);
   obstacles.reset();
@@ -319,6 +346,11 @@ window.addEventListener('keydown', (e) => {
     } else if (gameState === 'paused') {
       e.preventDefault();
       setGameState('playing');
+    }
+  } else if ((e.code === 'Enter' || e.code === 'Space') && !isTopMenuOpen) {
+    if (gameState === 'menu' || gameState === 'gameover') {
+      e.preventDefault();
+      startNewRun();
     }
   }
 });
@@ -374,9 +406,17 @@ game.start((deltaTime) => {
     }
 
     world.update(deltaTime, sfx);
-    controller.update(deltaTime, (landX) => {
-      sfx.playLand();
-      obstacles.emitSlideDust(landX, -0.05);
+    controller.update(deltaTime, {
+      onLand: (landX) => {
+        sfx.playLand();
+        obstacles.emitSlideDust(landX, -0.05);
+      },
+      onJump: () => {
+        sfx.playJump();
+      },
+      onSlide: () => {
+        sfx.playSlide();
+      },
     });
 
     obstacles.update(
@@ -399,15 +439,15 @@ game.start((deltaTime) => {
         const isNewRecord = distInt > bestDistance;
         if (isNewRecord) {
           bestDistance = distInt;
-          localStorage.setItem(RECORD_KEY, String(bestDistance));
+          safeSetStorage(RECORD_KEY, bestDistance);
         }
         if (coinsCount > bestCoins) {
           bestCoins = coinsCount;
-          localStorage.setItem(BEST_COINS_KEY, String(bestCoins));
+          safeSetStorage(BEST_COINS_KEY, bestCoins);
         }
         if (tier > bestLevel) {
           bestLevel = tier;
-          localStorage.setItem(BEST_LEVEL_KEY, String(bestLevel));
+          safeSetStorage(BEST_LEVEL_KEY, bestLevel);
         }
         refreshRecordStats();
 

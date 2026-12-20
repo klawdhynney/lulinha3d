@@ -1,4 +1,5 @@
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js';
+import { Mesh } from '@babylonjs/core/Meshes/mesh.pure.js';
 import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder.pure.js';
 import { CreateCapsule } from '@babylonjs/core/Meshes/Builders/capsuleBuilder.pure.js';
 import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder.pure.js';
@@ -245,7 +246,53 @@ export class SertaoWorld {
   _optimizeStaticMeshes(root) {
     for (const mesh of root.getChildMeshes()) {
       mesh.isPickable = false;
-      mesh.doNotSyncBoundingInfo = true;
+    }
+  }
+
+  _mergeStaticMeshesByMaterial(root, segIndex) {
+    root.computeWorldMatrix(true);
+    const meshes = root.getChildMeshes(false);
+
+    // Achata a hierarquia estática diretamente sob `root` preservando world transforms,
+    // evitando que o dispose de um mesh pai remova filhos de outros materiais antes do merge.
+    for (const mesh of meshes) {
+      mesh.computeWorldMatrix(true);
+    }
+    for (const mesh of meshes) {
+      if (mesh.parent !== root) {
+        mesh.setParent(root);
+      }
+      mesh.computeWorldMatrix(true);
+    }
+
+    const byMaterial = new Map();
+    for (const mesh of meshes) {
+      if (!mesh.material || mesh.getTotalVertices() === 0) continue;
+      let group = byMaterial.get(mesh.material);
+      if (!group) {
+        group = [];
+        byMaterial.set(mesh.material, group);
+      }
+      group.push(mesh);
+    }
+
+    let groupIdx = 0;
+    for (const [mat, group] of byMaterial.entries()) {
+      if (group.length < 2) continue;
+      const merged = Mesh.MergeMeshes(group, true, true, undefined, false, false);
+      if (merged) {
+        merged.name = `sertaoMerged_${segIndex}_${groupIdx++}`;
+        merged.material = mat;
+        merged.parent = root;
+        merged.isPickable = false;
+      }
+    }
+
+    // Remove APENAS TransformNodes puros vazios (Mesh também herda de TransformNode no Babylon.js!)
+    for (const node of root.getChildTransformNodes(false)) {
+      if (node.getClassName() === 'TransformNode' && node.getChildren().length === 0) {
+        node.dispose();
+      }
     }
   }
 
@@ -296,6 +343,7 @@ export class SertaoWorld {
     });
 
     // Cercas rústicas de estacas de sabiá e arame farpado nas laterais
+    const perchSpots = [];
     [-5.05, 5.05].forEach((xPos, sideIdx) => {
       [0.42, 0.84].forEach((yWire, wIdx) => {
         const wire = MeshBuilder.CreateBox(
@@ -320,7 +368,7 @@ export class SertaoWorld {
         post.rotation.z = ((Math.round(z) + index) % 2 === 0 ? 1 : -1) * 0.05;
 
         if ((index + Math.round(z)) % 7 === 0) {
-          this._addPerchingBird(root, `perch_${index}_${sideIdx}_${z}`, xPos, 1.02, z);
+          perchSpots.push({ name: `perch_${index}_${sideIdx}_${z}`, x: xPos, y: 1.02, z });
         }
       }
     });
@@ -342,7 +390,6 @@ export class SertaoWorld {
     }
 
     this._addDryGrassAndRocks(root, index, mainSide);
-    this._addRoadsideBirdFlock(root, index, mainSide * 3.75, 13.5, mainSide);
 
     if (index % 2 === 0) {
       this._addVillageHouse(root, index, 12.2, 12.5);
@@ -353,6 +400,15 @@ export class SertaoWorld {
       this._addSerroteHill(root, index, 20.0, 14.0);
       this._addRuralAccent(root, index, 6.2, 18.0);
     }
+
+    // Combina toda a geometria estática do segmento por material (reduz drasticamente draw calls no mobile)
+    this._mergeStaticMeshesByMaterial(root, index);
+
+    // Adiciona fauna animada após o merge para manter articulação independente
+    for (const spot of perchSpots) {
+      this._addPerchingBird(root, spot.name, spot.x, spot.y, spot.z);
+    }
+    this._addRoadsideBirdFlock(root, index, mainSide * 3.75, 13.5, mainSide);
 
     this._optimizeStaticMeshes(root);
     return root;
@@ -863,21 +919,27 @@ export class SertaoWorld {
 
   _createSkyClouds() {
     for (let i = 0; i < 5; i++) {
-      const root = new TransformNode(`sertaoCloud_${i}`, this.scene);
-      [-1.8, 0, 1.9].forEach((cx, pIdx) => {
+      const puffs = [-1.8, 0, 1.9].map((cx, pIdx) => {
         const puff = MeshBuilder.CreateSphere(
           `cloudPuff_${i}_${pIdx}`,
           { diameter: pIdx === 1 ? 4.4 : 3.2, segments: 5 },
           this.scene
         );
         puff.material = this._materials.cloud;
-        puff.parent = root;
         puff.scaling = new Vector3(1.3, 0.55, 0.9);
         puff.position = new Vector3(cx, pIdx === 1 ? 0.5 : 0, (pIdx - 1) * 0.4);
+        puff.computeWorldMatrix(true);
+        return puff;
       });
-      this._optimizeStaticMeshes(root);
-      root.position = new Vector3((i - 2) * 11, 16.5 + (i % 2) * 2.5, 25 + i * 24);
-      this._clouds.push({ root, speedZ: 1.8 + (i % 3) * 0.6 });
+      const cloud = Mesh.MergeMeshes(puffs, true, true, undefined, false, false);
+      if (cloud) {
+        cloud.name = `sertaoCloud_${i}`;
+        cloud.material = this._materials.cloud;
+        cloud.isPickable = false;
+        cloud.doNotSyncBoundingInfo = true;
+        cloud.position = new Vector3((i - 2) * 11, 16.5 + (i % 2) * 2.5, 25 + i * 24);
+        this._clouds.push({ root: cloud, speedZ: 1.8 + (i % 3) * 0.6 });
+      }
     }
   }
 
@@ -909,6 +971,25 @@ export class SertaoWorld {
     halo.position = new Vector3(-22, 27, 119);
     halo.isPickable = false;
     halo.doNotSyncBoundingInfo = true;
+  }
+
+  reset() {
+    for (const fl of this._roadsideFlocks) {
+      fl.spooked = false;
+      fl.flightTime = 0;
+      for (const b of fl.birds) {
+        b.bRoot.position.set(b.baseX, 0, b.baseZ);
+        b.bRoot.rotation.x = 0;
+        b.wingL.rotation.z = 0;
+        b.wingR.rotation.z = 0;
+      }
+    }
+    for (let i = 0; i < this._flyingBirds.length; i++) {
+      const b = this._flyingBirds[i];
+      if (b.root.position.z < 28) {
+        b.root.position.z = 42 + i * 18;
+      }
+    }
   }
 
   update(deltaTime, sfx = null) {

@@ -23,6 +23,11 @@ export class LulinhaGLB {
     this.root = new TransformNode('lulinhaRoot', scene);
     this.root.position = new Vector3(0, 0, 0);
 
+    // Pivô intermediário (sem rotationQuaternion) para aplicar inclinação, pitch, giro e squash/stretch
+    // sem conflitar com o rotationQuaternion de conversão de eixos do nó __root__ do GLTFLoader.
+    this._motionPivot = new TransformNode('lulinhaMotionPivot', scene);
+    this._motionPivot.parent = this.root;
+
     this.state = 'idle';
     this._loopPreview = false;
     this._leanZ = 0;
@@ -65,8 +70,10 @@ export class LulinhaGLB {
     }
 
     // Aplica micro-movimentos aditivos de cabeça após o AnimationGroup sem conflitar com o rig GLB
+    // Só aplica enquanto a animação estiver rodando para evitar acúmulo de rotação ao fim de clipes não-loop
     this._afterAnimObserver = this.scene.onAfterAnimationsObservable.add(() => {
       if (!this._headNode || !this._headNode.rotationQuaternion || this._isPaused) return;
+      if (!this._currentAnim || !this._currentAnim.isPlaying) return;
       this._headNode.rotationQuaternion.multiplyInPlace(this._headAdditiveQuat);
     });
 
@@ -118,7 +125,7 @@ export class LulinhaGLB {
     try {
       const result = await ImportMeshAsync('lulinha.glb', this.scene, { rootUrl: './models/' });
       const gltfRoot = result.meshes[0];
-      gltfRoot.parent = this.root;
+      gltfRoot.parent = this._motionPivot;
       this._visualRoot = gltfRoot;
 
       const bounds = gltfRoot.getHierarchyBoundingVectors(true);
@@ -322,6 +329,10 @@ export class LulinhaGLB {
     this._pitchX = 0;
     this._turnY = 0;
     this._headAdditiveQuat.set(0, 0, 0, 1);
+    if (this._motionPivot) {
+      this._motionPivot.rotation.setAll(0);
+      this._motionPivot.scaling.setAll(1);
+    }
   }
 
   _updateBlink(deltaTime) {
@@ -380,11 +391,11 @@ export class LulinhaGLB {
     this._squashY += (1 - this._squashY) * squashLerp;
     this._squashXZ += (1 - this._squashXZ) * squashLerp;
 
-    if (this._visualRoot) {
+    if (this._motionPivot) {
       const blend = 1 - Math.exp(-deltaTime * 14);
       const nearMissRoll = this._nearMissTimer > 0 ? Math.sin((this._nearMissTimer / 0.52) * Math.PI) * this._nearMissDir * 0.10 : 0;
       const targetRoll = -this._leanZ + nearMissRoll;
-      this._visualRoot.rotation.z += (targetRoll - this._visualRoot.rotation.z) * blend;
+      this._motionPivot.rotation.z += (targetRoll - this._motionPivot.rotation.z) * blend;
 
       // Leve inclinação dinâmica para frente na corrida, peso no ar e deslize fluido
       const speedNorm = Math.max(0, Math.min(1, (this._runSpeed - 16) / 18));
@@ -397,19 +408,19 @@ export class LulinhaGLB {
         targetPitch = -0.05;
       }
       this._pitchX += (targetPitch - this._pitchX) * (1 - Math.exp(-deltaTime * 11));
-      this._visualRoot.rotation.x = this._pitchX;
+      this._motionPivot.rotation.x = this._pitchX;
 
       // Giro corporal sutil na troca de pista
       const targetTurnY = this.state === 'run' || this.state === 'jump' || this.state === 'slide'
         ? this._leanZ * 0.42
         : 0;
       this._turnY += (targetTurnY - this._turnY) * blend;
-      this._visualRoot.rotation.y = this._turnY;
+      this._motionPivot.rotation.y = this._turnY;
 
-      this._visualRoot.scaling.set(
-        this._baseScaleX * this._squashXZ,
-        this._baseScaleY * this._squashY,
-        this._baseScaleZ * this._squashXZ
+      this._motionPivot.scaling.set(
+        this._squashXZ,
+        this._squashY,
+        this._squashXZ
       );
     }
 

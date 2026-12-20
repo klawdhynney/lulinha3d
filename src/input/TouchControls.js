@@ -94,7 +94,7 @@ export class TouchControls {
     };
 
     this._onKeyDown = (e) => {
-      if (!this.enabled) return;
+      if (!this.enabled || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
       switch (e.code) {
         case 'ArrowLeft':
         case 'KeyA':

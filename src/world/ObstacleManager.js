@@ -271,7 +271,7 @@ export class ObstacleManager {
   _createPools() {
     let idCounter = 0;
     for (const type of OBS_TYPES) {
-      for (let copy = 0; copy < 2; copy++) {
+      for (let copy = 0; copy < 4; copy++) {
         const built = this._buildObstacleByType(type, idCounter++);
         built.node.setEnabled(false);
         this.obstacles.push({
@@ -279,6 +279,7 @@ export class ObstacleManager {
           type,
           active: false,
           nearMissed: false,
+          animalReactedNear: false,
           soundPlayed: false,
           reacted: false,
           kickTimer: 0,
@@ -1357,6 +1358,7 @@ export class ObstacleManager {
 
     freeObs.active = true;
     freeObs.nearMissed = false;
+    freeObs.animalReactedNear = false;
     freeObs.soundPlayed = false;
     freeObs.reacted = false;
     freeObs.kickTimer = 0;
@@ -1467,7 +1469,7 @@ export class ObstacleManager {
       if (freeObs.birdPivot) {
         freeObs.birdPivot.position.y = freeObs.cruiseY;
       }
-    } else if (type === 'donkey' && tier >= 2 && Math.random() < 0.65) {
+    } else if (type === 'donkey' && tier >= 2 && Math.random() < 0.65 && !this._hasUnsafeFastOverlap(laneIdx, zPos, 28)) {
       freeObs.moveSpeed = 3.4 + Math.min(3.2, (tier - 2) * 0.8);
     } else if (type === 'cow' && allowLateral && tier >= 2 && Math.random() < 0.50) {
       const altLane = pickFreeAdjLane();
@@ -1497,21 +1499,27 @@ export class ObstacleManager {
     return freeObs;
   }
 
+  _hasAvailableCopy(type) {
+    return this.obstacles.some((o) => !o.active && o.type === type);
+  }
+
   _pickFrom(arr, exclude = null) {
-    if (!exclude || arr.length <= 1) {
-      return arr[Math.floor(Math.random() * arr.length)];
+    const available = arr.filter((item) => this._hasAvailableCopy(item));
+    const base = available.length > 0 ? available : arr;
+    if (!exclude || base.length <= 1) {
+      return base[Math.floor(Math.random() * base.length)];
     }
-    const filtered = arr.filter((item) => item !== exclude);
-    const pool = filtered.length > 0 ? filtered : arr;
+    const filtered = base.filter((item) => item !== exclude);
+    const pool = filtered.length > 0 ? filtered : base;
     return pool[Math.floor(Math.random() * pool.length)];
   }
 
-  _hasUnsafeFastOverlap(laneIdx, zSpawn) {
-    // Evita que um Carcará veloz alcance um obstáculo baixo na mesma faixa no ponto de colisão
+  _hasUnsafeFastOverlap(laneIdx, zSpawn, minGap = 40) {
+    // Evita que animais velozes (Carcará/Jegue correndo) alcancem outro obstáculo na mesma faixa antes de z = 0
     const laneX = this.lanes[laneIdx];
     for (const obs of this.obstacles) {
       if (!obs.active) continue;
-      if (Math.abs(obs.node.position.x - laneX) < 1.0 && obs.node.position.z > zSpawn - 38) {
+      if (Math.abs(obs.node.position.x - laneX) < 1.0 && obs.node.position.z > zSpawn - minGap) {
         return true;
       }
     }
@@ -2460,6 +2468,7 @@ export class ObstacleManager {
     for (const obs of this.obstacles) {
       obs.active = false;
       obs.nearMissed = false;
+      obs.animalReactedNear = false;
       obs.soundPlayed = false;
       obs.reacted = false;
       obs.kickTimer = 0;
@@ -2556,10 +2565,10 @@ export class ObstacleManager {
         } else if (obs.type === 'hole') {
           hit = playerY < 0.42;
         } else if (obs.type === 'goat') {
-          const bodyTop = (obs.bodyPivot?.position?.y || 0.56) + 0.38;
+          const bodyTop = Math.min(1.12, (obs.bodyPivot?.position?.y || 0.56) + 0.38);
           hit = playerY < bodyTop;
         } else if (obs.type === 'cow' || obs.type === 'donkey') {
-          hit = playerY < 1.48;
+          hit = playerY < 1.92;
         } else if (obs.type === 'mandacaru') {
           hit = playerY < 1.95;
         } else if (obs.type === 'porteira' || obs.type === 'branch' || obs.type === 'carcara_swoop') {
@@ -2571,34 +2580,42 @@ export class ObstacleManager {
           onCollision?.(obs.type);
           return;
         }
-      } else if (!obs.nearMissed && dz < 1.15 && dx >= 0.88 && dx < 2.25) {
-        obs.nearMissed = true;
+      } else {
         const nearDir = Math.sign(obs.node.position.x - playerX) || 1;
-        this.emitNearMissBurst(playerX, obs.node.position.x);
-        if (obs.type === 'donkey') {
-          obs.kickTimer = 0.45;
-          obs.startleTimer = 0.64;
-          obs.startleDir = nearDir;
-          sfx?.playDonkeyBray();
-        } else if (obs.type === 'cow') {
-          obs.pawTimer = 0.5;
-          obs.startleTimer = 0.62;
-          obs.startleDir = nearDir;
-          sfx?.playCowBell();
-        } else if (obs.type === 'goat') {
-          obs.startleTimer = 0.68;
-          obs.startleDir = nearDir;
-          sfx?.playGoatBleat();
-        } else if (obs.type === 'carcara_swoop') {
-          obs.startleTimer = 0.55;
-          obs.startleDir = nearDir;
+        // Reação viva dos animais quando o Lulinha passa na pista vizinha
+        if (!obs.animalReactedNear && dz < 1.35 && dx >= 0.88 && dx < 2.45) {
+          obs.animalReactedNear = true;
+          if (obs.type === 'donkey') {
+            obs.kickTimer = 0.45;
+            obs.startleTimer = 0.64;
+            obs.startleDir = nearDir;
+            sfx?.playDonkeyBray();
+          } else if (obs.type === 'cow') {
+            obs.pawTimer = 0.5;
+            obs.startleTimer = 0.62;
+            obs.startleDir = nearDir;
+            sfx?.playCowBell();
+          } else if (obs.type === 'goat') {
+            obs.startleTimer = 0.68;
+            obs.startleDir = nearDir;
+            sfx?.playGoatBleat();
+          } else if (obs.type === 'carcara_swoop') {
+            obs.startleTimer = 0.55;
+            obs.startleDir = nearDir;
+          }
         }
-        onNearMiss?.(nearDir);
+        // Raspada (near-miss) real: exige proximidade efetiva (dx < 1.62) em vez de disparar em toda pista vizinha (2.20)
+        if (!obs.nearMissed && dz < 1.15 && dx >= 0.88 && dx < 1.62) {
+          obs.nearMissed = true;
+          this.emitNearMissBurst(playerX, obs.node.position.x);
+          onNearMiss?.(nearDir);
+        }
       }
 
       if (obs.node.position.z < -12) {
         obs.active = false;
         obs.nearMissed = false;
+        obs.animalReactedNear = false;
         obs.soundPlayed = false;
         obs.reacted = false;
         obs.node.setEnabled(false);

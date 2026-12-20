@@ -37,12 +37,12 @@ export class GameEngine {
 
     this.scene = new Scene(this.engine);
     this.canvas.tabIndex = 0;
-    // Céu azul claro ensolarado do Nordeste + neblina atmosférica quente para profundidade
+    // Céu azul claro ensolarado do Nordeste + neblina atmosférica cobrindo suavemente antes do fim da pista (z=120)
     this.scene.clearColor = new Color4(0.45, 0.76, 0.96, 1.0);
     this.scene.fogMode = Scene.FOGMODE_LINEAR;
     this.scene.fogColor = new Color3(0.75, 0.85, 0.94);
-    this.scene.fogStart = 64;
-    this.scene.fogEnd = 132;
+    this.scene.fogStart = 60;
+    this.scene.fogEnd = 116;
 
     this.camera = this._createVerticalCamera();
     this._createEnvironmentIBL();
@@ -64,17 +64,13 @@ export class GameEngine {
 
   _applyHighQualityScaling() {
     const nativeDpr = window.devicePixelRatio || 1;
-    const cssW = Math.max(1, this.canvas.clientWidth || window.innerWidth || 390);
-    const cssH = Math.max(1, this.canvas.clientHeight || window.innerHeight || 844);
-    const shortSide = Math.min(cssW, cssH);
-    const longSide = Math.max(cssW, cssH);
 
-    // Garante Full HD (1080x1920) em celulares compatíveis e reduz suavemente via _qualityScale se houver queda de FPS
-    const minFullHdScale = Math.max(1080 / shortSide, 1920 / longSide);
+    // Respeita o DPR nativo da tela (sem supersampling desperdiçado em monitores 1x ou celulares 720p)
+    // com teto seguro de 2.25x no mobile e 2.0x no desktop + redução adaptativa fluida em caso de queda de FPS
     const baseDpr = this._isMobile
-      ? Math.min(3, Math.max(nativeDpr, minFullHdScale))
-      : Math.min(3, Math.max(nativeDpr, Math.min(minFullHdScale, 2.5)));
-    const targetDpr = Math.max(1.25, baseDpr * this._qualityScale);
+      ? Math.min(2.25, Math.max(1.0, nativeDpr))
+      : Math.min(2.0, Math.max(1.0, nativeDpr));
+    const targetDpr = Math.max(1.0, baseDpr * this._qualityScale);
 
     this.engine.setHardwareScalingLevel(1 / targetDpr);
   }
@@ -89,7 +85,7 @@ export class GameEngine {
     }
 
     this._avgFrameMs = this._avgFrameMs * 0.92 + rawFrameMs * 0.08;
-    const tiers = [1.0, 0.85, 0.72];
+    const tiers = [1.0, 0.85, 0.72, 0.65];
     const currentIdx = tiers.indexOf(this._qualityScale);
 
     if (this._avgFrameMs > 23.5) {

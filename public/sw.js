@@ -4,6 +4,7 @@ const PRECACHE_URLS = /* __PRECACHE_PLACEHOLDER__ */ [
   './index.html',
   './manifest.webmanifest',
   './favicon.png',
+  './images/splash-sertao.webp',
   './models/lulinha.glb',
   './icons/lulinha-badge.png',
   './icons/icon-192.png',

@@ -495,7 +495,13 @@ export class Lulinha {
     let targetBodyY = 0.72;
     let targetHeadRotY = 0;
 
-    if (this.state === 'run') {
+    if (this.state === 'idle') {
+      targetBodyRotX = 0.02;
+      targetBodyY = 0.72 + Math.sin(this._time * 0.28) * 0.018;
+      targetHeadRotY = Math.sin(this._time * 0.16) * 0.1;
+      targetLeftArmX = Math.sin(this._time * 0.28) * 0.04;
+      targetRightArmX = -Math.sin(this._time * 0.28) * 0.04;
+    } else if (this.state === 'run') {
       const swing = Math.sin(this._time) * 0.68;
       targetLeftLegX = swing;
       targetRightLegX = -swing;
