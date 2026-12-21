@@ -48,6 +48,7 @@ MeshoptCompression._Default = {
 const { ObstacleManager } = await import('../src/world/ObstacleManager.js');
 const { SertaoWorld } = await import('../src/world/SertaoWorld.js');
 const { LulinhaGLB } = await import('../src/entities/LulinhaGLB.js');
+const { PEDRINHO_STORY, LORE_CATEGORIES, LORE_ENTRIES } = await import('../src/lore/SertaoLoreData.js');
 
 console.log('1) Checking asset sizes and source hygiene...');
 const glbFiles = fs.readdirSync('public/models').filter((f) => f.endsWith('.glb'));
@@ -237,6 +238,26 @@ for (const gLvl of [1, 10, 20, 21, 40, 41, 60, 61, 80]) {
     `   P${cfg.phaseIndex + 1} L${String(cfg.levelInPhase).padEnd(2)} | ${cfg.targetDist}m/${cfg.targetCoins}🪙 | avg spawned: ${avgCoins.toFixed(1)}🪙 | holes: ${(sumHoles / runs).toFixed(1)} | pass: ${passPct}% | venom: ${venomSeen.size}`
   );
 }
+
+console.log('5) Checking Sertão Lore Encyclopedia & UI wiring...');
+assert.ok(PEDRINHO_STORY.paragraphs.length >= 3, 'Pedrinho story missing paragraphs');
+assert.ok(PEDRINHO_STORY.paragraphs.join(' ').includes('Bahia'), 'Pedrinho story must mention Sertão da Bahia');
+assert.ok(PEDRINHO_STORY.paragraphs.join(' ').includes('8 anos'), 'Pedrinho story must mention age 8');
+assert.equal(LORE_CATEGORIES.length, 5);
+assert.ok(LORE_ENTRIES.length >= 25, `Expected full lore catalog, got ${LORE_ENTRIES.length}`);
+const seenLoreIds = new Set();
+for (const entry of LORE_ENTRIES) {
+  assert.ok(!seenLoreIds.has(entry.id), `Duplicate lore id: ${entry.id}`);
+  seenLoreIds.add(entry.id);
+  for (const field of ['category', 'group', 'badge', 'title', 'species', 'region', 'where', 'story', 'gameplay']) {
+    assert.ok(typeof entry[field] === 'string' && entry[field].trim().length > 3, `Missing ${field} on ${entry.id}`);
+  }
+}
+const htmlText = fs.readFileSync('index.html', 'utf8');
+assert.ok(htmlText.includes('id="homeLoreBtn"'), 'Missing homeLoreBtn in index.html');
+assert.ok(htmlText.includes('id="lorePageOverlay"'), 'Missing lorePageOverlay in index.html');
+assert.ok(!fs.readFileSync('src/main.js', 'utf8').includes('setActiveTab('), 'Stale setActiveTab() call still present');
+console.log(`   OK: Pedrinho story + ${LORE_ENTRIES.length} encyclopedic entries & UI bindings verified.`);
 
 eng.dispose();
 console.log('ALL QA CHECKS PASSED!');

@@ -798,6 +798,343 @@ body {
   color: #ffffff;
 }
 
+.home-pill-lore {
+  background: rgba(69, 26, 3, 0.88);
+  border-color: rgba(253, 224, 71, 0.55);
+  color: #fef08a;
+}
+
+/* Página Origens do Sertão (História do Pedrinho, animais e itens) */
+.lore-page-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 45;
+  display: flex;
+  justify-content: center;
+  align-items: stretch;
+  background: rgba(7, 11, 20, 0.72);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  pointer-events: auto;
+}
+
+.lore-shell {
+  width: 100%;
+  max-width: 520px;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(180deg, #131c31 0%, #0b1120 100%);
+  color: #f8fafc;
+  border-left: 1px solid rgba(255, 255, 255, 0.09);
+  border-right: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+}
+
+.lore-header {
+  flex-shrink: 0;
+  padding: max(14px, env(safe-area-inset-top, 14px)) 16px 12px;
+  background: rgba(15, 23, 42, 0.96);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.lore-header-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.lore-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.lore-badge-img {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.85);
+  background: radial-gradient(circle at 35% 30%, #ff4754, #c8001d);
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.lore-title {
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+  margin: 0;
+  line-height: 1.15;
+}
+
+.lore-subtitle {
+  font-size: 12.5px;
+  color: #cbd5e1;
+  margin: 2px 0 0;
+  line-height: 1.25;
+}
+
+.lore-close-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(30, 41, 59, 0.92);
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.lore-close-btn:focus-visible,
+.lore-tab-btn:focus-visible,
+.lore-search-input:focus-visible {
+  outline: 2px solid #fde047;
+  outline-offset: 2px;
+}
+
+.lore-search-wrap {
+  position: relative;
+  margin-bottom: 10px;
+}
+
+.lore-search-input {
+  width: 100%;
+  padding: 10px 38px 10px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(30, 41, 59, 0.85);
+  color: #ffffff;
+  font-size: 14px;
+  font-family: inherit;
+  touch-action: manipulation;
+  user-select: text;
+}
+
+.lore-search-input::placeholder {
+  color: #94a3b8;
+}
+
+.lore-clear-btn {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(255, 255, 255, 0.16);
+  color: #f8fafc;
+  font-size: 12px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lore-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 2px 0 0;
+}
+
+.lore-tab-btn {
+  flex: 0 0 auto;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(30, 41, 59, 0.82);
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.lore-tab-btn.active {
+  background: #c8001d;
+  border-color: rgba(255, 255, 255, 0.72);
+  color: #ffffff;
+}
+
+.lore-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+  user-select: text;
+  padding: 16px 16px calc(env(safe-area-inset-bottom, 16px) + 28px);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  scrollbar-color: rgba(253, 224, 71, 0.35) rgba(15, 23, 42, 0.5);
+  scrollbar-width: thin;
+}
+
+.lore-hero-card {
+  background: linear-gradient(160deg, rgba(67, 20, 14, 0.92) 0%, rgba(28, 17, 19, 0.96) 100%);
+  border: 1px solid rgba(251, 191, 36, 0.38);
+  border-radius: 20px;
+  padding: 18px 16px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.36);
+}
+
+.lore-hero-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.lore-hero-avatar {
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  border: 2px solid rgba(253, 224, 71, 0.78);
+  background: radial-gradient(circle at 35% 30%, #ff4754, #b80016);
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.lore-hero-head h3 {
+  font-size: 17px;
+  font-weight: 800;
+  color: #fff7ed;
+  line-height: 1.25;
+  margin: 0 0 3px;
+}
+
+.lore-hero-origin {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #fde047;
+  margin: 0;
+}
+
+.lore-hero-text p {
+  font-size: 14.5px;
+  line-height: 1.6;
+  color: #f1f5f9;
+  margin: 0 0 10px;
+}
+
+.lore-hero-text p:last-child {
+  margin-bottom: 0;
+}
+
+.lore-section-title {
+  font-size: 15px;
+  font-weight: 800;
+  color: #fde68a;
+  margin: 6px 0 0;
+  letter-spacing: -0.01em;
+}
+
+.lore-entry {
+  background: rgba(18, 28, 48, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  border-radius: 18px;
+  padding: 15px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.24);
+}
+
+.lore-entry-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.lore-entry-top h4 {
+  font-size: 16px;
+  font-weight: 800;
+  color: #ffffff;
+  margin: 0 0 2px;
+  line-height: 1.25;
+}
+
+.lore-entry-group {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #93c5fd;
+  margin: 0;
+}
+
+.lore-entry-badge {
+  flex-shrink: 0;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(253, 224, 71, 0.42);
+  background: rgba(120, 53, 15, 0.42);
+  color: #fef08a;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.lore-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(10, 16, 30, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  margin-bottom: 11px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #e2e8f0;
+}
+
+.lore-facts strong {
+  color: #fde68a;
+  font-weight: 700;
+}
+
+.lore-copy {
+  font-size: 14px;
+  line-height: 1.56;
+  color: #f1f5f9;
+  margin: 0 0 8px;
+}
+
+.lore-copy:last-child {
+  margin-bottom: 0;
+}
+
+.lore-copy strong {
+  color: #ffffff;
+}
+
+.lore-empty {
+  text-align: center;
+  padding: 36px 20px;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(18, 28, 48, 0.85);
+}
+
+.lore-empty p {
+  font-size: 14.5px;
+  color: #e2e8f0;
+  margin: 0 0 14px;
+}
+
 .home-phase-bar {
   display: flex;
   justify-content: center;

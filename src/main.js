@@ -15,6 +15,11 @@ import {
   getPhaseInfo,
   getRewardItemLabel,
 } from './progression/StageConfig.js';
+import {
+  PEDRINHO_STORY,
+  LORE_CATEGORIES,
+  LORE_ENTRIES,
+} from './lore/SertaoLoreData.js';
 
 const canvas = document.getElementById('renderCanvas');
 const game = new GameEngine(canvas);
@@ -343,8 +348,19 @@ const playBtnEl = document.getElementById('playBtn');
 const playEndlessBtn = document.getElementById('playEndlessBtn');
 const homeBackpackBtn = document.getElementById('homeBackpackBtn');
 const homeRecordsBtn = document.getElementById('homeRecordsBtn');
+const homeLoreBtn = document.getElementById('homeLoreBtn');
+const aboutOpenLoreBtn = document.getElementById('aboutOpenLoreBtn');
 const homeSettingsBtn = document.getElementById('homeSettingsBtn');
+const lorePageOverlay = document.getElementById('lorePageOverlay');
+const closeLoreBtn = document.getElementById('closeLoreBtn');
+const loreSearchInput = document.getElementById('loreSearchInput');
+const loreClearSearchBtn = document.getElementById('loreClearSearchBtn');
+const loreTabsEl = document.getElementById('loreTabs');
+const loreBodyEl = document.getElementById('loreBody');
 let isPhaseModalOpen = false;
+let isLoreOpen = false;
+let activeLoreCategory = 'all';
+let loreSearchQuery = '';
 const pauseOverlay = document.getElementById('pauseOverlay');
 const gameOverOverlay = document.getElementById('gameOverOverlay');
 const finalStats = document.getElementById('finalStats');
@@ -556,13 +572,13 @@ let lastHomeDragX = 0;
 
 // Gira o Pedrinho 3D na Home passando o dedo ou arrastando o mouse
 canvas.addEventListener('pointerdown', (e) => {
-  if (gameState !== 'menu' || isTopMenuOpen || isPhaseModalOpen) return;
+  if (gameState !== 'menu' || isTopMenuOpen || isPhaseModalOpen || isLoreOpen) return;
   isDraggingHomePlayer = true;
   lastHomeDragX = e.clientX;
 });
 window.addEventListener('pointermove', (e) => {
   if (!isDraggingHomePlayer) return;
-  if (gameState !== 'menu' || isTopMenuOpen || isPhaseModalOpen) {
+  if (gameState !== 'menu' || isTopMenuOpen || isPhaseModalOpen || isLoreOpen) {
     isDraggingHomePlayer = false;
     return;
   }
@@ -985,20 +1001,21 @@ function syncOverlays() {
   const isWin = gameState === 'levelcomplete';
 
   setDisplay(splashScreen, 'none');
-  setDisplay(menuOverlay, isMenu && !isTopMenuOpen && !isPhaseModalOpen ? 'flex' : 'none');
-  setDisplay(phaseLevelsModal, isMenu && isPhaseModalOpen && !isTopMenuOpen ? 'flex' : 'none');
+  setDisplay(menuOverlay, isMenu && !isTopMenuOpen && !isPhaseModalOpen && !isLoreOpen ? 'flex' : 'none');
+  setDisplay(phaseLevelsModal, isMenu && isPhaseModalOpen && !isTopMenuOpen && !isLoreOpen ? 'flex' : 'none');
+  setDisplay(lorePageOverlay, isLoreOpen ? 'flex' : 'none');
   setDisplay(pauseOverlay, gameState === 'paused' ? 'flex' : 'none');
-  setDisplay(levelCompleteOverlay, isWin && !isTopMenuOpen ? 'flex' : 'none');
-  setDisplay(gameOverOverlay, isOver && !isTopMenuOpen ? 'flex' : 'none');
+  setDisplay(levelCompleteOverlay, isWin && !isTopMenuOpen && !isLoreOpen ? 'flex' : 'none');
+  setDisplay(gameOverOverlay, isOver && !isTopMenuOpen && !isLoreOpen ? 'flex' : 'none');
   setDisplay(pauseBtn, isPlaying ? 'inline-flex' : 'none');
 
-  // Ícone do Lulinha no topo serve como Menu na tela inicial e fim de corrida
-  setDisplay(topMenuBtn, (isMenu || isOver || isWin) ? 'inline-flex' : 'none');
+  // Ícone do Pedrinho no topo serve como Menu na tela inicial e fim de corrida
+  setDisplay(topMenuBtn, (isMenu || isOver || isWin) && !isLoreOpen ? 'inline-flex' : 'none');
   setDisplay(scoreBadge, isPlaying || gameState === 'paused' ? 'block' : 'none');
   setDisplay(levelGoalPill, (isPlaying || gameState === 'paused') && runMode === 'campaign' ? 'block' : 'none');
   setDisplay(onboardingHint, isPlaying && showOnboardingHint ? 'block' : 'none');
 
-  const canControl = isPlaying && !isTopMenuOpen && !isPhaseModalOpen;
+  const canControl = isPlaying && !isTopMenuOpen && !isPhaseModalOpen && !isLoreOpen;
   if (lastControlsEnabled !== canControl) {
     lastControlsEnabled = canControl;
     controls.setEnabled(canControl);
@@ -1263,16 +1280,245 @@ playBtnEl?.addEventListener('click', () => startNewRun('campaign'));
 playEndlessBtn?.addEventListener('click', () => startNewRun('endless'));
 nextLevelBtn?.addEventListener('click', () => startNewRun('campaign'));
 backMenuWinBtn?.addEventListener('click', goToMenu);
+function normalizeLoreSearch(text) {
+  return String(text || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
+function buildLoreFactRow(label, value) {
+  const row = document.createElement('div');
+  const strong = document.createElement('strong');
+  strong.textContent = `${label}: `;
+  row.appendChild(strong);
+  row.appendChild(document.createTextNode(value));
+  return row;
+}
+
+function renderLorePage() {
+  if (!loreTabsEl || !loreBodyEl) return;
+
+  loreTabsEl.innerHTML = '';
+  for (const cat of LORE_CATEGORIES) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'lore-tab-btn' + (activeLoreCategory === cat.id ? ' active' : '');
+    btn.textContent = cat.label;
+    btn.setAttribute('role', 'tab');
+    btn.setAttribute('aria-selected', activeLoreCategory === cat.id ? 'true' : 'false');
+    btn.addEventListener('click', () => {
+      activeLoreCategory = cat.id;
+      renderLorePage();
+      loreBodyEl.scrollTop = 0;
+    });
+    loreTabsEl.appendChild(btn);
+  }
+
+  const q = normalizeLoreSearch(loreSearchQuery.trim());
+  setDisplay(loreClearSearchBtn, q ? 'inline-flex' : 'none');
+
+  const pedrinhoTextBlob = normalizeLoreSearch([
+    PEDRINHO_STORY.title,
+    PEDRINHO_STORY.origin,
+    PEDRINHO_STORY.speciesOrType,
+    PEDRINHO_STORY.whereToFind,
+    PEDRINHO_STORY.variantsNote,
+    ...PEDRINHO_STORY.paragraphs,
+  ].join(' '));
+  const showPedrinho = (activeLoreCategory === 'all' || activeLoreCategory === 'pedrinho')
+    && (!q || pedrinhoTextBlob.includes(q));
+
+  const filteredEntries = LORE_ENTRIES.filter((entry) => {
+    if (activeLoreCategory === 'pedrinho') return false;
+    if (activeLoreCategory !== 'all' && entry.category !== activeLoreCategory) return false;
+    if (!q) return true;
+    const blob = normalizeLoreSearch([
+      entry.title,
+      entry.group,
+      entry.species,
+      entry.region,
+      entry.where,
+      entry.story,
+      entry.gameplay,
+    ].join(' '));
+    return blob.includes(q);
+  });
+
+  loreBodyEl.innerHTML = '';
+
+  if (showPedrinho) {
+    const hero = document.createElement('article');
+    hero.className = 'lore-hero-card';
+
+    const head = document.createElement('div');
+    head.className = 'lore-hero-head';
+    const img = document.createElement('img');
+    img.src = './icons/pedrinho-badge.png';
+    img.alt = 'Pedrinho do Sertão da Bahia';
+    img.className = 'lore-hero-avatar';
+    const titles = document.createElement('div');
+    const h3 = document.createElement('h3');
+    h3.textContent = PEDRINHO_STORY.title;
+    const originP = document.createElement('p');
+    originP.className = 'lore-hero-origin';
+    originP.textContent = PEDRINHO_STORY.origin;
+    titles.appendChild(h3);
+    titles.appendChild(originP);
+    head.appendChild(img);
+    head.appendChild(titles);
+    hero.appendChild(head);
+
+    const textWrap = document.createElement('div');
+    textWrap.className = 'lore-hero-text';
+    for (const para of PEDRINHO_STORY.paragraphs) {
+      const p = document.createElement('p');
+      p.textContent = para;
+      textWrap.appendChild(p);
+    }
+    hero.appendChild(textWrap);
+
+    const facts = document.createElement('div');
+    facts.className = 'lore-facts';
+    facts.style.marginTop = '12px';
+    facts.style.marginBottom = '0';
+    facts.appendChild(buildLoreFactRow('Personagem', PEDRINHO_STORY.speciesOrType));
+    facts.appendChild(buildLoreFactRow('Onde encontrar', PEDRINHO_STORY.whereToFind));
+    facts.appendChild(buildLoreFactRow('Visuais', PEDRINHO_STORY.variantsNote));
+    hero.appendChild(facts);
+
+    loreBodyEl.appendChild(hero);
+  }
+
+  const groupOrder = [
+    { key: 'animals', heading: 'Animais, Montarias e Criaturas da Caatinga' },
+    { key: 'items', heading: 'Itens, Alimentos Baianos e Poderes' },
+    { key: 'world', heading: 'Paisagem, Flora, Obstáculos e Fases' },
+  ];
+
+  for (const grp of groupOrder) {
+    const items = filteredEntries.filter((e) => e.category === grp.key);
+    if (items.length === 0) continue;
+
+    if (activeLoreCategory === 'all') {
+      const h = document.createElement('h3');
+      h.className = 'lore-section-title';
+      h.textContent = grp.heading;
+      loreBodyEl.appendChild(h);
+    }
+
+    for (const entry of items) {
+      const card = document.createElement('article');
+      card.className = 'lore-entry';
+
+      const top = document.createElement('div');
+      top.className = 'lore-entry-top';
+      const titleBox = document.createElement('div');
+      const h4 = document.createElement('h4');
+      h4.textContent = entry.title;
+      const grpLabel = document.createElement('p');
+      grpLabel.className = 'lore-entry-group';
+      grpLabel.textContent = entry.group;
+      titleBox.appendChild(h4);
+      titleBox.appendChild(grpLabel);
+      const badge = document.createElement('span');
+      badge.className = 'lore-entry-badge';
+      badge.textContent = entry.badge;
+      top.appendChild(titleBox);
+      top.appendChild(badge);
+      card.appendChild(top);
+
+      const facts = document.createElement('div');
+      facts.className = 'lore-facts';
+      facts.appendChild(buildLoreFactRow('Espécie / Origem', entry.species));
+      facts.appendChild(buildLoreFactRow('Região / Cultura', entry.region));
+      facts.appendChild(buildLoreFactRow('Onde encontrar', entry.where));
+      card.appendChild(facts);
+
+      const storyP = document.createElement('p');
+      storyP.className = 'lore-copy';
+      const storyStrong = document.createElement('strong');
+      storyStrong.textContent = 'Cultura & História: ';
+      storyP.appendChild(storyStrong);
+      storyP.appendChild(document.createTextNode(entry.story));
+      card.appendChild(storyP);
+
+      const gameP = document.createElement('p');
+      gameP.className = 'lore-copy';
+      const gameStrong = document.createElement('strong');
+      gameStrong.textContent = 'No jogo: ';
+      gameP.appendChild(gameStrong);
+      gameP.appendChild(document.createTextNode(entry.gameplay));
+      card.appendChild(gameP);
+
+      loreBodyEl.appendChild(card);
+    }
+  }
+
+  if (!showPedrinho && filteredEntries.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'lore-empty';
+    const msg = document.createElement('p');
+    msg.textContent = `Nenhum registro encontrado para "${loreSearchQuery.trim()}".`;
+    const resetBtn = document.createElement('button');
+    resetBtn.type = 'button';
+    resetBtn.className = 'btn btn-primary';
+    resetBtn.textContent = 'Mostrar tudo';
+    resetBtn.addEventListener('click', () => {
+      loreSearchQuery = '';
+      activeLoreCategory = 'all';
+      if (loreSearchInput) loreSearchInput.value = '';
+      renderLorePage();
+    });
+    empty.appendChild(msg);
+    empty.appendChild(resetBtn);
+    loreBodyEl.appendChild(empty);
+  }
+}
+
+function setLoreOpen(open) {
+  isLoreOpen = Boolean(open);
+  if (isLoreOpen) {
+    renderLorePage();
+    if (loreBodyEl) loreBodyEl.scrollTop = 0;
+  }
+  syncOverlays();
+}
+
 homeBackpackBtn?.addEventListener('click', () => {
-  setActiveTab('backpack');
+  setTopMenuTab('backpack');
   setTopMenuOpen(true);
 });
 homeRecordsBtn?.addEventListener('click', () => {
-  setActiveTab('records');
+  setTopMenuTab('records');
   setTopMenuOpen(true);
 });
+homeLoreBtn?.addEventListener('click', () => {
+  sfx.unlock();
+  setLoreOpen(true);
+});
+aboutOpenLoreBtn?.addEventListener('click', () => {
+  setTopMenuOpen(false);
+  setLoreOpen(true);
+});
+closeLoreBtn?.addEventListener('click', () => setLoreOpen(false));
+lorePageOverlay?.addEventListener('click', (e) => {
+  if (e.target === lorePageOverlay) setLoreOpen(false);
+});
+loreSearchInput?.addEventListener('input', (e) => {
+  loreSearchQuery = e.target.value || '';
+  renderLorePage();
+});
+loreClearSearchBtn?.addEventListener('click', () => {
+  loreSearchQuery = '';
+  if (loreSearchInput) {
+    loreSearchInput.value = '';
+    loreSearchInput.focus();
+  }
+  renderLorePage();
+});
 homeSettingsBtn?.addEventListener('click', () => {
-  setActiveTab('about');
+  setTopMenuTab('about');
   setTopMenuOpen(true);
 });
 document.getElementById('restartBtn').addEventListener('click', () => startNewRun(runMode));
@@ -1285,7 +1531,10 @@ document.getElementById('resumeBtn').addEventListener('click', () => setGameStat
 window.addEventListener('keydown', (e) => {
   if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.code === 'Escape') {
-    if (isPhaseModalOpen) {
+    if (isLoreOpen) {
+      e.preventDefault();
+      setLoreOpen(false);
+    } else if (isPhaseModalOpen) {
       e.preventDefault();
       setPhaseModalOpen(false);
     } else if (isTopMenuOpen) {
@@ -1298,7 +1547,7 @@ window.addEventListener('keydown', (e) => {
       e.preventDefault();
       setGameState('playing');
     }
-  } else if (e.code === 'KeyP' && !isTopMenuOpen) {
+  } else if (e.code === 'KeyP' && !isTopMenuOpen && !isLoreOpen) {
     if (gameState === 'playing') {
       e.preventDefault();
       setGameState('paused');
@@ -1306,7 +1555,7 @@ window.addEventListener('keydown', (e) => {
       e.preventDefault();
       setGameState('playing');
     }
-  } else if ((e.code === 'Enter' || e.code === 'Space') && !isTopMenuOpen) {
+  } else if ((e.code === 'Enter' || e.code === 'Space') && !isTopMenuOpen && !isLoreOpen && !isPhaseModalOpen) {
     if (gameState === 'menu' || gameState === 'gameover') {
       e.preventDefault();
       startNewRun();
