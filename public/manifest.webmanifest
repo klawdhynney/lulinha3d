@@ -1,8 +1,8 @@
 {
   "id": "./",
-  "name": "LULINHA 3D - Aventura no Sertão",
-  "short_name": "LULINHA 3D",
-  "description": "Corra pelo Sertão nordestino em LULINHA 3D desviando de obstáculos e animais da região!",
+  "name": "PEDRINHO 3D - Aventura no Sertão",
+  "short_name": "PEDRINHO 3D",
+  "description": "Corra pelo Sertão nordestino em PEDRINHO 3D desviando de obstáculos e animais da região!",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

@@ -1,12 +1,13 @@
 {
-  "name": "run3d",
+  "name": "pedrinho-3d",
   "version": "1.0.0",
-  "description": "",
+  "description": "PEDRINHO 3D - Aventura no Sertão",
   "main": "index.js",
   "scripts": {
     "dev": "vite --host",
     "build": "vite build",
-    "preview": "vite preview --host"
+    "preview": "vite preview --host",
+    "test": "node tests/qa-verify.mjs"
   },
   "keywords": [],
   "author": "",

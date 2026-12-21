@@ -117,6 +117,36 @@ export class TouchControls {
           e.preventDefault();
           this.callbacks.onSlide?.();
           break;
+        case 'Digit1':
+        case 'Numpad1':
+          e.preventDefault();
+          this.callbacks.onUseItem?.('shield');
+          break;
+        case 'Digit2':
+        case 'Numpad2':
+          e.preventDefault();
+          this.callbacks.onUseItem?.('milk');
+          break;
+        case 'Digit3':
+        case 'Numpad3':
+          e.preventDefault();
+          this.callbacks.onUseItem?.('mount');
+          break;
+        case 'Digit4':
+        case 'Numpad4':
+          e.preventDefault();
+          this.callbacks.onUseItem?.('dende');
+          break;
+        case 'Digit5':
+        case 'Numpad5':
+          e.preventDefault();
+          this.callbacks.onUseItem?.('doubleJump');
+          break;
+        case 'Digit6':
+        case 'Numpad6':
+          e.preventDefault();
+          this.callbacks.onUseItem?.('dog');
+          break;
       }
     };
 

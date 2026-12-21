@@ -50,10 +50,10 @@ function pwaPrecachePlugin() {
       if (!fs.existsSync(swPath)) return;
 
       const urls = ['./', ...walkDir(distDir).filter(shouldPrecache)];
-      const version = `run3d-${Date.now().toString(36)}`;
+      const version = `pedrinho3d-${Date.now().toString(36)}`;
       let swSource = fs.readFileSync(swPath, 'utf8');
       swSource = swSource.replace(
-        /'\/\* __CACHE_VERSION__ \*\/run3d-v1'/,
+        /['"]\/\* __CACHE_VERSION__ \*\/[^'"]+['"]/,
         `'${version}'`
       );
       swSource = swSource.replace(
@@ -68,6 +68,17 @@ function pwaPrecachePlugin() {
 export default defineConfig({
   base: './',
   plugins: [pwaPrecachePlugin()],
+  build: {
+    rolldownOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/@babylonjs/')) {
+            return 'babylon';
+          }
+        },
+      },
+    },
+  },
   server: {
     host: true,
     port: 5173,

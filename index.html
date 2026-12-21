@@ -3,58 +3,165 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="description" content="Corra com o Lulinha pelas estradas de terra do Sertão nordestino desviando de pedras, cactos, animais e obstáculos em LULINHA 3D." />
+  <meta name="description" content="Corra com o Pedrinho pelas estradas de terra do Sertão nordestino desviando de pedras, cactos, animais e obstáculos em PEDRINHO 3D." />
   <meta name="theme-color" content="#ff1f2d" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="LULINHA 3D" />
+  <meta name="apple-mobile-web-app-title" content="PEDRINHO 3D" />
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="64x64" href="./favicon.png" />
   <link rel="shortcut icon" type="image/png" href="./favicon.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
   <link rel="preload" as="image" href="./images/splash-sertao.webp" type="image/webp" />
-  <title>LULINHA 3D</title>
+  <title>PEDRINHO 3D</title>
   <link rel="stylesheet" href="/src/styles/main.css" />
 </head>
 <body>
   <main id="app">
-    <canvas id="renderCanvas" tabindex="0" aria-label="Cena 3D do jogo LULINHA 3D"></canvas>
+    <canvas id="renderCanvas" tabindex="0" aria-label="Cena 3D do jogo PEDRINHO 3D"></canvas>
 
     <!-- Arte hiper-realista exibida apenas na tela inicial antes da partida -->
     <div id="splashScreen" class="splash-screen">
       <img src="./images/splash-sertao.webp" alt="" aria-hidden="true" class="splash-bg-blur" />
-      <img src="./images/splash-sertao.webp" alt="Cenário hiper-realista do LULINHA 3D no Sertão" class="splash-art" />
+      <img src="./images/splash-sertao.webp" alt="Cenário hiper-realista do PEDRINHO 3D no Sertão" class="splash-art" />
       <div class="splash-vignette"></div>
     </div>
 
     <div id="hud">
       <div class="hud-top">
         <div style="display: flex; align-items: center; gap: 10px;">
-          <button id="topMenuBtn" class="btn-lulinha-menu" type="button" title="Abrir menu do LULINHA 3D" aria-label="Abrir Menu">
-            <img src="./icons/lulinha-badge.png" alt="Menu Lulinha" />
+          <button id="topMenuBtn" class="btn-pedrinho-menu" type="button" title="Abrir menu do PEDRINHO 3D" aria-label="Abrir Menu">
+            <img src="./icons/pedrinho-badge.png" alt="Menu Pedrinho" />
           </button>
           <div class="glass-pill badge" id="scoreBadge" style="display: none;">Distância: 0m • Nv 1 • Moedas: 0</div>
+          <div class="glass-pill badge badge-goal" id="levelGoalPill" style="display: none;">🎯 Nv 1: 0/160m • 0/8🪙</div>
         </div>
-        <div style="display: flex; gap: 8px;">
-          <button id="pauseBtn" class="glass-pill btn-icon" type="button" style="display: none;" aria-label="Pausar jogo">⏸</button>
+      </div>
+      <div id="powerupHud" class="powerup-hud" aria-live="polite">
+        <div id="puBadgeDende" class="powerup-pill pu-dende" style="display: none;">
+          <span class="pu-label">🍶 Dendê 3×</span>
+          <span class="pu-track"><span id="puBarDende" class="pu-fill"></span></span>
+        </div>
+        <div id="puBadgeMilk" class="powerup-pill pu-milk" style="display: none;">
+          <span class="pu-label">🥛 Leite Forte</span>
+          <span class="pu-track"><span id="puBarMilk" class="pu-fill"></span></span>
+        </div>
+        <div id="puBadgeMount" class="powerup-pill pu-mount" style="display: none;">
+          <span class="pu-label">🐴 Montaria</span>
+          <span class="pu-track"><span id="puBarMount" class="pu-fill"></span></span>
+        </div>
+        <div id="puBadgeShield" class="powerup-pill pu-shield" style="display: none;">
+          <span class="pu-label">👒 Escudo</span>
+          <span class="pu-track"><span id="puBarShield" class="pu-fill"></span></span>
+        </div>
+        <div id="puBadgeMagnet" class="powerup-pill pu-magnet" style="display: none;">
+          <span class="pu-label">🧲 Ímã</span>
+          <span class="pu-track"><span id="puBarMagnet" class="pu-fill"></span></span>
+        </div>
+        <div id="puBadgeTurbo" class="powerup-pill pu-turbo" style="display: none;">
+          <span class="pu-label">🍊 2× Turbo</span>
+          <span class="pu-track"><span id="puBarTurbo" class="pu-fill"></span></span>
+        </div>
+        <div id="puBadgeDoubleJump" class="powerup-pill pu-doublejump" style="display: none;">
+          <span class="pu-label">🦘 Pulo Duplo</span>
+          <span class="pu-track"><span id="puBarDoubleJump" class="pu-fill"></span></span>
+        </div>
+        <div id="puBadgeDog" class="powerup-pill pu-dog" style="display: none;">
+          <span class="pu-label">🐕 Boca-preta</span>
+          <span class="pu-track"><span id="puBarDog" class="pu-fill"></span></span>
+        </div>
+        <div id="fruitEnergyPill" class="powerup-pill pu-fruit" style="display: none;">
+          <span id="fruitEnergyLabel" class="pu-label">🍈 0/4 → 👒</span>
         </div>
       </div>
       <div id="onboardingHint" class="onboarding-hint" style="display: none;" aria-live="polite"></div>
       <div id="milestoneToast" class="milestone-toast" style="display: none;"></div>
+      <div id="bonusToast" class="bonus-toast" style="display: none;" aria-live="polite"></div>
     </div>
 
-    <div id="menuOverlay" class="overlay menu-overlay">
-      <div class="glass-card menu-card">
-        <h1 class="brand-title">LULINHA <span>3D</span></h1>
-        <p class="subtitle">Aventura no Sertão</p>
-        <button id="playBtn" class="btn btn-primary btn-lg btn-play-cta" type="button">JOGAR AGORA</button>
-        <div class="menu-controls" aria-label="Controles do jogo">
-          <span>📱 Deslize ← → ↑ ↓</span>
-          <span>💻 Setas / WASD / Espaço</span>
-          <span>⏸ Esc / P pausa</span>
+    <!-- Barra rápida da Mochila para ativar benefícios durante a corrida (toque ou teclas 1-5) -->
+    <div id="inventoryBar" class="inventory-bar" style="display: none;" aria-label="Usar itens da mochila">
+      <button id="useShieldBtn" class="inv-slot inv-shield" type="button" title="Usar Chapéu Escudo (tecla 1)" style="display: none;">
+        <span class="inv-emoji">👒</span>
+        <span class="inv-name">Escudo</span>
+        <span class="inv-badge" id="invCountShield">0</span>
+      </button>
+      <button id="useMilkBtn" class="inv-slot inv-milk" type="button" title="Tomar Leite Forte (tecla 2)" style="display: none;">
+        <span class="inv-emoji">🥛</span>
+        <span class="inv-name">Leite</span>
+        <span class="inv-badge" id="invCountMilk">0</span>
+      </button>
+      <button id="useMountBtn" class="inv-slot inv-mount" type="button" title="Chamar Montaria (tecla 3)" style="display: none;">
+        <span class="inv-emoji">🐴</span>
+        <span class="inv-name">Montar</span>
+        <span class="inv-badge" id="invCountMount">0</span>
+      </button>
+      <button id="useDendeBtn" class="inv-slot inv-dende" type="button" title="Usar Azeite de Dendê Raro (tecla 4)" style="display: none;">
+        <span class="inv-emoji">🍶</span>
+        <span class="inv-name">Dendê</span>
+        <span class="inv-badge" id="invCountDende">0</span>
+      </button>
+      <button id="useDoubleJumpBtn" class="inv-slot inv-doublejump" type="button" title="Ativar Pulo Duplo (tecla 5)" style="display: none;">
+        <span class="inv-emoji">🦘</span>
+        <span class="inv-name">2× Pulo</span>
+        <span class="inv-badge" id="invCountDoubleJump">0</span>
+      </button>
+      <button id="useDogBtn" class="inv-slot inv-dog" type="button" title="Chamar Boca-preta-sertanejo (tecla 6)" style="display: none;">
+        <span class="inv-emoji">🐕</span>
+        <span class="inv-name">Amigo</span>
+        <span class="inv-badge" id="invCountDog">0</span>
+      </button>
+    </div>
+
+    <button id="pauseBtn" class="pause-fab" type="button" style="display: none;" title="Pausar jogo (Esc / P)" aria-label="Pausar jogo">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
+        <rect x="6" y="4.5" width="4.5" height="15" rx="1.6" />
+        <rect x="13.5" y="4.5" width="4.5" height="15" rx="1.6" />
+      </svg>
+    </button>
+
+    <div id="menuOverlay" class="overlay home-road-overlay">
+      <div class="home-floating-top">
+        <div class="home-floating-title">
+          <strong>PEDRINHO <span>3D</span></strong>
+          <span id="homeRank">⭐ Nv 1</span>
         </div>
+        <div class="home-floating-actions">
+          <span class="home-chip" id="homeWallet">🪙 0</span>
+          <span class="home-chip home-chip-rare" id="homeRareSummary">🐕 0 • 🍶 0</span>
+          <button id="homeBackpackBtn" class="home-pill-btn" type="button">🎒 Mochila</button>
+          <button id="homeRecordsBtn" class="home-pill-btn" type="button">🏆</button>
+          <button id="playEndlessBtn" class="home-pill-btn home-pill-accent" type="button" title="Corrida Infinita Clássica">♾️ Infinito</button>
+        </div>
+      </div>
+      <div id="homePhaseBar" class="home-phase-bar" aria-label="Fases da Jornada">
+        <button class="home-phase-pill active" data-phase="0" type="button">☀️ Fase 1</button>
+        <button class="home-phase-pill" data-phase="1" type="button">🔥 Fase 2</button>
+        <button class="home-phase-pill" data-phase="2" type="button">🌅 Fase 3</button>
+        <button class="home-phase-pill" data-phase="3" type="button">🌙 Fase 4</button>
+      </div>
+    </div>
+
+    <div id="phaseLevelsModal" class="overlay modal-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="homePhaseTitle">
+      <div class="glass-card home-card">
+        <div class="info-header">
+          <div>
+            <h2 id="homePhaseTitle" style="margin:0; font-size:18px; color:#f8fafc;">Fase 1 • Manhã no Sertão</h2>
+            <span class="phase-badge" id="homePhaseBadge">☀️ Manhã</span>
+          </div>
+          <button id="closePhaseModalBtn" class="btn-close" type="button" aria-label="Fechar níveis">✕</button>
+        </div>
+
+        <div class="level-grid" id="homeLevelGrid" aria-label="Níveis da fase"></div>
+
+        <div class="level-goal-box">
+          <span id="homeLevelGoal">🎯 Meta: 450m • 22🪙</span>
+          <strong id="homeLevelReward">🎁 +14🪙</strong>
+        </div>
+
+        <button id="playBtn" class="btn btn-primary btn-lg btn-play-cta" type="button" style="width:100%;">JOGAR NÍVEL 1</button>
       </div>
     </div>
 
@@ -62,25 +169,32 @@
       <div class="glass-card info-card">
         <div class="info-header">
           <div style="display: flex; align-items: center; gap: 10px;">
-            <img src="./icons/lulinha-badge.png" alt="LULINHA 3D" class="info-mini-avatar" />
-            <h2 id="topMenuTitle">LULINHA 3D</h2>
+            <img src="./icons/pedrinho-badge.png" alt="PEDRINHO 3D" class="info-mini-avatar" />
+            <h2 id="topMenuTitle">PEDRINHO 3D</h2>
           </div>
           <button id="closeTopMenuBtn" class="btn-close" type="button" aria-label="Fechar menu">✕</button>
         </div>
 
         <div class="menu-quick-actions">
           <button id="muteBtn" class="btn btn-glass-white btn-quick" type="button">🔊 Som: Ligado</button>
-          <button id="installBtn" class="btn btn-glass-red btn-quick" type="button">📲 Instalar App</button>
+          <button id="musicBtn" class="btn btn-glass-white btn-quick" type="button">🎵 Baião: Ligado</button>
+          <button id="modelToggleBtn" class="btn btn-glass-white btn-quick btn-install-full" type="button">🧑 Pedrinho: Clássico</button>
+          <button id="installBtn" class="btn btn-glass-red btn-quick btn-install-full" type="button">📲 Instalar App</button>
         </div>
         <p id="installHint" class="install-hint" style="display: none;"></p>
 
         <div class="tab-bar" role="tablist" aria-label="Informações do jogo">
           <button id="tabRecordsBtn" class="btn btn-tab active" type="button" role="tab" aria-selected="true">🏆 Recordes</button>
-          <button id="tabAboutBtn" class="btn btn-tab" type="button" role="tab" aria-selected="false">🌵 Sobre o Jogo</button>
+          <button id="tabBackpackBtn" class="btn btn-tab" type="button" role="tab" aria-selected="false">🎒 Mochila</button>
+          <button id="tabAboutBtn" class="btn btn-tab" type="button" role="tab" aria-selected="false">🌵 Sobre</button>
         </div>
 
         <div id="panelRecords" class="tab-panel">
           <div class="stat-grid">
+            <div class="stat-box stat-box-wallet">
+              <span class="stat-label" id="statPlayerRank">⭐ Nv 1 • Caminhante do Sertão</span>
+              <strong class="stat-val stat-val-wallet" id="statWalletCoins">🪙 0</strong>
+            </div>
             <div class="stat-box">
               <span class="stat-label">Melhor Distância</span>
               <strong class="stat-val" id="statBestDist">0m</strong>
@@ -90,7 +204,7 @@
               <strong class="stat-val" id="statBestCoins">0</strong>
             </div>
             <div class="stat-box">
-              <span class="stat-label">Maior Nível</span>
+              <span class="stat-label">Maior Fase</span>
               <strong class="stat-val" id="statBestLevel">Nv 1</strong>
             </div>
             <div class="stat-box">
@@ -100,14 +214,82 @@
           </div>
         </div>
 
+        <div id="panelBackpack" class="tab-panel" style="display: none;">
+          <div class="level-card">
+            <div class="level-top">
+              <strong id="playerLevelLabel">⭐ Nível 1 • Caminhante do Sertão</strong>
+              <span class="wallet-chip" id="backpackWallet">🪙 0</span>
+            </div>
+            <div class="xp-track"><div id="playerXpBar" class="xp-fill"></div></div>
+            <p class="xp-meta" id="playerXpLabel">XP: 0 / 120 • Poderes +0%</p>
+          </div>
+
+          <div class="mission-card" aria-label="Missão do Sertão">
+            <div class="level-top">
+              <strong id="missionTitleLabel">🎯 Missão: Corra 300m no Sertão</strong>
+              <span class="mission-reward">🎁 +1 🐕 Boca-preta</span>
+            </div>
+            <div class="xp-track"><div id="missionProgressBar" class="xp-fill mission-fill"></div></div>
+            <p class="xp-meta" id="missionProgressLabel">0 / 300m • Boca-preta espanta animais (tecla 6) • Estoque: x0</p>
+          </div>
+
+          <div class="coin-legend" aria-label="Valor das moedas para comprar itens de proteção">
+            <span class="coin-chip coin-chip-gold">⭐ 1</span>
+            <span class="coin-chip coin-chip-blue">🔷 3</span>
+            <span class="coin-chip coin-chip-green">💚 5</span>
+            <span class="coin-chip coin-chip-purple">💜 8</span>
+            <span class="coin-chip coin-chip-red">❤️ 10</span>
+          </div>
+
+          <div class="backpack-list">
+            <div class="bp-row">
+              <div class="bp-info">
+                <strong>👒 Chapéu Escudo <span class="bp-stock" id="stockShield">x0</span></strong>
+                <span>Absorve 1 barreira (tecla 1)</span>
+              </div>
+              <button id="buyShieldBtn" class="btn btn-buy" type="button">+1 • 25🪙</button>
+            </div>
+            <div class="bp-row">
+              <div class="bp-info">
+                <strong>🥛 Leite Forte <span class="bp-stock" id="stockMilk">x0</span></strong>
+                <span>Quebra obstáculos no peito (tecla 2)</span>
+              </div>
+              <button id="buyMilkBtn" class="btn btn-buy" type="button">+1 • 35🪙</button>
+            </div>
+            <div class="bp-row">
+              <div class="bp-info">
+                <strong>🐴 Montaria Amiga <span class="bp-stock" id="stockMount">x0</span></strong>
+                <span>Monta e pula sozinho (tecla 3)</span>
+              </div>
+              <button id="buyMountBtn" class="btn btn-buy" type="button">+1 • 45🪙</button>
+            </div>
+            <div class="bp-row bp-row-rare">
+              <div class="bp-info">
+                <strong>🍶 Azeite de Dendê <span class="bp-stock" id="stockDende">x0</span></strong>
+                <span>RARO: invencível, quebra tudo 3× (tecla 4)</span>
+              </div>
+              <button id="buyDendeBtn" class="btn btn-buy btn-buy-rare" type="button">+1 • 80🪙</button>
+            </div>
+            <div class="bp-row">
+              <div class="bp-info">
+                <strong>🦘 Pulo Duplo <span class="bp-stock" id="stockDoubleJump">x0</span></strong>
+                <span>Salta 2× no ar sobre vacas e burros (tecla 5)</span>
+              </div>
+              <button id="buyDoubleJumpBtn" class="btn btn-buy" type="button">+1 • 30🪙</button>
+            </div>
+          </div>
+        </div>
+
         <div id="panelAbout" class="tab-panel" style="display: none;">
           <p class="about-text">
-            Corra com o Lulinha pelas estradas de terra do Sertão nordestino desviando de pedras, buracos, cactos, porteiras, galhos, vacas, jegues, bodes e carcarás!
+            Corra com o Pedrinho pelo Sertão nordestino desviando de obstáculos e usando alimentos e aliados típicos para ir cada vez mais longe!
           </p>
           <div class="about-box">
-            <strong>📱 Celular:</strong> deslize ← → para trocar de trilha, ↑ para pular e ↓ para escorregar.<br />
-            <strong>💻 PC:</strong> setas (ou W/A/S/D), Espaço e Esc/P para pausar.<br />
-            <strong>🔥 Desafio:</strong> velocidade e obstáculos ficam mais intensos a cada <strong>500 metros</strong>.
+            <strong>🥛 Leite Forte:</strong> quebra obstáculos no peito.<br />
+            <strong>🐴 Montaria:</strong> monta no cavalinho/jumentinho e pula barreiras sozinho.<br />
+            <strong>🍈 Frutas do Sertão:</strong> somam XP e a cada 4 dão 👒 Escudo grátis.<br />
+            <strong>🍶 Azeite de Dendê (RARO):</strong> fúria invencível que rompe tudo com 3× moedas e XP!<br />
+            <strong>🎒 Mochila:</strong> use seus itens guardados tocando na barra inferior ou nas teclas <strong>1–4</strong>.
           </div>
         </div>
       </div>
@@ -124,10 +306,23 @@
       </div>
     </div>
 
+    <div id="levelCompleteOverlay" class="overlay" style="display: none;">
+      <div class="glass-card">
+        <h2 id="levelCompleteTitle">🎉 Nível Concluído!</h2>
+        <p class="stat-line" id="levelCompleteStats">Distância: 0m • Moedas: 0</p>
+        <p class="wallet-line" id="levelCompleteReward">🎁 Recompensa: +12🪙</p>
+        <div class="card-actions">
+          <button id="nextLevelBtn" class="btn btn-primary btn-lg" type="button">PRÓXIMO NÍVEL ▶</button>
+          <button id="backMenuWinBtn" class="btn btn-glass-white" type="button">Tela Inicial</button>
+        </div>
+      </div>
+    </div>
+
     <div id="gameOverOverlay" class="overlay" style="display: none;">
       <div class="glass-card">
         <h2>Fim de Corrida!</h2>
         <p class="stat-line" id="finalStats">Distância: 0m • Moedas: 0</p>
+        <p class="wallet-line" id="finalWallet">🪙 Carteira: 0 moedas</p>
         <p class="record-text" id="finalRecord">Recorde: 0m</p>
         <div class="card-actions">
           <button id="restartBtn" class="btn btn-primary btn-lg" type="button">JOGAR NOVAMENTE</button>

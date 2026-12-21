@@ -8,10 +8,75 @@ import { DirectionalLight } from '@babylonjs/core/Lights/directionalLight.js';
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js';
 import { RawCubeTexture } from '@babylonjs/core/Materials/Textures/rawCubeTexture.js';
 import { Texture } from '@babylonjs/core/Materials/Textures/texture.js';
+import { MeshoptCompression } from '@babylonjs/core/Meshes/Compression/meshoptCompression.js';
+import '@babylonjs/loaders/glTF/2.0/Extensions/EXT_meshopt_compression.js';
+import '@babylonjs/loaders/glTF/2.0/Extensions/KHR_mesh_quantization.js';
+import '@babylonjs/loaders/glTF/2.0/Extensions/EXT_texture_webp.js';
+
+MeshoptCompression.Configuration = {
+  decoder: {
+    url: './meshopt_decoder.js',
+  },
+};
+
+const SERTAO_STAGES = [
+  {
+    name: 'Manhã no Sertão',
+    clear: new Color4(0.45, 0.76, 0.96, 1.0),
+    fog: new Color3(0.75, 0.85, 0.94),
+    hemiDiffuse: new Color3(0.98, 0.99, 1.0),
+    hemiGround: new Color3(0.46, 0.30, 0.17),
+    hemiIntensity: 0.68,
+    sunDiffuse: new Color3(1.0, 0.96, 0.87),
+    sunIntensity: 0.90,
+    sunDir: new Vector3(-0.35, -0.75, 0.55),
+    fillIntensity: 0.45,
+    envIntensity: 1.05,
+  },
+  {
+    name: 'Sol a Pino',
+    clear: new Color4(0.30, 0.68, 0.98, 1.0),
+    fog: new Color3(0.78, 0.86, 0.92),
+    hemiDiffuse: new Color3(1.0, 0.99, 0.96),
+    hemiGround: new Color3(0.54, 0.36, 0.20),
+    hemiIntensity: 0.74,
+    sunDiffuse: new Color3(1.0, 0.98, 0.90),
+    sunIntensity: 1.02,
+    sunDir: new Vector3(-0.10, -0.92, 0.38),
+    fillIntensity: 0.42,
+    envIntensity: 1.12,
+  },
+  {
+    name: 'Pôr do Sol no Sertão',
+    clear: new Color4(0.90, 0.50, 0.32, 1.0),
+    fog: new Color3(0.93, 0.65, 0.44),
+    hemiDiffuse: new Color3(1.0, 0.82, 0.66),
+    hemiGround: new Color3(0.48, 0.25, 0.14),
+    hemiIntensity: 0.66,
+    sunDiffuse: new Color3(1.0, 0.68, 0.38),
+    sunIntensity: 0.98,
+    sunDir: new Vector3(0.42, -0.42, 0.80),
+    fillIntensity: 0.46,
+    envIntensity: 0.98,
+  },
+  {
+    name: 'Luar do Sertão',
+    clear: new Color4(0.17, 0.24, 0.46, 1.0),
+    fog: new Color3(0.28, 0.34, 0.56),
+    hemiDiffuse: new Color3(0.76, 0.84, 1.0),
+    hemiGround: new Color3(0.26, 0.20, 0.24),
+    hemiIntensity: 0.68,
+    sunDiffuse: new Color3(0.84, 0.90, 1.0),
+    sunIntensity: 0.80,
+    sunDir: new Vector3(0.28, -0.68, 0.68),
+    fillIntensity: 0.54,
+    envIntensity: 0.92,
+  },
+];
 
 /**
- * Gerencia o motor Babylon.js, iluminação PBR equilibrada (sem estourar a estrada)
- * e câmera vertical (retrato).
+ * Gerencia o motor Babylon.js, iluminação PBR equilibrada (sem estourar a estrada),
+ * ciclo atmosférico do Sertão e câmera vertical (retrato).
  */
 export class GameEngine {
   constructor(canvas) {
@@ -44,9 +109,17 @@ export class GameEngine {
     this.scene.fogStart = 60;
     this.scene.fogEnd = 116;
 
+    this._hemiLight = null;
+    this._sunLight = null;
+    this._fillLight = null;
+    this._atmoPhase = 0;
+    this._weatherCloud = 0;
+    this._weatherRain = 0;
+
     this.camera = this._createVerticalCamera();
     this._createEnvironmentIBL();
     this._createLighting();
+    this._applyAtmosphere(0);
 
     this._onUpdate = null;
     this._isRenderingActive = false;
@@ -65,12 +138,13 @@ export class GameEngine {
   _applyHighQualityScaling() {
     const nativeDpr = window.devicePixelRatio || 1;
 
-    // Respeita o DPR nativo da tela (sem supersampling desperdiçado em monitores 1x ou celulares 720p)
-    // com teto seguro de 2.25x no mobile e 2.0x no desktop + redução adaptativa fluida em caso de queda de FPS
+    // Respeita o DPR nativo com teto econômico de 1.5x no mobile e 1.75x no desktop
+    // para evitar superaquecimento e queda de FPS em telas 3x/4x
     const baseDpr = this._isMobile
-      ? Math.min(2.25, Math.max(1.0, nativeDpr))
-      : Math.min(2.0, Math.max(1.0, nativeDpr));
-    const targetDpr = Math.max(1.0, baseDpr * this._qualityScale);
+      ? Math.min(1.5, Math.max(1.0, nativeDpr))
+      : Math.min(1.75, Math.max(1.0, nativeDpr));
+    const minDpr = this._qualityScale < 1.0 ? 0.85 : 1.0;
+    const targetDpr = Math.max(minDpr, baseDpr * this._qualityScale);
 
     this.engine.setHardwareScalingLevel(1 / targetDpr);
   }
@@ -85,19 +159,20 @@ export class GameEngine {
     }
 
     this._avgFrameMs = this._avgFrameMs * 0.92 + rawFrameMs * 0.08;
-    const tiers = [1.0, 0.85, 0.72, 0.65];
+    const tiers = [1.0, 0.85, 0.72, 0.62];
     const currentIdx = tiers.indexOf(this._qualityScale);
 
-    if (this._avgFrameMs > 23.5) {
+    // Reduz a resolução automaticamente quando o FPS sustentado cai abaixo de 50 (> 20 ms/frame)
+    if (this._avgFrameMs > 20.0) {
       this._slowTime += dt;
       this._fastTime = 0;
-      if (this._slowTime >= 2.5 && currentIdx >= 0 && currentIdx < tiers.length - 1) {
+      if (this._slowTime >= 1.6 && currentIdx >= 0 && currentIdx < tiers.length - 1) {
         this._qualityScale = tiers[currentIdx + 1];
         this._slowTime = 0;
         this._applyHighQualityScaling();
         this.engine.resize();
       }
-    } else if (this._avgFrameMs < 17.5 && currentIdx > 0) {
+    } else if (this._avgFrameMs < 17.2 && currentIdx > 0) {
       this._fastTime += dt;
       this._slowTime = 0;
       if (this._fastTime >= 4.0) {
@@ -150,14 +225,89 @@ export class GameEngine {
     hemiLight.intensity = 0.68;
     hemiLight.diffuse = new Color3(0.98, 0.99, 1.0);
     hemiLight.groundColor = new Color3(0.46, 0.30, 0.17);
+    this._hemiLight = hemiLight;
 
     const sunLight = new DirectionalLight('sunLight', new Vector3(-0.35, -0.75, 0.55), this.scene);
     sunLight.intensity = 0.90;
     sunLight.diffuse = new Color3(1.0, 0.96, 0.87);
+    this._sunLight = sunLight;
 
     const fillLight = new DirectionalLight('fillLight', new Vector3(0.25, -0.2, -0.85), this.scene);
     fillLight.intensity = 0.45;
     fillLight.diffuse = new Color3(0.96, 0.97, 1.0);
+    this._fillLight = fillLight;
+  }
+
+  getStageName(tier) {
+    const idx = Math.max(0, (tier - 1) % SERTAO_STAGES.length);
+    return SERTAO_STAGES[idx].name;
+  }
+
+  _applyAtmosphere(phase) {
+    const count = SERTAO_STAGES.length;
+    const wrapped = ((phase % count) + count) % count;
+    const i0 = Math.floor(wrapped) % count;
+    const i1 = (i0 + 1) % count;
+    const t = wrapped - Math.floor(wrapped);
+    const smooth = t * t * (3 - 2 * t);
+
+    const a = SERTAO_STAGES[i0];
+    const b = SERTAO_STAGES[i1];
+
+    Color4.LerpToRef(a.clear, b.clear, smooth, this.scene.clearColor);
+    Color3.LerpToRef(a.fog, b.fog, smooth, this.scene.fogColor);
+    this.scene.environmentIntensity = a.envIntensity + (b.envIntensity - a.envIntensity) * smooth;
+
+    const cloudMix = Math.max(0, Math.min(1, this._weatherCloud || 0));
+    const rainMix = Math.max(0, Math.min(1, this._weatherRain || 0));
+    if (cloudMix > 0 || rainMix > 0) {
+      const overcastClear = new Color4(0.54, 0.62, 0.72, 1.0);
+      const rainClear = new Color4(0.30, 0.38, 0.50, 1.0);
+      if (cloudMix > 0) {
+        Color4.LerpToRef(this.scene.clearColor, overcastClear, cloudMix * 0.55, this.scene.clearColor);
+        Color3.LerpToRef(this.scene.fogColor, new Color3(0.64, 0.70, 0.78), cloudMix * 0.55, this.scene.fogColor);
+      }
+      if (rainMix > 0) {
+        Color4.LerpToRef(this.scene.clearColor, rainClear, rainMix * 0.70, this.scene.clearColor);
+        Color3.LerpToRef(this.scene.fogColor, new Color3(0.42, 0.48, 0.58), rainMix * 0.70, this.scene.fogColor);
+      }
+    }
+
+    const sunDim = 1 - cloudMix * 0.25 - rainMix * 0.42;
+    if (this._hemiLight) {
+      Color3.LerpToRef(a.hemiDiffuse, b.hemiDiffuse, smooth, this._hemiLight.diffuse);
+      Color3.LerpToRef(a.hemiGround, b.hemiGround, smooth, this._hemiLight.groundColor);
+      this._hemiLight.intensity = (a.hemiIntensity + (b.hemiIntensity - a.hemiIntensity) * smooth) * (1 - rainMix * 0.18);
+    }
+    if (this._sunLight) {
+      Color3.LerpToRef(a.sunDiffuse, b.sunDiffuse, smooth, this._sunLight.diffuse);
+      Vector3.LerpToRef(a.sunDir, b.sunDir, smooth, this._sunLight.direction);
+      this._sunLight.intensity = (a.sunIntensity + (b.sunIntensity - a.sunIntensity) * smooth) * Math.max(0.25, sunDim);
+    }
+    if (this._fillLight) {
+      this._fillLight.intensity = a.fillIntensity + (b.fillIntensity - a.fillIntensity) * smooth;
+    }
+  }
+
+  setWeatherModifier({ cloudiness = 0, rain = 0 } = {}) {
+    this._weatherCloud = Math.max(0, Math.min(1, cloudiness));
+    this._weatherRain = Math.max(0, Math.min(1, rain));
+    this._applyAtmosphere(this._atmoPhase);
+  }
+
+  setAtmosphereImmediate(stageIndex = 0) {
+    this._atmoPhase = Math.max(0, stageIndex);
+    this._applyAtmosphere(this._atmoPhase);
+  }
+
+  updateAtmosphere(deltaTime, targetStageIndex) {
+    const target = Math.max(0, targetStageIndex);
+    if (Math.abs(target - this._atmoPhase) < 0.0005) return this._atmoPhase;
+    // Transição suave (~3.5s) ao cruzar cada marco de 500m
+    const step = Math.min(Math.abs(target - this._atmoPhase), deltaTime * 0.30);
+    this._atmoPhase += Math.sign(target - this._atmoPhase) * step;
+    this._applyAtmosphere(this._atmoPhase);
+    return this._atmoPhase;
   }
 
   start(onUpdate, { autoStart = true } = {}) {

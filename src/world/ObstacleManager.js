@@ -1,4 +1,7 @@
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js';
+import '@babylonjs/core/Meshes/thinInstanceMesh.js';
+import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader.js';
+import '@babylonjs/loaders/glTF/2.0/glTFLoader.js';
 import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder.pure.js';
 import { CreateCapsule } from '@babylonjs/core/Meshes/Builders/capsuleBuilder.pure.js';
 import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder.pure.js';
@@ -7,9 +10,10 @@ import { CreatePolyhedron } from '@babylonjs/core/Meshes/Builders/polyhedronBuil
 import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder.pure.js';
 import { CreateTorus } from '@babylonjs/core/Meshes/Builders/torusBuilder.pure.js';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js';
+import { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial.js';
 import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture.js';
 import { Color3 } from '@babylonjs/core/Maths/math.color.pure.js';
-import { Vector3 } from '@babylonjs/core/Maths/math.vector.pure.js';
+import { Vector3, Quaternion, Matrix } from '@babylonjs/core/Maths/math.vector.pure.js';
 
 const MeshBuilder = {
   CreateBox,
@@ -32,11 +36,211 @@ const OBS_TYPES = [
   'porteira',
   'branch',
   'carcara_swoop',
+  'jararaca',
+  'escorpiao',
+  'enxame_abelhas',
+  'aranha_armadeira',
+  'cascavel',
+  'jumento_branco',
 ];
+
+const POWERUP_POOL_SPEC = [
+  { type: 'shield', copies: 1 },
+  { type: 'magnet', copies: 1 },
+  { type: 'turbo', copies: 1 },
+  { type: 'milk', copies: 1 },
+  { type: 'mount', copies: 1 },
+  { type: 'dende', copies: 1 },
+  { type: 'doubleJump', copies: 1 },
+  { type: 'dog', copies: 1 },
+  { type: 'acaraje', copies: 2 },
+  { type: 'fruit', copies: 2 },
+];
+
+const COIN_TIERS = {
+  gold: {
+    key: 'gold',
+    value: 1,
+    xp: 2,
+    scale: 1.0,
+    shape: 'star',
+    gemColors: ['#fff67a', '#ffd524', '#d98f08', '#a15b00'],
+    spark: [1.0, 0.88, 0.28],
+    glow: [0.36, 0.24, 0.03],
+  },
+  blue: {
+    key: 'blue',
+    value: 3,
+    xp: 4,
+    scale: 1.04,
+    shape: 'spade',
+    gemColors: ['#5ce1ff', '#1685ff', '#0038b8', '#001d75'],
+    spark: [0.22, 0.68, 1.0],
+    glow: [0.06, 0.22, 0.42],
+  },
+  green: {
+    key: 'green',
+    value: 5,
+    xp: 6,
+    scale: 1.06,
+    shape: 'diamond',
+    gemColors: ['#7dff7e', '#1ed435', '#099020', '#035714'],
+    spark: [0.25, 0.94, 0.40],
+    glow: [0.06, 0.34, 0.12],
+  },
+  purple: {
+    key: 'purple',
+    value: 8,
+    xp: 9,
+    scale: 1.09,
+    shape: 'club',
+    gemColors: ['#f27dff', '#aa2df0', '#6d0fb8', '#3c046e'],
+    spark: [0.80, 0.35, 1.0],
+    glow: [0.28, 0.08, 0.40],
+  },
+  red: {
+    key: 'red',
+    value: 10,
+    xp: 12,
+    scale: 1.12,
+    shape: 'heart',
+    gemColors: ['#ff6e6e', '#e81628', '#a60516', '#69000b'],
+    spark: [1.0, 0.28, 0.32],
+    glow: [0.40, 0.07, 0.10],
+  },
+};
+
+const GLB_ANIMAL_SPECS = {
+  cow: {
+    fileName: 'vaca.glb',
+    scale: 1.92,
+    rotY: -Math.PI / 2,
+    walkSpeedBase: 1.55,
+    idleAnimSpeed: 0.42,
+    baseY: 0,
+  },
+  donkey: {
+    fileName: 'burro.glb',
+    scale: 2.15,
+    rotY: -Math.PI / 2,
+    walkSpeedBase: 2.15,
+    idleAnimSpeed: 0.48,
+    baseY: 0,
+    usePresetAnim: false,
+    // O auto-rig do Tripo rotulou a coluna curta do burro como 0_Left_Limb_0/1;
+    // dirigimos diretamente os 4 ossos reais das patas + cabeça + cauda mantendo a coluna ereta em Y = 0!
+    boneRig: {
+      fl: 'bone_23',
+      fr: 'bone_26',
+      bl: 'tripo::1_Left_Limb_0',
+      br: 'tripo::0_Right_Limb_0',
+      head: 'tripo::Head_0',
+      tail: 'tripo::Tail_0',
+    },
+  },
+  goat: {
+    fileName: 'bode.glb',
+    scale: 1.45,
+    rotY: -Math.PI / 2,
+    walkSpeedBase: 2.1,
+    idleAnimSpeed: 0.55,
+    baseY: 0,
+  },
+  carcara_swoop: {
+    fileName: 'carcara.glb',
+    scale: 2.35,
+    rotY: -Math.PI / 2,
+    rotX: -0.42,
+    baseY: 2.36,
+    centerVertical: true,
+    usePresetAnim: false,
+    boneRig: {
+      wingLIn: 'bone_5',
+      wingLOut: 'bone_7',
+      wingRIn: 'bone_15',
+      wingROut: 'bone_17',
+      tail: 'tripo::0_Left_Limb_1',
+    },
+  },
+  jararaca: {
+    fileName: 'jararaca.glb',
+    scale: 2.35,
+    rotY: -Math.PI / 2,
+    baseY: 0,
+    usePresetAnim: false,
+    // Alto contraste verde-oliva/amarelo para combinar com jararaca_enrolada.glb e destacar da terra marrom
+    tint: [0.58, 0.96, 0.36],
+    emissive: [0.05, 0.12, 0.02],
+    coiledFileName: 'jararaca_enrolada.glb',
+    coiledScale: 1.15,
+    coiledRotY: -Math.PI / 4,
+    boneRig: {
+      seg0: 'tripo::Head_0',
+      seg1: 'tripo::Tail_0',
+      seg2: 'tripo::Tail_1',
+      seg3: 'tripo::Tail_2',
+      seg4: 'tripo::Tail_3',
+      seg5: 'tripo::Tail_4',
+      seg6: 'tripo::Tail_5',
+      seg7: 'tripo::Tail_6',
+    },
+  },
+  escorpiao: {
+    fileName: 'escorpiao.glb',
+    scale: 1.55,
+    rotY: Math.PI / 2,
+    baseY: 0,
+    usePresetAnim: false,
+  },
+  aranha_armadeira: {
+    fileName: 'aranha_armadeira.glb',
+    scale: 1.25,
+    rotY: -Math.PI / 2,
+    baseY: 0,
+    usePresetAnim: false,
+  },
+  cascavel: {
+    fileName: 'cascavel.glb',
+    scale: 1.65,
+    rotY: -Math.PI / 5,
+    baseY: 0,
+    usePresetAnim: false,
+  },
+  jumento_branco: {
+    fileName: 'jumento_branco.glb',
+    scale: 1.95,
+    rotY: -Math.PI / 2,
+    baseY: 0,
+    usePresetAnim: false,
+  },
+};
+
+const GLB_STATIC_OBSTACLE_SPECS = {
+  rock: { fileName: 'obs_rock.glb', scale: 1.0, baseY: 0 },
+  hole: { fileName: 'obs_hole.glb', scale: 1.0, baseY: 0.01 },
+  cactus_low: { fileName: 'obs_cactus_low.glb', scale: 1.0, baseY: 0 },
+  mandacaru: { fileName: 'obs_mandacaru.glb', scale: 1.0, baseY: 0 },
+  porteira: { fileName: 'obs_porteira.glb', scale: 1.0, baseY: 0 },
+  branch: { fileName: 'obs_branch.glb', scale: 1.0, baseY: 0 },
+};
+
+const GLB_POWERUP_SPECS = {
+  shield: { fileName: 'pu_shield.glb', scale: 1.0 },
+  magnet: { fileName: 'pu_magnet.glb', scale: 1.0 },
+  milk: { fileName: 'pu_milk.glb', scale: 1.0 },
+  mount: { fileName: 'pu_mount.glb', scale: 1.0 },
+  dende: { fileName: 'pu_dende.glb', scale: 1.0 },
+  turbo: { fileName: 'pu_turbo.glb', scale: 1.0 },
+  fruit: { fileName: 'pu_fruit.glb', scale: 1.0 },
+  doubleJump: { fileName: 'pu_doubleJump.glb', scale: 1.0 },
+  dog: { fileName: 'pu_dog.glb', scale: 1.0 },
+  acaraje: { fileName: 'pu_acaraje.glb', scale: 1.0 },
+};
 
 /**
  * Gerencia obstáculos típicos do Sertão nordestino, animais articulados com reações de cada espécie,
- * trilhas de moedas douradas e partículas pooled (faíscas de moedas + poeira no chão).
+ * trilhas de moedas douradas, alimentos/power-ups temáticos (leite, montaria, frutas, dendê raro)
+ * e partículas pooled (faíscas + poeira).
  */
 export class ObstacleManager {
   constructor(scene) {
@@ -44,16 +248,558 @@ export class ObstacleManager {
     this.lanes = [-2.2, 0, 2.2];
     this.obstacles = [];
     this.coins = [];
+    this.powerups = [];
     this.coinSparks = [];
     this.dustPuffs = [];
 
     this._distSinceLastWave = 14;
     this._nextWaveGap = 21;
+    this._distSincePowerup = 75;
+    this._nextPowerupGap = 140;
+    this._distSinceFruit = 45;
+    this._nextFruitGap = 95;
+    this._dendeSpawnedInRun = false;
+    this._lastPowerupType = '';
     this._lastWaveSig = '';
     this._time = 0;
+    this._cascadeSeq = 0;
+    this._isPaused = false;
+    this._glbContainers = new Map();
+    this._tmpBoneQuat = Quaternion.Identity();
 
     this._materials = this._createMaterials();
+    this._createCoinMaterials();
     this._createPools();
+    this.animalModelsReady = this._loadGlbAnimalTemplates();
+  }
+
+  _refreshMeshBounds(mesh, pad = 0) {
+    mesh.computeWorldMatrix(true);
+    mesh.refreshBoundingInfo?.(false, true);
+    if (pad > 0 && !mesh.isAnInstance) {
+      const bi = mesh.getBoundingInfo?.();
+      if (bi?.boundingBox && typeof bi.reConstruct === 'function') {
+        const { minimum, maximum } = bi.boundingBox;
+        bi.reConstruct(
+          new Vector3(minimum.x - pad, minimum.y - pad * 0.4, minimum.z - pad),
+          new Vector3(maximum.x + pad, maximum.y + pad * 0.4, maximum.z + pad)
+        );
+      }
+    }
+  }
+
+  _disposeChildMeshes(node) {
+    if (!node) return;
+    if (typeof node.getChildMeshes === 'function') {
+      for (const m of [...node.getChildMeshes(false)]) {
+        m.dispose(false, false);
+      }
+    } else if (typeof node.dispose === 'function') {
+      node.dispose(false, false);
+    }
+  }
+
+  async _loadGlbAnimalTemplates() {
+    const entries = Object.entries(GLB_ANIMAL_SPECS);
+    const staticEntries = Object.entries(GLB_STATIC_OBSTACLE_SPECS);
+    const powerupEntries = Object.entries(GLB_POWERUP_SPECS);
+    await Promise.all([
+      ...entries.map(([type, spec]) => this._attachGlbAnimalTemplate(type, spec)),
+      ...staticEntries.map(([type, spec]) => this._attachGlbStaticObstacleTemplate(type, spec)),
+      ...powerupEntries.map(([type, spec]) => this._attachGlbPowerupTemplate(type, spec)),
+      this._attachBeeSwarmTemplate(),
+      this._attachTatuToHoles(),
+    ]);
+  }
+
+  async _attachTatuToHoles() {
+    try {
+      const container = await LoadAssetContainerAsync('./models/tatu.glb', this.scene);
+      this._glbContainers.set('tatu', container);
+      const holes = this.obstacles.filter((o) => o.type === 'hole');
+
+      holes.forEach((obs, idx) => {
+        const inst = container.instantiateModelsToScene((name) => `${name}_tatu_${idx}`, false);
+        const root = new TransformNode(`tatuHoleRoot_${idx}`, this.scene);
+        root.parent = obs.node;
+
+        const orient = new TransformNode(`tatuHoleOrient_${idx}`, this.scene);
+        orient.parent = root;
+        orient.scaling.setAll(0.95);
+
+        const gltfRoot = inst.rootNodes[0];
+        gltfRoot.parent = orient;
+        obs.node.computeWorldMatrix(true);
+        root.computeWorldMatrix(true);
+        orient.computeWorldMatrix(true);
+        const bounds = gltfRoot.getHierarchyBoundingVectors(true);
+        if (Number.isFinite(bounds.min.y)) {
+          gltfRoot.position.y -= bounds.min.y / 0.95;
+        }
+        for (const m of gltfRoot.getChildMeshes(false)) {
+          m.isPickable = false;
+          this._refreshMeshBounds(m, 0.25);
+        }
+        root.setEnabled(false);
+        obs.tatu = {
+          root,
+          orient,
+          enabled: false,
+          state: 'idle',
+          t: 0,
+          side: idx % 2 === 0 ? -1 : 1,
+          startX: (idx % 2 === 0 ? -1 : 1) * 1.15,
+          startZ: 0.48,
+        };
+      });
+    } catch (err) {
+      console.warn('Falha ao carregar tatu.glb nos buracos:', err);
+    }
+  }
+
+  async _attachGlbPowerupTemplate(type, spec) {
+    try {
+      const container = await LoadAssetContainerAsync(`./models/${spec.fileName}`, this.scene);
+      this._glbContainers.set(`pu_${type}`, container);
+      const targets = this.powerups.filter((p) => p.type === type);
+
+      targets.forEach((pu, copyIdx) => {
+        if (!pu.spinRoot) return;
+        for (const child of [...pu.spinRoot.getChildren()]) {
+          this._disposeChildMeshes(child);
+          child.dispose?.(false, false);
+        }
+        const inst = container.instantiateModelsToScene(
+          (name) => `${name}_pu_${type}_${copyIdx}`,
+          false
+        );
+        const piv = new TransformNode(`puGlb_${type}_${copyIdx}`, this.scene);
+        piv.parent = pu.spinRoot;
+        piv.scaling.setAll(spec.scale || 1);
+
+        const gltfRoot = inst.rootNodes[0];
+        gltfRoot.parent = piv;
+        for (const mesh of gltfRoot.getChildMeshes(false)) {
+          mesh.isPickable = false;
+          this._refreshMeshBounds(mesh);
+        }
+        pu.glbModel = piv;
+      });
+    } catch (err) {
+      console.warn(`Falha ao carregar ${spec.fileName} (${type}), mantendo malha procedural:`, err);
+    }
+  }
+
+  async _attachGlbStaticObstacleTemplate(type, spec) {
+    try {
+      const container = await LoadAssetContainerAsync(`./models/${spec.fileName}`, this.scene);
+      this._glbContainers.set(type, container);
+      const targets = this.obstacles.filter((o) => o.type === type);
+
+      targets.forEach((obs, copyIdx) => {
+        for (const child of [...obs.node.getChildren()]) {
+          if (child === obs.webAttach?.root) continue;
+          if (/Sh_/i.test(child.name || '')) continue;
+          this._disposeChildMeshes(child);
+          if (child === obs.foliagePivot) obs.foliagePivot = null;
+          child.dispose?.(false, false);
+        }
+
+        const inst = container.instantiateModelsToScene(
+          (name) => `${name}_${type}_${copyIdx}`,
+          false
+        );
+        const piv = new TransformNode(`${type}GlbStatic_${copyIdx}`, this.scene);
+        piv.parent = obs.node;
+        piv.position.set(0, spec.baseY || 0, 0);
+        piv.scaling.setAll(spec.scale || 1);
+
+        const gltfRoot = inst.rootNodes[0];
+        gltfRoot.parent = piv;
+
+        obs.node.computeWorldMatrix(true);
+        piv.computeWorldMatrix(true);
+        const bounds = gltfRoot.getHierarchyBoundingVectors(true);
+        if (Number.isFinite(bounds.min.y)) {
+          gltfRoot.position.y -= (bounds.min.y - (spec.baseY || 0)) / (spec.scale || 1);
+        }
+
+        for (const mesh of gltfRoot.getChildMeshes(false)) {
+          mesh.isPickable = false;
+          this._refreshMeshBounds(mesh);
+        }
+        obs.glbStatic = piv;
+      });
+    } catch (err) {
+      console.warn(`Falha ao carregar ${spec.fileName} (${type}), mantendo malha procedural:`, err);
+    }
+  }
+
+  async _attachBeeSwarmTemplate() {
+    try {
+      const container = await LoadAssetContainerAsync('./models/abelha.glb', this.scene);
+      this._glbContainers.set('enxame_abelhas', container);
+      const targets = this.obstacles.filter((o) => o.type === 'enxame_abelhas');
+
+      targets.forEach((obs, copyIdx) => {
+        const inst = container.instantiateModelsToScene(
+          (name) => `${name}_beeSwarm_${copyIdx}`,
+          false
+        );
+        const swarmRoot = new TransformNode(`beeSwarmGlbRoot_${copyIdx}`, this.scene);
+        swarmRoot.parent = obs.node;
+
+        const gltfRoot = inst.rootNodes[0];
+        gltfRoot.parent = swarmRoot;
+        for (const g of inst.animationGroups || []) g.stop();
+
+        let primaryMesh = null;
+        for (const mesh of gltfRoot.getChildMeshes(false)) {
+          mesh.isPickable = false;
+          if (!primaryMesh && mesh.getTotalVertices() > 0) {
+            primaryMesh = mesh;
+          }
+          if (mesh.material?.getActiveTextures) {
+            for (const tex of mesh.material.getActiveTextures()) {
+              if (tex && typeof tex.anisotropicFilteringLevel === 'number') {
+                tex.anisotropicFilteringLevel = 8;
+              }
+            }
+          }
+        }
+
+        if (!primaryMesh) return;
+
+        // 100 abelhas em formato orgânico de NUVEM 3D (distribuição esférica Fibonacci, zero formato quadrado!)
+        const swarmCount = 100;
+        const beeData = [];
+        const matrixBuf = new Float32Array(swarmCount * 16);
+        const tmpMat = new Matrix();
+        const tmpQuat = new Quaternion();
+        const tmpScale = new Vector3();
+        const tmpPos = new Vector3();
+
+        for (let bIdx = 0; bIdx < swarmCount; bIdx++) {
+          const u = (bIdx + 0.5) / swarmCount;
+          const phi = Math.acos(1 - 2 * u);
+          const theta = bIdx * 2.399963;
+          // Raio volumétrico orgânico (núcleo mais denso, bordas suaves de nuvem)
+          const volR = 0.32 + 0.68 * Math.cbrt((bIdx * 0.6180339887) % 1);
+          const sinPhi = Math.sin(phi);
+          const offX = sinPhi * Math.cos(theta) * volR * 0.74;
+          const offY = 2.32 + Math.cos(phi) * volR * 0.48;
+          const offZ = sinPhi * Math.sin(theta) * volR * 0.58;
+          const sc = 0.145 + (bIdx % 4) * 0.015;
+          const phase = bIdx * 0.93 + copyIdx * 0.9;
+          const speed = 3.8 + (bIdx % 6) * 0.55;
+
+          beeData.push({ baseX: offX, baseY: offY, baseZ: offZ, scale: sc, phase, speed });
+
+          Quaternion.FromEulerAnglesToRef(0, Math.PI, 0, tmpQuat);
+          tmpScale.set(sc, sc, sc);
+          tmpPos.set(offX, offY, offZ);
+          Matrix.ComposeToRef(tmpScale, tmpQuat, tmpPos, tmpMat);
+          tmpMat.copyToArray(matrixBuf, bIdx * 16);
+        }
+
+        primaryMesh.thinInstanceSetBuffer('matrix', matrixBuf, 16, false);
+        primaryMesh.thinInstanceRefreshBoundingInfo(true);
+        const swarmBi = primaryMesh.getBoundingInfo?.();
+        if (swarmBi?.boundingBox && typeof swarmBi.reConstruct === 'function') {
+          const { minimum, maximum } = swarmBi.boundingBox;
+          swarmBi.reConstruct(
+            new Vector3(minimum.x - 0.8, minimum.y - 0.45, minimum.z - 0.75),
+            new Vector3(maximum.x + 0.8, maximum.y + 0.45, maximum.z + 0.75)
+          );
+        }
+
+        if (obs.bodyPivot) {
+          this._disposeChildMeshes(obs.bodyPivot);
+          obs.bodyPivot.setEnabled(false);
+          obs.procBees = null;
+        }
+        obs.glbSwarm = {
+          swarmRoot,
+          mesh: primaryMesh,
+          bees: beeData,
+          matrixBuf,
+          tmpMat,
+          tmpQuat,
+          tmpScale,
+          tmpPos,
+        };
+      });
+    } catch (err) {
+      console.warn('Falha ao carregar abelha.glb (enxame_abelhas), mantendo enxame procedural:', err);
+    }
+  }
+
+  async _attachGlbAnimalTemplate(type, spec) {
+    try {
+      const container = await LoadAssetContainerAsync(`./models/${spec.fileName}`, this.scene);
+      this._glbContainers.set(type, container);
+      const targets = this.obstacles.filter((o) => o.type === type);
+      const supportsFloatTex = Boolean(this.scene.getEngine()?.getCaps?.().textureFloat);
+
+      targets.forEach((obs, copyIdx) => {
+        const inst = container.instantiateModelsToScene(
+          (name) => `${name}_${type}_${copyIdx}`,
+          false
+        );
+        const motionPivot = new TransformNode(`${type}GlbMotion_${copyIdx}`, this.scene);
+        motionPivot.parent = obs.node;
+        motionPivot.position.set(0, spec.baseY || 0, 0);
+
+        const tiltPivot = new TransformNode(`${type}GlbTilt_${copyIdx}`, this.scene);
+        tiltPivot.parent = motionPivot;
+        tiltPivot.rotation.x = spec.rotX || 0;
+
+        const orientPivot = new TransformNode(`${type}GlbOrient_${copyIdx}`, this.scene);
+        orientPivot.parent = tiltPivot;
+        orientPivot.rotation.y = spec.rotY || 0;
+        orientPivot.scaling.setAll(spec.scale || 1);
+
+        const gltfRoot = inst.rootNodes[0];
+        gltfRoot.parent = orientPivot;
+
+        // Alinha patas em Y = 0 (quadrúpedes) ou centraliza o tronco no pivô de voo (aves)
+        obs.node.computeWorldMatrix(true);
+        motionPivot.computeWorldMatrix(true);
+        tiltPivot.computeWorldMatrix(true);
+        orientPivot.computeWorldMatrix(true);
+        const bounds = gltfRoot.getHierarchyBoundingVectors(true);
+        if (spec.centerVertical && Number.isFinite(bounds.min.y) && Number.isFinite(bounds.max.y)) {
+          const midY = (bounds.min.y + bounds.max.y) * 0.5;
+          gltfRoot.position.y -= (midY - (spec.baseY || 0)) / (spec.scale || 1);
+        } else if (Number.isFinite(bounds.min.y)) {
+          gltfRoot.position.y -= (bounds.min.y - (spec.baseY || 0)) / (spec.scale || 1);
+        }
+
+        const meshes = gltfRoot.getChildMeshes(false);
+        const boundPad = spec.centerVertical ? 0.48 : 0.28;
+        for (const mesh of meshes) {
+          mesh.isPickable = false;
+          this._refreshMeshBounds(mesh, boundPad);
+          if (mesh.material?.getActiveTextures) {
+            for (const tex of mesh.material.getActiveTextures()) {
+              if (tex && typeof tex.anisotropicFilteringLevel === 'number') {
+                tex.anisotropicFilteringLevel = 8;
+              }
+            }
+          }
+          if (spec.tint && mesh.material) {
+            const mat = mesh.material;
+            if (mat.albedoColor) mat.albedoColor = new Color3(spec.tint[0], spec.tint[1], spec.tint[2]);
+            if (mat.emissiveColor && spec.emissive) {
+              mat.emissiveColor = new Color3(spec.emissive[0], spec.emissive[1], spec.emissive[2]);
+            }
+          }
+        }
+
+        if (supportsFloatTex) {
+          for (const skel of inst.skeletons || []) {
+            skel.useTextureToStoreBoneMatrices = true;
+          }
+        }
+
+        let walkAnim = null;
+        for (const group of inst.animationGroups || []) {
+          group.stop();
+          if (spec.usePresetAnim !== false && (!walkAnim || /walk|run|fly|flap/i.test(group.name || ''))) {
+            walkAnim = group;
+          }
+        }
+
+        let bones = null;
+        if (spec.boneRig) {
+          const allTNs = gltfRoot.getChildTransformNodes(false);
+          const suffix = `_${type}_${copyIdx}`;
+          bones = {};
+          for (const [slot, targetName] of Object.entries(spec.boneRig)) {
+            const node = allTNs.find((t) => t.name === `${targetName}${suffix}` || t.name === targetName);
+            if (node && node.rotationQuaternion) {
+              bones[slot] = { node, restQuat: node.rotationQuaternion.clone() };
+            }
+          }
+        }
+
+        // Libera as malhas procedurais antigas mantendo pivôs de cinemática e sombra de contato no chão
+        if (obs.bodyPivot) {
+          this._disposeChildMeshes(obs.bodyPivot);
+          obs.bodyPivot.setEnabled(false);
+        }
+        if (obs.birdPivot) {
+          this._disposeChildMeshes(obs.birdPivot);
+          obs.birdPivot.setEnabled(false);
+        }
+
+        obs.glb = {
+          root: motionPivot,
+          motionPivot,
+          orientPivot,
+          gltfRoot,
+          walkAnim,
+          bones,
+          spec,
+        };
+      });
+
+      if (spec.coiledFileName) {
+        try {
+          const coiledContainer = await LoadAssetContainerAsync(`./models/${spec.coiledFileName}`, this.scene);
+          this._glbContainers.set(`${type}_coiled`, coiledContainer);
+          targets.forEach((obs, copyIdx) => {
+            const cInst = coiledContainer.instantiateModelsToScene(
+              (name) => `${name}_${type}_coiled_${copyIdx}`,
+              false
+            );
+            const coiledPivot = new TransformNode(`${type}CoiledMotion_${copyIdx}`, this.scene);
+            coiledPivot.parent = obs.node;
+
+            const coiledOrient = new TransformNode(`${type}CoiledOrient_${copyIdx}`, this.scene);
+            coiledOrient.parent = coiledPivot;
+            coiledOrient.rotation.y = spec.coiledRotY ?? -Math.PI / 2;
+            coiledOrient.scaling.setAll(spec.coiledScale ?? 1.15);
+
+            const coiledRoot = cInst.rootNodes[0];
+            coiledRoot.parent = coiledOrient;
+
+            obs.node.computeWorldMatrix(true);
+            coiledPivot.computeWorldMatrix(true);
+            coiledOrient.computeWorldMatrix(true);
+            const cb = coiledRoot.getHierarchyBoundingVectors(true);
+            if (Number.isFinite(cb.min.y)) {
+              coiledRoot.position.y -= cb.min.y / (spec.coiledScale ?? 1.15);
+            }
+
+            for (const m of coiledRoot.getChildMeshes(false)) {
+              m.isPickable = false;
+              this._refreshMeshBounds(m, 0.15);
+              if (m.material?.emissiveColor) {
+                m.material.emissiveColor = new Color3(0.06, 0.11, 0.02);
+              }
+              if (m.material?.getActiveTextures) {
+                for (const tex of m.material.getActiveTextures()) {
+                  if (tex && typeof tex.anisotropicFilteringLevel === 'number') {
+                    tex.anisotropicFilteringLevel = 8;
+                  }
+                }
+              }
+            }
+
+            obs.coiledGlb = { root: coiledPivot, motionPivot: coiledPivot, orientPivot: coiledOrient, gltfRoot: coiledRoot };
+            // Por padrão a jararaca começa parada e enrolada (esconde a versão esticada até entrar em perseguição)
+            obs.glb?.root?.setEnabled(false);
+          });
+        } catch (coiledErr) {
+          console.warn(`Falha ao carregar ${spec.coiledFileName}, usando versão alongada:`, coiledErr);
+        }
+      }
+      if (type === 'aranha_armadeira') {
+        const overheadTargets = this.obstacles.filter((o) => o.type === 'porteira' || o.type === 'branch');
+        overheadTargets.forEach((ov, ovIdx) => {
+          if (!ov.webAttach?.spiderAnchor) return;
+          const wInst = container.instantiateModelsToScene(
+            (name) => `${name}_webSpd_${ov.type}_${ovIdx}`,
+            false
+          );
+          const orient = new TransformNode(`webSpdOrient_${ov.type}_${ovIdx}`, this.scene);
+          orient.parent = ov.webAttach.spiderAnchor;
+          orient.rotation.y = -Math.PI / 2;
+          orient.rotation.x = 0.32;
+          orient.scaling.setAll(0.88);
+          const wRoot = wInst.rootNodes[0];
+          wRoot.parent = orient;
+          for (const g of wInst.animationGroups || []) g.stop();
+          for (const mesh of wRoot.getChildMeshes(false)) {
+            mesh.isPickable = false;
+            this._refreshMeshBounds(mesh, 0.20);
+            if (mesh.material?.getActiveTextures) {
+              for (const tex of mesh.material.getActiveTextures()) {
+                if (tex && typeof tex.anisotropicFilteringLevel === 'number') {
+                  tex.anisotropicFilteringLevel = 8;
+                }
+              }
+            }
+          }
+          if (ov.webAttach.fallbackMesh) {
+            this._disposeChildMeshes(ov.webAttach.fallbackMesh);
+            ov.webAttach.fallbackMesh.dispose?.(false, false);
+            ov.webAttach.fallbackMesh = null;
+          }
+        });
+      }
+    } catch (err) {
+      console.warn(`Falha ao carregar ${spec.fileName} (${type}), mantendo animal procedural:`, err);
+    }
+  }
+
+  setPaused(paused) {
+    const nextPaused = Boolean(paused);
+    if (this._isPaused === nextPaused) return;
+    this._isPaused = nextPaused;
+    for (const obs of this.obstacles) {
+      const anim = obs.glb?.walkAnim;
+      if (!anim) continue;
+      if (nextPaused) {
+        if (anim.isPlaying) anim.pause();
+      } else if (obs.active && !obs.smashed && anim.isPaused) {
+        anim.restart();
+      }
+    }
+  }
+
+  _stopGlbAnim(obs) {
+    const anim = obs?.glb?.walkAnim;
+    if (anim && anim.isPlaying) {
+      anim.stop();
+    }
+  }
+
+  _syncGlbAnimalMotion(obs, { yaw = 0, pitch = 0, roll = 0, bobY = 0, animSpeed = 1.2, playAnim = true }) {
+    if (!obs.glb) return;
+    const { motionPivot, walkAnim, spec } = obs.glb;
+    motionPivot.rotation.set(pitch, yaw, roll);
+    motionPivot.position.y = (spec.baseY || 0) + bobY;
+
+    if (!walkAnim) return;
+    if (this._isPaused || !playAnim || obs.smashed) {
+      if (walkAnim.isPlaying) walkAnim.stop();
+      return;
+    }
+    if (!walkAnim.isPlaying) {
+      walkAnim.start(true, animSpeed, walkAnim.from, walkAnim.to, false);
+    } else {
+      walkAnim.speedRatio = animSpeed;
+    }
+  }
+
+  _applyGlbBoneOffset(entry, rx, ry, rz) {
+    if (!entry) return;
+    Quaternion.FromEulerAnglesToRef(rx, ry, rz, this._tmpBoneQuat);
+    entry.restQuat.multiplyToRef(this._tmpBoneQuat, entry.node.rotationQuaternion);
+  }
+
+  _resetGlbBones(obs) {
+    const bones = obs?.glb?.bones;
+    if (!bones) return;
+    for (const entry of Object.values(bones)) {
+      entry.node.rotationQuaternion.copyFrom(entry.restQuat);
+    }
+  }
+
+  _animateGlbQuadrupedBones(obs, { walkPhase = 0, walkAmp = 0.42, kick = 0, headPitch = 0, headYaw = 0, tailWag = 0 }) {
+    const bones = obs?.glb?.bones;
+    if (!bones) return;
+    const sA = Math.sin(walkPhase) * walkAmp;
+    const sB = Math.sin(walkPhase + Math.PI) * walkAmp;
+    // Em burro.glb: +Z gira patas dianteiras p/ trás e traseiras p/ frente
+    this._applyGlbBoneOffset(bones.fl, 0, 0, sA);
+    this._applyGlbBoneOffset(bones.fr, 0, 0, sB);
+    this._applyGlbBoneOffset(bones.bl, 0, 0, kick > 0.05 ? -kick * 0.72 : -sB);
+    this._applyGlbBoneOffset(bones.br, 0, 0, kick > 0.05 ? -kick * 0.64 : -sA);
+    this._applyGlbBoneOffset(bones.head, headYaw, 0, headPitch);
+    this._applyGlbBoneOffset(bones.tail, tailWag, 0, Math.abs(tailWag) * 0.35);
   }
 
   _buildAnimalShadowMat() {
@@ -78,6 +824,21 @@ export class ObstacleManager {
     return mat;
   }
 
+  _addFurStrokes(ctx, size, seedInit, count, lightRgba, darkRgba) {
+    let seed = seedInit;
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+    for (let i = 0; i < count; i++) {
+      const x = rand() * size;
+      const y = rand() * size;
+      const len = 4 + rand() * 10;
+      ctx.fillStyle = rand() > 0.48 ? lightRgba : darkRgba;
+      ctx.fillRect(x, y, len, 1.3);
+    }
+  }
+
   _buildCowHideTexture() {
     const tex = new DynamicTexture('cowHideTex', { width: 512, height: 512 }, this.scene, true);
     const ctx = tex.getContext();
@@ -85,16 +846,16 @@ export class ObstacleManager {
     ctx.fillStyle = '#efe5d2';
     ctx.fillRect(0, 0, 256, 256);
 
+    // Manchas bovinas orgânicas (múltiplos lóbulos sobrepostos em vez de elipses geométricas)
     ctx.fillStyle = '#6c3419';
-    const spots = [
-      [42, 65, 48, 36, 0.3],
-      [155, 48, 52, 32, -0.4],
-      [212, 155, 46, 40, 0.2],
-      [96, 178, 55, 38, -0.25],
-      [18, 210, 34, 28, 0.5],
-      [165, 118, 24, 20, 0.1],
+    const blobs = [
+      [42, 65, 42, 30, 0.3], [68, 78, 28, 22, -0.2], [28, 86, 24, 18, 0.5],
+      [155, 48, 46, 28, -0.4], [182, 64, 30, 22, 0.25], [134, 62, 22, 18, -0.1],
+      [212, 155, 40, 34, 0.2], [192, 174, 28, 22, -0.35],
+      [96, 178, 48, 32, -0.25], [124, 192, 32, 22, 0.3], [74, 194, 24, 18, -0.4],
+      [20, 208, 32, 24, 0.45], [164, 118, 22, 18, 0.15],
     ];
-    for (const [x, y, rx, ry, rot] of spots) {
+    for (const [x, y, rx, ry, rot] of blobs) {
       ctx.save();
       ctx.translate(x, y);
       ctx.rotate(rot);
@@ -104,11 +865,13 @@ export class ObstacleManager {
       ctx.restore();
     }
 
-    // Sombra suave ventral e textura fina de pelo curto
+    this._addFurStrokes(ctx, 256, 2113, 3600, 'rgba(255, 248, 232, 0.13)', 'rgba(52, 24, 10, 0.14)');
+
+    // Sombra suave ventral e brilho dorsal
     const vGrad = ctx.createLinearGradient(0, 0, 0, 256);
-    vGrad.addColorStop(0, 'rgba(255, 250, 240, 0.08)');
-    vGrad.addColorStop(0.75, 'rgba(0, 0, 0, 0)');
-    vGrad.addColorStop(1, 'rgba(65, 38, 18, 0.22)');
+    vGrad.addColorStop(0, 'rgba(255, 250, 240, 0.14)');
+    vGrad.addColorStop(0.68, 'rgba(0, 0, 0, 0)');
+    vGrad.addColorStop(1, 'rgba(65, 38, 18, 0.28)');
     ctx.fillStyle = vGrad;
     ctx.fillRect(0, 0, 256, 256);
     tex.anisotropicFilteringLevel = 4;
@@ -120,20 +883,20 @@ export class ObstacleManager {
     const tex = new DynamicTexture('donkeyHideTex', { width: 512, height: 512 }, this.scene, true);
     const ctx = tex.getContext();
     ctx.scale(2, 2);
-    ctx.fillStyle = '#8b8178';
+    const baseGrad = ctx.createLinearGradient(0, 0, 0, 256);
+    baseGrad.addColorStop(0, '#726960');
+    baseGrad.addColorStop(0.55, '#8c8278');
+    baseGrad.addColorStop(1, '#cfc5b4');
+    ctx.fillStyle = baseGrad;
     ctx.fillRect(0, 0, 256, 256);
 
-    // Barriga mais clara típica de jegue nordestino
-    const belly = ctx.createLinearGradient(0, 128, 0, 256);
-    belly.addColorStop(0, 'rgba(218, 208, 194, 0)');
-    belly.addColorStop(1, 'rgba(218, 208, 194, 0.65)');
-    ctx.fillStyle = belly;
-    ctx.fillRect(0, 128, 256, 128);
+    // Faixa dorsal e cruzeta nos ombros típica do burro nordestino
+    ctx.fillStyle = 'rgba(38, 32, 28, 0.78)';
+    ctx.fillRect(0, 14, 256, 15);
+    ctx.fillRect(108, 0, 16, 138);
 
-    // Faixa dorsal e cruzeta nos ombros
-    ctx.fillStyle = 'rgba(42, 36, 33, 0.85)';
-    ctx.fillRect(0, 18, 256, 16);
-    ctx.fillRect(108, 0, 18, 145);
+    this._addFurStrokes(ctx, 256, 4871, 3800, 'rgba(232, 224, 212, 0.14)', 'rgba(38, 32, 28, 0.15)');
+
     tex.anisotropicFilteringLevel = 4;
     tex.update();
     return tex;
@@ -147,14 +910,13 @@ export class ObstacleManager {
     ctx.fillStyle = '#f2eadc';
     ctx.fillRect(0, 0, 256, 256);
 
-    // Manchas caramelo orgânicas (sem recorte retangular reto)
+    // Manchas caramelo orgânicas compostas
     ctx.fillStyle = '#8f4d24';
     const patches = [
-      [58, 72, 68, 52, -0.25],
-      [44, 184, 62, 48, 0.35],
-      [112, 134, 44, 34, 0.15],
-      [182, 108, 48, 36, 0.32],
-      [212, 206, 36, 26, -0.4],
+      [58, 72, 62, 46, -0.25], [86, 84, 34, 26, 0.2],
+      [44, 184, 56, 42, 0.35], [70, 198, 28, 22, -0.2],
+      [112, 134, 40, 30, 0.15], [182, 108, 44, 32, 0.32], [206, 124, 26, 20, -0.25],
+      [212, 206, 34, 24, -0.4],
     ];
     for (const [x, y, rx, ry, rot] of patches) {
       ctx.save();
@@ -166,14 +928,53 @@ export class ObstacleManager {
       ctx.restore();
     }
 
-    // Sombra ventral suave para dar volume cartoon
+    this._addFurStrokes(ctx, 256, 6199, 3400, 'rgba(255, 250, 240, 0.15)', 'rgba(72, 36, 14, 0.14)');
+
     const vGrad = ctx.createLinearGradient(0, 0, 0, 256);
-    vGrad.addColorStop(0, 'rgba(255, 250, 240, 0.08)');
+    vGrad.addColorStop(0, 'rgba(255, 250, 240, 0.12)');
     vGrad.addColorStop(0.72, 'rgba(0, 0, 0, 0)');
-    vGrad.addColorStop(1, 'rgba(72, 40, 18, 0.22)');
+    vGrad.addColorStop(1, 'rgba(72, 40, 18, 0.26)');
     ctx.fillStyle = vGrad;
     ctx.fillRect(0, 0, 256, 256);
     tex.anisotropicFilteringLevel = 4;
+    tex.update();
+    return tex;
+  }
+
+  _buildCarcaraChestTexture() {
+    // Peito creme com finas barras horizontais marrons (plumagem autêntica do Carcará real!)
+    const tex = new DynamicTexture('carcaraChestTex', { width: 256, height: 256 }, this.scene, true);
+    const ctx = tex.getContext();
+    ctx.fillStyle = '#f2ead8';
+    ctx.fillRect(0, 0, 256, 256);
+    ctx.fillStyle = 'rgba(54, 36, 24, 0.62)';
+    for (let y = 14; y < 256; y += 16) {
+      ctx.fillRect(0, y, 256, 4.5);
+    }
+    this._addFurStrokes(ctx, 256, 9011, 1400, 'rgba(255, 252, 244, 0.18)', 'rgba(42, 28, 18, 0.16)');
+    tex.update();
+    return tex;
+  }
+
+  _buildCarcaraWingTexture() {
+    // Textura de penas sobrepostas marrom-chocolate com bordas sutis mais claras
+    const tex = new DynamicTexture('carcaraWingTex', { width: 256, height: 256 }, this.scene, true);
+    const ctx = tex.getContext();
+    ctx.fillStyle = '#3c2a20';
+    ctx.fillRect(0, 0, 256, 256);
+    for (let row = 0; row < 10; row++) {
+      const y = row * 26;
+      ctx.fillStyle = row % 2 === 0 ? '#2f2018' : '#4a3426';
+      for (let col = 0; col < 8; col++) {
+        const x = col * 34 + (row % 2) * 16;
+        ctx.beginPath();
+        ctx.ellipse(x, y + 12, 18, 10, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(210, 186, 152, 0.22)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+    }
     tex.update();
     return tex;
   }
@@ -191,15 +992,27 @@ export class ObstacleManager {
 
     const cowMat = new StandardMaterial('obsCowHideMat', this.scene);
     cowMat.diffuseTexture = this._buildCowHideTexture();
-    cowMat.specularColor = new Color3(0.06, 0.05, 0.04);
+    cowMat.specularColor = new Color3(0.10, 0.08, 0.06);
+    cowMat.specularPower = 24;
 
     const donkeyMat = new StandardMaterial('obsDonkeyHideMat', this.scene);
     donkeyMat.diffuseTexture = this._buildDonkeyHideTexture();
-    donkeyMat.specularColor = Color3.Black();
+    donkeyMat.specularColor = new Color3(0.07, 0.07, 0.06);
+    donkeyMat.specularPower = 18;
 
     const goatMat = new StandardMaterial('obsGoatHideMat', this.scene);
     goatMat.diffuseTexture = this._buildGoatHideTexture();
-    goatMat.specularColor = Color3.Black();
+    goatMat.specularColor = new Color3(0.08, 0.07, 0.06);
+    goatMat.specularPower = 20;
+
+    const carcaraChestMat = new StandardMaterial('obsCarcaraChestMat', this.scene);
+    carcaraChestMat.diffuseTexture = this._buildCarcaraChestTexture();
+    carcaraChestMat.specularColor = new Color3(0.06, 0.06, 0.05);
+
+    const carcaraWingMat = new StandardMaterial('obsCarcaraWingMat', this.scene);
+    carcaraWingMat.diffuseTexture = this._buildCarcaraWingTexture();
+    carcaraWingMat.specularColor = new Color3(0.10, 0.08, 0.06);
+    carcaraWingMat.specularPower = 22;
 
     const coinMat = new StandardMaterial('collectCoinMat', this.scene);
     coinMat.diffuseColor = new Color3(1.0, 0.82, 0.14);
@@ -229,30 +1042,51 @@ export class ObstacleManager {
       leafLight: makeMat('obsLeafLight', 0.38, 0.58, 0.22),
       dirtBase: makeMat('obsDirtBase', 0.60, 0.37, 0.20),
       cowHide: cowMat,
-      cowPatch: makeMat('obsCowPatch', 0.44, 0.21, 0.10),
-      cowCream: makeMat('obsCowCream', 0.92, 0.86, 0.76),
-      cowMuzzle: makeMat('obsCowMuzzle', 0.82, 0.58, 0.52),
-      horn: makeMat('obsHorn', 0.86, 0.79, 0.64),
-      hoofDark: makeMat('obsHoofDark', 0.16, 0.13, 0.11),
-      eyeDark: makeMat('obsEyeDark', 0.08, 0.06, 0.05, 0, 0.4),
-      eyeWhite: makeMat('obsEyeWhite', 0.98, 0.98, 0.97, 0.04, 0.15),
-      bellGold: makeMat('obsBellGold', 0.92, 0.74, 0.16, 0.12, 0.3),
-      strapRed: makeMat('obsStrapRed', 0.78, 0.16, 0.12),
+      cowPatch: makeMat('obsCowPatch', 0.44, 0.21, 0.10, 0, 0.08),
+      cowCream: makeMat('obsCowCream', 0.92, 0.86, 0.76, 0, 0.06),
+      cowMuzzle: makeMat('obsCowMuzzle', 0.80, 0.54, 0.48, 0, 0.28),
+      earInner: makeMat('obsEarInner', 0.78, 0.54, 0.48, 0, 0.04),
+      horn: makeMat('obsHorn', 0.84, 0.76, 0.60, 0, 0.22),
+      hoofDark: makeMat('obsHoofDark', 0.14, 0.12, 0.10, 0, 0.24),
+      eyeDark: makeMat('obsEyeDark', 0.06, 0.05, 0.04, 0, 0.65),
+      eyeWhite: makeMat('obsEyeWhite', 0.98, 0.98, 0.97, 0.04, 0.18),
+      bellGold: makeMat('obsBellGold', 0.92, 0.74, 0.16, 0.12, 0.35),
+      strapRed: makeMat('obsStrapRed', 0.78, 0.16, 0.12, 0, 0.10),
       donkeyHide: donkeyMat,
-      donkeyPale: makeMat('obsDonkeyPale', 0.82, 0.77, 0.70),
-      donkeyDark: makeMat('obsDonkeyDark', 0.24, 0.20, 0.18),
-      donkeyBlanket: makeMat('obsDonkeyBlanket', 0.72, 0.22, 0.16),
-      donkeySaddle: makeMat('obsDonkeySaddle', 0.62, 0.42, 0.20),
+      donkeyPale: makeMat('obsDonkeyPale', 0.86, 0.81, 0.74, 0, 0.06),
+      donkeyDark: makeMat('obsDonkeyDark', 0.22, 0.18, 0.16, 0, 0.08),
+      donkeyBlanket: makeMat('obsDonkeyBlanket', 0.72, 0.22, 0.16, 0, 0.05),
+      donkeySaddle: makeMat('obsDonkeySaddle', 0.56, 0.36, 0.17, 0, 0.14),
       goatHide: goatMat,
-      goatCaramel: makeMat('obsGoatCaramel', 0.56, 0.30, 0.14),
-      goatMuzzle: makeMat('obsGoatMuzzle', 0.88, 0.80, 0.70),
-      carcaraBrown: makeMat('obsCarcaraBrown', 0.24, 0.17, 0.13),
-      carcaraCap: makeMat('obsCarcaraCap', 0.12, 0.10, 0.09),
-      carcaraFace: makeMat('obsCarcaraFace', 0.90, 0.32, 0.14),
-      carcaraWhite: makeMat('obsCarcaraWhite', 0.94, 0.90, 0.82),
-      carcaraBeak: makeMat('obsCarcaraBeak', 0.92, 0.78, 0.36),
+      goatCaramel: makeMat('obsGoatCaramel', 0.56, 0.30, 0.14, 0, 0.08),
+      goatMuzzle: makeMat('obsGoatMuzzle', 0.88, 0.80, 0.70, 0, 0.12),
+      carcaraBrown: carcaraWingMat,
+      carcaraCap: makeMat('obsCarcaraCap', 0.11, 0.09, 0.08, 0, 0.14),
+      carcaraFace: makeMat('obsCarcaraFace', 0.92, 0.30, 0.12, 0.08, 0.18),
+      carcaraWhite: carcaraChestMat,
+      carcaraBeak: makeMat('obsCarcaraBeak', 0.84, 0.82, 0.68, 0, 0.28),
       coin: coinMat,
       coinRim: makeMat('collectCoinRim', 0.82, 0.56, 0.06, 0.15),
+      puHatStraw: makeMat('puHatStraw', 0.96, 0.89, 0.68, 0.22),
+      puHatBand: makeMat('puHatBand', 0.90, 0.12, 0.16, 0.35),
+      puMagnetRed: makeMat('puMagnetRed', 0.92, 0.14, 0.18, 0.30, 0.25),
+      puMagnetMetal: makeMat('puMagnetMetal', 0.86, 0.92, 0.98, 0.28, 0.4),
+      puMagnetHalo: makeMat('puMagnetHalo', 0.22, 0.72, 1.0, 0.45),
+      puCajuFruit: makeMat('puCajuFruit', 1.0, 0.56, 0.12, 0.35, 0.2),
+      puCajuNut: makeMat('puCajuNut', 0.46, 0.34, 0.22, 0.12),
+      puMilkWhite: makeMat('puMilkWhite', 0.98, 0.98, 0.95, 0.35, 0.25),
+      puMilkLabel: makeMat('puMilkLabel', 0.22, 0.62, 0.95, 0.25),
+      puMountGreen: makeMat('puMountGreen', 0.20, 0.84, 0.42, 0.40),
+      puFruitUmbu: makeMat('puFruitUmbu', 0.62, 0.86, 0.18, 0.28, 0.25),
+      puDendeBottle: makeMat('puDendeBottle', 0.96, 0.32, 0.04, 0.52, 0.45),
+      puDendeFlame: makeMat('puDendeFlame', 1.0, 0.72, 0.08, 0.65),
+      puDendeCork: makeMat('puDendeCork', 0.62, 0.42, 0.22, 0.12),
+      puDoubleJumpCore: makeMat('puDoubleJumpCore', 0.13, 0.83, 0.93, 0.45, 0.3),
+      puDoubleJumpWing: makeMat('puDoubleJumpWing', 0.96, 0.98, 1.0, 0.35),
+      puAcarajeCrust: makeMat('puAcarajeCrust', 0.78, 0.42, 0.10, 0.18, 0.15),
+      puAcarajeVatapa: makeMat('puAcarajeVatapa', 0.96, 0.66, 0.12, 0.28),
+      puAcarajeCaruru: makeMat('puAcarajeCaruru', 0.28, 0.52, 0.12, 0.15),
+      puAcarajePepper: makeMat('puAcarajePepper', 0.92, 0.18, 0.10, 0.35),
       spark: sparkMat,
       dust: dustMat,
     };
@@ -278,6 +1112,10 @@ export class ObstacleManager {
           ...built,
           type,
           active: false,
+          smashed: false,
+          smashLife: 0,
+          smashVel: new Vector3(),
+          smashSpin: new Vector3(),
           nearMissed: false,
           animalReactedNear: false,
           soundPlayed: false,
@@ -325,39 +1163,79 @@ export class ObstacleManager {
           cruiseY: 2.45,
           bankSign: 1,
           pawDustDone: false,
+          chasing: false,
+          chaseTimer: 0,
+          chaseYaw: 0,
+          chaseLungeTimer: 0,
+          chaseDustTimer: 0,
         });
       }
     }
 
-    for (let i = 0; i < 32; i++) {
+    for (let i = 0; i < 48; i++) {
       const root = new TransformNode(`coinRoot_${i}`, this.scene);
       const body = MeshBuilder.CreateCylinder(
         `coinBody_${i}`,
-        { diameter: 0.78, height: 0.13, tessellation: 14 },
+        { diameter: 0.64, height: 0.11, tessellation: 20 },
         this.scene
       );
-      body.material = this._materials.coin;
+      body.material = this._coinEdgeMat;
       body.parent = root;
       body.rotation.x = Math.PI / 2;
 
       const rim = MeshBuilder.CreateTorus(
         `coinRim_${i}`,
-        { diameter: 0.76, thickness: 0.08, tessellation: 14 },
+        { diameter: 0.62, thickness: 0.070, tessellation: 20 },
         this.scene
       );
-      rim.material = this._materials.coinRim;
+      rim.material = this._coinEdgeMat;
       rim.parent = root;
       rim.rotation.x = Math.PI / 2;
 
+      const faceFront = MeshBuilder.CreateDisc(
+        `coinFaceFront_${i}`,
+        { radius: 0.295, tessellation: 20 },
+        this.scene
+      );
+      faceFront.material = this._coinFaceMats.gold;
+      faceFront.parent = root;
+      faceFront.position.z = -0.058;
+
+      const faceBack = MeshBuilder.CreateDisc(
+        `coinFaceBack_${i}`,
+        { radius: 0.295, tessellation: 20 },
+        this.scene
+      );
+      faceBack.material = this._coinFaceMats.gold;
+      faceBack.parent = root;
+      faceBack.position.z = 0.058;
+      faceBack.rotation.y = Math.PI;
+
       body.isPickable = false;
-      body.doNotSyncBoundingInfo = true;
       rim.isPickable = false;
-      rim.doNotSyncBoundingInfo = true;
+      faceFront.isPickable = false;
+      faceBack.isPickable = false;
       root.setEnabled(false);
-      this.coins.push({ node: root, active: false, baseY: 0.85, phase: i * 0.45 });
+      this.coins.push({
+        node: root,
+        faceFront,
+        faceBack,
+        tier: 'gold',
+        value: 1,
+        baseScale: 1.0,
+        active: false,
+        baseY: 0.85,
+        phase: i * 0.45,
+        flyingToBag: false,
+        bagFlightT: 0,
+        bagStartPos: new Vector3(),
+        bagSideOffset: 0,
+        bagPeakH: 1.55,
+        bagTrailTimer: 0,
+      });
     }
 
-    for (let i = 0; i < 24; i++) {
+    for (let i = 0; i < 64; i++) {
       const spark = MeshBuilder.CreatePolyhedron(
         `coinSpark_${i}`,
         { type: 1, size: 0.11 },
@@ -365,7 +1243,6 @@ export class ObstacleManager {
       );
       spark.material = this._materials.spark;
       spark.isPickable = false;
-      spark.doNotSyncBoundingInfo = true;
       spark.setEnabled(false);
       this.coinSparks.push({
         mesh: spark,
@@ -384,7 +1261,6 @@ export class ObstacleManager {
       );
       dust.material = this._materials.dust;
       dust.isPickable = false;
-      dust.doNotSyncBoundingInfo = true;
       dust.setEnabled(false);
       this.dustPuffs.push({
         mesh: dust,
@@ -394,6 +1270,298 @@ export class ObstacleManager {
         vel: new Vector3(),
       });
     }
+
+    for (const spec of POWERUP_POOL_SPEC) {
+      for (let copy = 0; copy < spec.copies; copy++) {
+        const built = this._buildPowerup(spec.type, copy);
+        built.node.setEnabled(false);
+        this.powerups.push({
+          ...built,
+          type: spec.type,
+          active: false,
+          baseY: 1.02,
+          phase: Math.random() * Math.PI * 2,
+          flyingToBag: false,
+          bagFlightT: 0,
+          bagStartPos: new Vector3(),
+        });
+      }
+    }
+  }
+
+  _buildPowerup(type, copy = 0) {
+    const suffix = `${type}_${copy}`;
+    const root = new TransformNode(`powerup_${suffix}`, this.scene);
+    this._addShadow(root, `puSh_${suffix}`, 0.58, 0.58, -0.98);
+
+    const spinRoot = new TransformNode(`puSpin_${suffix}`, this.scene);
+    spinRoot.parent = root;
+
+    if (type === 'shield') {
+      // Chapéu Protetor: chapéu de palha estilizado + anel dourado de escudo
+      const brim = MeshBuilder.CreateCylinder(`puHatBrim_${copy}`, { diameter: 0.96, height: 0.06, tessellation: 14 }, this.scene);
+      brim.material = this._materials.puHatStraw;
+      brim.parent = spinRoot;
+      brim.rotation.x = -0.18;
+
+      const crown = MeshBuilder.CreateCylinder(`puHatCrown_${copy}`, { diameterTop: 0.42, diameterBottom: 0.54, height: 0.28, tessellation: 14 }, this.scene);
+      crown.material = this._materials.puHatStraw;
+      crown.parent = brim;
+      crown.position = new Vector3(0, 0.15, 0);
+
+      const band = MeshBuilder.CreateCylinder(`puHatBandM_${copy}`, { diameter: 0.55, height: 0.07, tessellation: 14 }, this.scene);
+      band.material = this._materials.puHatBand;
+      band.parent = brim;
+      band.position = new Vector3(0, 0.055, 0);
+
+      const halo = MeshBuilder.CreateTorus(`puShieldHalo_${copy}`, { diameter: 1.18, thickness: 0.055, tessellation: 16 }, this.scene);
+      halo.material = this._materials.coin;
+      halo.parent = spinRoot;
+      halo.rotation.x = Math.PI / 2;
+    } else if (type === 'magnet') {
+      // Ímã Sertanejo em U vermelho com pontas metálicas + anel azul
+      const arch = MeshBuilder.CreateTorus(`puMagArch_${copy}`, { diameter: 0.58, thickness: 0.16, tessellation: 14 }, this.scene);
+      arch.material = this._materials.puMagnetRed;
+      arch.parent = spinRoot;
+      arch.scaling = new Vector3(1, 0.65, 1);
+      arch.position = new Vector3(0, -0.12, 0);
+
+      [-0.28, 0.28].forEach((mx, i) => {
+        const arm = MeshBuilder.CreateBox(`puMagArm_${copy}_${i}`, { width: 0.16, height: 0.34, depth: 0.16 }, this.scene);
+        arm.material = this._materials.puMagnetRed;
+        arm.parent = spinRoot;
+        arm.position = new Vector3(mx, 0.08, 0);
+
+        const tip = MeshBuilder.CreateBox(`puMagTip_${copy}_${i}`, { width: 0.17, height: 0.14, depth: 0.17 }, this.scene);
+        tip.material = this._materials.puMagnetMetal;
+        tip.parent = spinRoot;
+        tip.position = new Vector3(mx, 0.28, 0);
+      });
+
+      const halo = MeshBuilder.CreateTorus(`puMagHalo_${copy}`, { diameter: 1.12, thickness: 0.05, tessellation: 16 }, this.scene);
+      halo.material = this._materials.puMagnetHalo;
+      halo.parent = spinRoot;
+      halo.rotation.x = Math.PI / 2;
+    } else if (type === 'milk') {
+      // Garrafa de Leite de Cabra/Vaca fresco do Sertão (dá força para romper barreiras no peito!)
+      const body = MeshBuilder.CreateCylinder(`puMilkBody_${copy}`, { diameterTop: 0.44, diameterBottom: 0.50, height: 0.64, tessellation: 12 }, this.scene);
+      body.material = this._materials.puMilkWhite;
+      body.parent = spinRoot;
+      body.position = new Vector3(0, -0.06, 0);
+
+      const neck = MeshBuilder.CreateCylinder(`puMilkNeck_${copy}`, { diameterTop: 0.22, diameterBottom: 0.40, height: 0.26, tessellation: 10 }, this.scene);
+      neck.material = this._materials.puMilkWhite;
+      neck.parent = spinRoot;
+      neck.position = new Vector3(0, 0.36, 0);
+
+      const cap = MeshBuilder.CreateCylinder(`puMilkCap_${copy}`, { diameter: 0.25, height: 0.10, tessellation: 10 }, this.scene);
+      cap.material = this._materials.puMilkLabel;
+      cap.parent = spinRoot;
+      cap.position = new Vector3(0, 0.52, 0);
+
+      const stripe = MeshBuilder.CreateCylinder(`puMilkLabelM_${copy}`, { diameter: 0.51, height: 0.20, tessellation: 12 }, this.scene);
+      stripe.material = this._materials.puMilkLabel;
+      stripe.parent = spinRoot;
+      stripe.position = new Vector3(0, -0.04, 0);
+
+      const halo = MeshBuilder.CreateTorus(`puMilkHalo_${copy}`, { diameter: 1.18, thickness: 0.055, tessellation: 16 }, this.scene);
+      halo.material = this._materials.puMilkWhite;
+      halo.parent = spinRoot;
+      halo.rotation.x = Math.PI / 2;
+    } else if (type === 'mount') {
+      // Mini Cavalinho/Jumentinho amigo com sela vermelha e anel verde-ouro
+      const body = MeshBuilder.CreateCapsule(`puMntBody_${copy}`, { radius: 0.18, height: 0.72, tessellation: 8 }, this.scene);
+      body.material = this._materials.goatCaramel;
+      body.parent = spinRoot;
+      body.rotation.z = Math.PI / 2;
+
+      const saddle = MeshBuilder.CreateCylinder(`puMntSaddle_${copy}`, { diameter: 0.38, height: 0.24, tessellation: 8 }, this.scene);
+      saddle.material = this._materials.puHatBand;
+      saddle.parent = spinRoot;
+      saddle.rotation.z = Math.PI / 2;
+      saddle.position = new Vector3(0, 0.05, 0);
+
+      const head = MeshBuilder.CreateSphere(`puMntHead_${copy}`, { diameter: 0.28, segments: 7 }, this.scene);
+      head.material = this._materials.goatCaramel;
+      head.parent = spinRoot;
+      head.scaling = new Vector3(1.25, 0.85, 0.82);
+      head.position = new Vector3(0.36, 0.26, 0);
+
+      [-0.08, 0.08].forEach((ez, i) => {
+        const ear = MeshBuilder.CreateCapsule(`puMntEar_${copy}_${i}`, { radius: 0.032, height: 0.18, tessellation: 5 }, this.scene);
+        ear.material = this._materials.goatCaramel;
+        ear.parent = spinRoot;
+        ear.position = new Vector3(0.28, 0.44, ez);
+      });
+
+      const halo = MeshBuilder.CreateTorus(`puMntHalo_${copy}`, { diameter: 1.24, thickness: 0.06, tessellation: 16 }, this.scene);
+      halo.material = this._materials.puMountGreen;
+      halo.parent = spinRoot;
+      halo.rotation.x = Math.PI / 2;
+    } else if (type === 'fruit') {
+      // Fruta do Sertão (Umbu/Manga verde-dourada fresca) — ajuda a subir de nível e acumular escudo
+      const body = MeshBuilder.CreateSphere(`puFruitBody_${copy}`, { diameter: 0.62, segments: 9 }, this.scene);
+      body.material = this._materials.puFruitUmbu;
+      body.parent = spinRoot;
+      body.scaling = new Vector3(0.95, 1.08, 0.95);
+
+      const stem = MeshBuilder.CreateCylinder(`puFruitStem_${copy}`, { diameter: 0.05, height: 0.20, tessellation: 6 }, this.scene);
+      stem.material = this._materials.wood;
+      stem.parent = spinRoot;
+      stem.position = new Vector3(0, 0.36, 0);
+
+      const leaf = MeshBuilder.CreateSphere(`puFruitLeaf_${copy}`, { diameter: 0.28, segments: 6 }, this.scene);
+      leaf.material = this._materials.leafLight;
+      leaf.parent = spinRoot;
+      leaf.scaling = new Vector3(1.3, 0.3, 0.65);
+      leaf.position = new Vector3(0.16, 0.34, 0);
+      leaf.rotation.z = -0.45;
+
+      const halo = MeshBuilder.CreateTorus(`puFruitHalo_${copy}`, { diameter: 0.98, thickness: 0.045, tessellation: 14 }, this.scene);
+      halo.material = this._materials.puMountGreen;
+      halo.parent = spinRoot;
+      halo.rotation.x = Math.PI / 2;
+    } else if (type === 'dende') {
+      // ITEM RARO: Garrafa de Azeite de Dendê luminosa com duplo anel flamejante!
+      const flask = MeshBuilder.CreateSphere(`puDendeBulb_${copy}`, { diameter: 0.64, segments: 10 }, this.scene);
+      flask.material = this._materials.puDendeBottle;
+      flask.parent = spinRoot;
+      flask.scaling = new Vector3(1.0, 1.15, 0.95);
+      flask.position = new Vector3(0, -0.10, 0);
+
+      const neck = MeshBuilder.CreateCylinder(`puDendeNeck_${copy}`, { diameterTop: 0.18, diameterBottom: 0.28, height: 0.34, tessellation: 10 }, this.scene);
+      neck.material = this._materials.puDendeBottle;
+      neck.parent = spinRoot;
+      neck.position = new Vector3(0, 0.34, 0);
+
+      const cork = MeshBuilder.CreateCylinder(`puDendeCork_${copy}`, { diameterTop: 0.22, diameterBottom: 0.17, height: 0.14, tessellation: 8 }, this.scene);
+      cork.material = this._materials.puDendeCork;
+      cork.parent = spinRoot;
+      cork.position = new Vector3(0, 0.56, 0);
+
+      const haloA = MeshBuilder.CreateTorus(`puDendeHaloA_${copy}`, { diameter: 1.32, thickness: 0.065, tessellation: 18 }, this.scene);
+      haloA.material = this._materials.puDendeFlame;
+      haloA.parent = spinRoot;
+      haloA.rotation.x = Math.PI / 2;
+
+      const haloB = MeshBuilder.CreateTorus(`puDendeHaloB_${copy}`, { diameter: 1.24, thickness: 0.05, tessellation: 18 }, this.scene);
+      haloB.material = this._materials.puDendeBottle;
+      haloB.parent = spinRoot;
+      haloB.rotation.z = Math.PI / 3;
+    } else if (type === 'turbo') {
+      // Caju Turbo 2x: fruta laranja-ouro luminosa + castanha no topo + folha + anel dourado
+      const fruit = MeshBuilder.CreateCapsule(`puCajuBody_${copy}`, { radius: 0.26, height: 0.72, tessellation: 10 }, this.scene);
+      fruit.material = this._materials.puCajuFruit;
+      fruit.parent = spinRoot;
+      fruit.scaling = new Vector3(1.0, 1.05, 0.92);
+      fruit.position = new Vector3(0, -0.05, 0);
+
+      const nut = MeshBuilder.CreateSphere(`puCajuNutM_${copy}`, { diameter: 0.28, segments: 8 }, this.scene);
+      nut.material = this._materials.puCajuNut;
+      nut.parent = spinRoot;
+      nut.scaling = new Vector3(0.85, 1.15, 0.8);
+      nut.position = new Vector3(0.06, 0.36, 0);
+      nut.rotation.z = -0.35;
+
+      const leaf = MeshBuilder.CreateSphere(`puCajuLeaf_${copy}`, { diameter: 0.26, segments: 6 }, this.scene);
+      leaf.material = this._materials.leafLight;
+      leaf.parent = spinRoot;
+      leaf.scaling = new Vector3(1.3, 0.35, 0.65);
+      leaf.position = new Vector3(-0.18, 0.26, 0);
+      leaf.rotation.z = 0.45;
+
+      const halo = MeshBuilder.CreateTorus(`puCajuHalo_${copy}`, { diameter: 1.14, thickness: 0.055, tessellation: 16 }, this.scene);
+      halo.material = this._materials.coin;
+      halo.parent = spinRoot;
+      halo.rotation.x = Math.PI / 2;
+    } else if (type === 'doubleJump') {
+      // Pulo Duplo: emblema ciano luminoso com duas setas/asas para cima + aro duplo
+      const core = MeshBuilder.CreateSphere(`puDJCore_${copy}`, { diameter: 0.44, segments: 10 }, this.scene);
+      core.material = this._materials.puDoubleJumpCore;
+      core.parent = spinRoot;
+
+      const arrowTop = MeshBuilder.CreateCylinder(`puDJTop_${copy}`, { diameterTop: 0.02, diameterBottom: 0.44, height: 0.32, tessellation: 8 }, this.scene);
+      arrowTop.material = this._materials.puDoubleJumpWing;
+      arrowTop.parent = spinRoot;
+      arrowTop.position.y = 0.28;
+
+      const arrowBot = MeshBuilder.CreateCylinder(`puDJBot_${copy}`, { diameterTop: 0.02, diameterBottom: 0.38, height: 0.28, tessellation: 8 }, this.scene);
+      arrowBot.material = this._materials.puDoubleJumpWing;
+      arrowBot.parent = spinRoot;
+      arrowBot.position.y = 0.05;
+
+      const wingL = MeshBuilder.CreateBox(`puDJWingL_${copy}`, { width: 0.34, height: 0.10, depth: 0.08 }, this.scene);
+      wingL.material = this._materials.puDoubleJumpWing;
+      wingL.parent = spinRoot;
+      wingL.position = new Vector3(-0.34, 0.06, 0);
+      wingL.rotation.z = 0.38;
+
+      const wingR = MeshBuilder.CreateBox(`puDJWingR_${copy}`, { width: 0.34, height: 0.10, depth: 0.08 }, this.scene);
+      wingR.material = this._materials.puDoubleJumpWing;
+      wingR.parent = spinRoot;
+      wingR.position = new Vector3(0.34, 0.06, 0);
+      wingR.rotation.z = -0.38;
+
+      const halo = MeshBuilder.CreateTorus(`puDJHalo_${copy}`, { diameter: 1.18, thickness: 0.055, tessellation: 16 }, this.scene);
+      halo.material = this._materials.puDoubleJumpCore;
+      halo.parent = spinRoot;
+      halo.rotation.x = Math.PI / 2;
+    } else if (type === 'acaraje') {
+      // Acarajé: bolinho dourado-crocante de feijão-fradinho aberto com vatapá, caruru e pimenta + aro energético
+      const crust = MeshBuilder.CreateSphere(`puAcarajeCrust_${copy}`, { diameter: 0.62, segments: 12 }, this.scene);
+      crust.material = this._materials.puAcarajeCrust;
+      crust.parent = spinRoot;
+      crust.scaling = new Vector3(1.16, 0.78, 0.92);
+
+      const vatapa = MeshBuilder.CreateSphere(`puAcarajeVatapa_${copy}`, { diameter: 0.42, segments: 10 }, this.scene);
+      vatapa.material = this._materials.puAcarajeVatapa;
+      vatapa.parent = spinRoot;
+      vatapa.scaling = new Vector3(1.08, 0.52, 0.84);
+      vatapa.position = new Vector3(0, 0.12, 0.10);
+
+      const caruru = MeshBuilder.CreateSphere(`puAcarajeCaruru_${copy}`, { diameter: 0.28, segments: 8 }, this.scene);
+      caruru.material = this._materials.puAcarajeCaruru;
+      caruru.parent = spinRoot;
+      caruru.scaling = new Vector3(1.0, 0.55, 0.8);
+      caruru.position = new Vector3(-0.08, 0.20, 0.12);
+
+      const pepper = MeshBuilder.CreateSphere(`puAcarajePepper_${copy}`, { diameter: 0.18, segments: 8 }, this.scene);
+      pepper.material = this._materials.puAcarajePepper;
+      pepper.parent = spinRoot;
+      pepper.position = new Vector3(0.11, 0.22, 0.14);
+
+      const halo = MeshBuilder.CreateTorus(`puAcarajeHalo_${copy}`, { diameter: 1.16, thickness: 0.055, tessellation: 16 }, this.scene);
+      halo.material = this._materials.puDendeFlame;
+      halo.parent = spinRoot;
+      halo.rotation.x = Math.PI / 2;
+    } else if (type === 'dog') {
+      // Boca-preta-sertanejo: emblema âmbar com osso branco para chamar o cão amigo na estrada
+      const badge = MeshBuilder.CreateSphere(`puDogBadge_${copy}`, { diameter: 0.56, segments: 10 }, this.scene);
+      badge.material = this._materials.puAcarajeVatapa;
+      badge.parent = spinRoot;
+
+      const boneBar = MeshBuilder.CreateCylinder(`puDogBoneBar_${copy}`, { diameter: 0.14, height: 0.54, tessellation: 8 }, this.scene);
+      boneBar.material = this._materials.puMilkWhite;
+      boneBar.parent = spinRoot;
+      boneBar.rotation.z = Math.PI / 2;
+
+      [-0.25, 0.25].forEach((bx, bi) => {
+        [-0.07, 0.07].forEach((by, bj) => {
+          const knob = MeshBuilder.CreateSphere(`puDogBoneKnob_${copy}_${bi}_${bj}`, { diameter: 0.16, segments: 6 }, this.scene);
+          knob.material = this._materials.puMilkWhite;
+          knob.parent = spinRoot;
+          knob.position = new Vector3(bx, by, 0);
+        });
+      });
+
+      const halo = MeshBuilder.CreateTorus(`puDogHalo_${copy}`, { diameter: 1.20, thickness: 0.055, tessellation: 16 }, this.scene);
+      halo.material = this._materials.puDendeFlame;
+      halo.parent = spinRoot;
+      halo.rotation.x = Math.PI / 2;
+    }
+
+    this._optimizeAnimalMeshes(root);
+    return { node: root, spinRoot };
   }
 
   _buildObstacleByType(type, idx) {
@@ -418,9 +1586,292 @@ export class ObstacleManager {
         return this._buildBranch(idx);
       case 'carcara_swoop':
         return this._buildCarcaraSwoop(idx);
+      case 'jararaca':
+        return this._buildJararaca(idx);
+      case 'escorpiao':
+        return this._buildScorpion(idx);
+      case 'enxame_abelhas':
+        return this._buildBeeSwarm(idx);
+      case 'aranha_armadeira':
+        return this._buildSpider(idx);
+      case 'cascavel':
+        return this._buildCascavel(idx);
+      case 'jumento_branco':
+        return this._buildDonkey(idx);
       default:
         return this._buildRock(idx);
     }
+  }
+
+  _buildJararaca(idx) {
+    const root = new TransformNode(`jararacaObs_${idx}`, this.scene);
+    this._addShadow(root, `snkSh_${idx}`, 0.72, 0.72);
+
+    // Anel sutil de alerta amarelo-avermelhado no chão para destacar a jararaca da terra marrom
+    const ringMat = new StandardMaterial(`snkWarnMat_${idx}`, this.scene);
+    ringMat.diffuseColor = new Color3(0.98, 0.84, 0.14);
+    ringMat.emissiveColor = new Color3(0.86, 0.34, 0.04);
+    ringMat.specularColor = Color3.Black();
+    ringMat.alpha = 0.72;
+    const dangerRing = MeshBuilder.CreateTorus(
+      `snkWarnRing_${idx}`,
+      { diameter: 1.52, thickness: 0.06, tessellation: 18 },
+      this.scene
+    );
+    dangerRing.material = ringMat;
+    dangerRing.parent = root;
+    dangerRing.position = new Vector3(0, 0.032, 0);
+    dangerRing.isPickable = false;
+
+    // Fallback procedural simples (ocultado quando jararaca.glb / jararaca_enrolada.glb carrega)
+    const bodyPivot = new TransformNode(`jararacaBody_${idx}`, this.scene);
+    bodyPivot.parent = root;
+    bodyPivot.position = new Vector3(0, 0.16, 0);
+
+    const body = MeshBuilder.CreateCapsule(`jararacaSeg_${idx}`, { radius: 0.12, height: 1.9, tessellation: 8 }, this.scene);
+    body.material = this._materials.leafLight;
+    body.parent = bodyPivot;
+    body.rotation.x = Math.PI / 2;
+
+    const head = MeshBuilder.CreateSphere(`jararacaHead_${idx}`, { diameter: 0.34, segments: 7 }, this.scene);
+    head.material = this._materials.puFruitUmbu;
+    head.parent = bodyPivot;
+    head.scaling = new Vector3(1.1, 0.72, 1.3);
+    head.position = new Vector3(0, 0.24, -0.88);
+
+    this._optimizeAnimalMeshes(root);
+    return { node: root, bodyPivot, dangerRing };
+  }
+
+  _buildBeeSwarm(idx) {
+    const root = new TransformNode(`beeSwarmObs_${idx}`, this.scene);
+    this._addShadow(root, `beeSh_${idx}`, 1.45, 1.45);
+
+    // Anel sutil amarelo-ouro no chão marcando a zona do enxame aéreo
+    const ringMat = new StandardMaterial(`beeWarnMat_${idx}`, this.scene);
+    ringMat.diffuseColor = new Color3(1.0, 0.80, 0.12);
+    ringMat.emissiveColor = new Color3(0.82, 0.46, 0.04);
+    ringMat.specularColor = Color3.Black();
+    ringMat.alpha = 0.62;
+    const dangerRing = MeshBuilder.CreateTorus(
+      `beeWarnRing_${idx}`,
+      { diameter: 1.68, thickness: 0.055, tessellation: 18 },
+      this.scene
+    );
+    dangerRing.material = ringMat;
+    dangerRing.parent = root;
+    dangerRing.position = new Vector3(0, 0.032, 0);
+    dangerRing.isPickable = false;
+
+    // Fallback procedural de 100 abelhinhas (ocultado quando abelha.glb carrega)
+    const bodyPivot = new TransformNode(`beeSwarmBody_${idx}`, this.scene);
+    bodyPivot.parent = root;
+
+    const procBees = [];
+    for (let b = 0; b < 100; b++) {
+      const bp = new TransformNode(`beeProc_${idx}_${b}`, this.scene);
+      bp.parent = bodyPivot;
+      const ga = b * 2.399963;
+      const rad = Math.sqrt((b + 0.5) / 100);
+      const bx = Math.cos(ga) * rad * 0.92;
+      const by = 2.05 + ((b * 7) % 15) * 0.075;
+      const bz = Math.sin(ga) * rad * 0.72;
+      bp.position.set(bx, by, bz);
+      const body = MeshBuilder.CreateSphere(`beeProcBody_${idx}_${b}`, { diameter: 0.09, segments: 4 }, this.scene);
+      body.material = this._materials.bellGold;
+      body.parent = bp;
+      body.scaling.set(0.9, 0.9, 1.4);
+      procBees.push({ pivot: bp, baseX: bx, baseY: by, baseZ: bz, phase: b * 1.1, speed: 8.2 + (b % 4) });
+    }
+
+    this._optimizeAnimalMeshes(root);
+    return { node: root, bodyPivot, procBees, dangerRing };
+  }
+
+  _buildSpider(idx) {
+    const root = new TransformNode(`spiderObs_${idx}`, this.scene);
+    this._addShadow(root, `spdSh_${idx}`, 0.85, 0.85);
+
+    // Anel sutil vermelho-âmbar no chão destacando a aranha armadeira
+    const ringMat = new StandardMaterial(`spdWarnMat_${idx}`, this.scene);
+    ringMat.diffuseColor = new Color3(0.96, 0.34, 0.14);
+    ringMat.emissiveColor = new Color3(0.84, 0.18, 0.04);
+    ringMat.specularColor = Color3.Black();
+    ringMat.alpha = 0.70;
+    const dangerRing = MeshBuilder.CreateTorus(
+      `spdWarnRing_${idx}`,
+      { diameter: 1.56, thickness: 0.058, tessellation: 18 },
+      this.scene
+    );
+    dangerRing.material = ringMat;
+    dangerRing.parent = root;
+    dangerRing.position = new Vector3(0, 0.032, 0);
+    dangerRing.isPickable = false;
+
+    // Fallback procedural simples (ocultado quando aranha_armadeira.glb carrega)
+    const bodyPivot = new TransformNode(`spiderBody_${idx}`, this.scene);
+    bodyPivot.parent = root;
+    bodyPivot.position = new Vector3(0, 0.28, 0);
+
+    const torso = MeshBuilder.CreateSphere(`spiderTorso_${idx}`, { diameter: 0.48, segments: 7 }, this.scene);
+    torso.material = this._materials.goatCaramel;
+    torso.parent = bodyPivot;
+    torso.scaling = new Vector3(1.1, 0.75, 1.3);
+
+    this._optimizeAnimalMeshes(root);
+    return { node: root, bodyPivot, dangerRing };
+  }
+
+  _buildScorpion(idx) {
+    const root = new TransformNode(`scorpionObs_${idx}`, this.scene);
+    this._addShadow(root, `scpSh_${idx}`, 0.80, 0.80);
+
+    // Anel sutil de alerta âmbar no chão para destacar o escorpião amarelo
+    const ringMat = new StandardMaterial(`scpWarnMat_${idx}`, this.scene);
+    ringMat.diffuseColor = new Color3(1.0, 0.72, 0.10);
+    ringMat.emissiveColor = new Color3(0.92, 0.38, 0.04);
+    ringMat.specularColor = Color3.Black();
+    ringMat.alpha = 0.72;
+    const dangerRing = MeshBuilder.CreateTorus(
+      `scpWarnRing_${idx}`,
+      { diameter: 1.56, thickness: 0.06, tessellation: 18 },
+      this.scene
+    );
+    dangerRing.material = ringMat;
+    dangerRing.parent = root;
+    dangerRing.position = new Vector3(0, 0.032, 0);
+    dangerRing.isPickable = false;
+
+    // Fallback procedural simples (ocultado quando escorpiao.glb carrega)
+    const bodyPivot = new TransformNode(`scorpionBody_${idx}`, this.scene);
+    bodyPivot.parent = root;
+    bodyPivot.position = new Vector3(0, 0.24, 0);
+
+    const torso = MeshBuilder.CreateSphere(`scorpionTorso_${idx}`, { diameter: 0.54, segments: 7 }, this.scene);
+    torso.material = this._materials.bellGold;
+    torso.parent = bodyPivot;
+    torso.scaling = new Vector3(1.0, 0.55, 1.35);
+
+    const tail = MeshBuilder.CreateCylinder(`scorpionTail_${idx}`, { diameter: 0.14, height: 0.75, tessellation: 8 }, this.scene);
+    tail.material = this._materials.bellGold;
+    tail.parent = bodyPivot;
+    tail.position = new Vector3(0, 0.42, 0.16);
+    tail.rotation.x = -0.35;
+
+    this._optimizeAnimalMeshes(root);
+    return { node: root, bodyPivot, dangerRing };
+  }
+
+  _buildBeeSwarm(idx) {
+    const root = new TransformNode(`beeSwarmObs_${idx}`, this.scene);
+    this._addShadow(root, `beeSh_${idx}`, 1.45, 1.45);
+
+    // Anel sutil amarelo-ouro no chão marcando a zona do enxame aéreo
+    const ringMat = new StandardMaterial(`beeWarnMat_${idx}`, this.scene);
+    ringMat.diffuseColor = new Color3(1.0, 0.80, 0.12);
+    ringMat.emissiveColor = new Color3(0.82, 0.46, 0.04);
+    ringMat.specularColor = Color3.Black();
+    ringMat.alpha = 0.62;
+    const dangerRing = MeshBuilder.CreateTorus(
+      `beeWarnRing_${idx}`,
+      { diameter: 1.68, thickness: 0.055, tessellation: 18 },
+      this.scene
+    );
+    dangerRing.material = ringMat;
+    dangerRing.parent = root;
+    dangerRing.position = new Vector3(0, 0.032, 0);
+    dangerRing.isPickable = false;
+
+    // Fallback procedural de 100 abelhinhas (ocultado quando abelha.glb carrega)
+    const bodyPivot = new TransformNode(`beeSwarmBody_${idx}`, this.scene);
+    bodyPivot.parent = root;
+
+    const procBees = [];
+    for (let b = 0; b < 100; b++) {
+      const bp = new TransformNode(`beeProc_${idx}_${b}`, this.scene);
+      bp.parent = bodyPivot;
+      const ga = b * 2.399963;
+      const rad = Math.sqrt((b + 0.5) / 100);
+      const bx = Math.cos(ga) * rad * 0.92;
+      const by = 2.05 + ((b * 7) % 15) * 0.075;
+      const bz = Math.sin(ga) * rad * 0.72;
+      bp.position.set(bx, by, bz);
+      const body = MeshBuilder.CreateSphere(`beeProcBody_${idx}_${b}`, { diameter: 0.09, segments: 4 }, this.scene);
+      body.material = this._materials.bellGold;
+      body.parent = bp;
+      body.scaling.set(0.9, 0.9, 1.4);
+      procBees.push({ pivot: bp, baseX: bx, baseY: by, baseZ: bz, phase: b * 1.1, speed: 8.2 + (b % 4) });
+    }
+
+    this._optimizeAnimalMeshes(root);
+    return { node: root, bodyPivot, procBees, dangerRing };
+  }
+
+  _buildSpider(idx) {
+    const root = new TransformNode(`spiderObs_${idx}`, this.scene);
+    this._addShadow(root, `spdSh_${idx}`, 0.85, 0.85);
+
+    // Anel sutil vermelho-âmbar no chão destacando a aranha armadeira
+    const ringMat = new StandardMaterial(`spdWarnMat_${idx}`, this.scene);
+    ringMat.diffuseColor = new Color3(0.96, 0.34, 0.14);
+    ringMat.emissiveColor = new Color3(0.84, 0.18, 0.04);
+    ringMat.specularColor = Color3.Black();
+    ringMat.alpha = 0.70;
+    const dangerRing = MeshBuilder.CreateTorus(
+      `spdWarnRing_${idx}`,
+      { diameter: 1.56, thickness: 0.058, tessellation: 18 },
+      this.scene
+    );
+    dangerRing.material = ringMat;
+    dangerRing.parent = root;
+    dangerRing.position = new Vector3(0, 0.032, 0);
+    dangerRing.isPickable = false;
+
+    // Fallback procedural simples (ocultado quando aranha_armadeira.glb carrega)
+    const bodyPivot = new TransformNode(`spiderBody_${idx}`, this.scene);
+    bodyPivot.parent = root;
+    bodyPivot.position = new Vector3(0, 0.28, 0);
+
+    const torso = MeshBuilder.CreateSphere(`spiderTorso_${idx}`, { diameter: 0.48, segments: 7 }, this.scene);
+    torso.material = this._materials.goatCaramel;
+    torso.parent = bodyPivot;
+    torso.scaling = new Vector3(1.1, 0.75, 1.3);
+
+    this._optimizeAnimalMeshes(root);
+    return { node: root, bodyPivot, dangerRing };
+  }
+
+  _buildCascavel(idx) {
+    const root = new TransformNode(`cascavelObs_${idx}`, this.scene);
+    this._addShadow(root, `casSh_${idx}`, 0.85, 0.85);
+
+    // Anel sutil bege-dourado no chão destacando a cascavel e seu guizo erguido
+    const ringMat = new StandardMaterial(`casWarnMat_${idx}`, this.scene);
+    ringMat.diffuseColor = new Color3(0.98, 0.78, 0.24);
+    ringMat.emissiveColor = new Color3(0.86, 0.44, 0.06);
+    ringMat.specularColor = Color3.Black();
+    ringMat.alpha = 0.72;
+    const dangerRing = MeshBuilder.CreateTorus(
+      `casWarnRing_${idx}`,
+      { diameter: 1.62, thickness: 0.058, tessellation: 18 },
+      this.scene
+    );
+    dangerRing.material = ringMat;
+    dangerRing.parent = root;
+    dangerRing.position = new Vector3(0, 0.032, 0);
+    dangerRing.isPickable = false;
+
+    // Fallback procedural simples (ocultado quando cascavel.glb carrega)
+    const bodyPivot = new TransformNode(`cascavelBody_${idx}`, this.scene);
+    bodyPivot.parent = root;
+    bodyPivot.position = new Vector3(0, 0.14, 0);
+
+    const coil = MeshBuilder.CreateTorus(`cascavelCoil_${idx}`, { diameter: 0.82, thickness: 0.18, tessellation: 12 }, this.scene);
+    coil.material = this._materials.goatMuzzle;
+    coil.parent = bodyPivot;
+
+    this._optimizeAnimalMeshes(root);
+    return { node: root, bodyPivot, dangerRing };
   }
 
   _addGroundMound(parent, name, x, z, radiusX, radiusZ, height = 0.08) {
@@ -604,14 +2055,25 @@ export class ObstacleManager {
     return { node: root };
   }
 
-  _buildArticulatedLeg(parent, name, pos, upperMat, hoofMat, upperH, lowerH, rTop, rMid, rHoof) {
+  _buildArticulatedLeg(parent, name, pos, upperMat, hoofMat, upperH, lowerH, rTop, rMid, rHoof, isBack = false) {
     const hipPivot = new TransformNode(`${name}_hip`, this.scene);
     hipPivot.parent = parent;
     hipPivot.position = pos;
 
+    // Ombro/coxa musculosa conectando suavemente a perna ao tronco (remove o aspecto de cilindro solto)
+    const haunch = MeshBuilder.CreateSphere(
+      `${name}_haunch`,
+      { diameter: rTop * (isBack ? 2.85 : 2.35), segments: 7 },
+      this.scene
+    );
+    haunch.material = upperMat;
+    haunch.parent = hipPivot;
+    haunch.scaling = new Vector3(0.78, 1.18, isBack ? 1.22 : 1.0);
+    haunch.position = new Vector3(0, -upperH * 0.18, isBack ? 0.03 : -0.02);
+
     const upper = MeshBuilder.CreateCylinder(
       `${name}_up`,
-      { diameterTop: rTop * 2, diameterBottom: rMid * 2, height: upperH, tessellation: 7 },
+      { diameterTop: rTop * 2.05, diameterBottom: rMid * 2, height: upperH, tessellation: 8 },
       this.scene
     );
     upper.material = upperMat;
@@ -622,18 +2084,37 @@ export class ObstacleManager {
     kneePivot.parent = hipPivot;
     kneePivot.position = new Vector3(0, -upperH * 0.94, 0);
 
+    // Articulação anatômica de joelho/jarrete
+    const joint = MeshBuilder.CreateSphere(
+      `${name}_joint`,
+      { diameter: rMid * 2.15, segments: 6 },
+      this.scene
+    );
+    joint.material = upperMat;
+    joint.parent = kneePivot;
+
     const lower = MeshBuilder.CreateCylinder(
       `${name}_lo`,
-      { diameterTop: rMid * 1.85, diameterBottom: rHoof * 1.65, height: lowerH, tessellation: 7 },
+      { diameterTop: rMid * 1.85, diameterBottom: rHoof * 1.65, height: lowerH, tessellation: 8 },
       this.scene
     );
     lower.material = upperMat;
     lower.parent = kneePivot;
     lower.position = new Vector3(0, -lowerH * 0.46, 0);
 
+    // Boleto sutil acima do casco
+    const fetlock = MeshBuilder.CreateSphere(
+      `${name}_fetlock`,
+      { diameter: rHoof * 1.95, segments: 5 },
+      this.scene
+    );
+    fetlock.material = upperMat;
+    fetlock.parent = kneePivot;
+    fetlock.position = new Vector3(0, -lowerH + 0.08, 0.01);
+
     const hoof = MeshBuilder.CreateCylinder(
       `${name}_hoof`,
-      { diameterTop: rHoof * 1.7, diameterBottom: rHoof * 2.1, height: 0.09, tessellation: 7 },
+      { diameterTop: rHoof * 1.7, diameterBottom: rHoof * 2.15, height: 0.095, tessellation: 8 },
       this.scene
     );
     hoof.material = hoofMat;
@@ -688,12 +2169,12 @@ export class ObstacleManager {
     udder.parent = bodyPivot;
     udder.position = new Vector3(0, -0.40, 0.34);
 
-    // 4 pernas articuladas
+    // 4 pernas articuladas com ombros/coxas anatômicos
     const legs = {
-      fl: this._buildArticulatedLeg(bodyPivot, `cowLegFL_${idx}`, new Vector3(0.24, -0.22, -0.48), this._materials.cowCream, this._materials.hoofDark, 0.38, 0.36, 0.11, 0.075, 0.065),
-      fr: this._buildArticulatedLeg(bodyPivot, `cowLegFR_${idx}`, new Vector3(-0.24, -0.22, -0.48), this._materials.cowCream, this._materials.hoofDark, 0.38, 0.36, 0.11, 0.075, 0.065),
-      bl: this._buildArticulatedLeg(bodyPivot, `cowLegBL_${idx}`, new Vector3(0.24, -0.20, 0.50), this._materials.cowCream, this._materials.hoofDark, 0.40, 0.36, 0.125, 0.078, 0.065),
-      br: this._buildArticulatedLeg(bodyPivot, `cowLegBR_${idx}`, new Vector3(-0.24, -0.20, 0.50), this._materials.cowCream, this._materials.hoofDark, 0.40, 0.36, 0.125, 0.078, 0.065),
+      fl: this._buildArticulatedLeg(bodyPivot, `cowLegFL_${idx}`, new Vector3(0.24, -0.22, -0.48), this._materials.cowCream, this._materials.hoofDark, 0.38, 0.36, 0.11, 0.075, 0.065, false),
+      fr: this._buildArticulatedLeg(bodyPivot, `cowLegFR_${idx}`, new Vector3(-0.24, -0.22, -0.48), this._materials.cowCream, this._materials.hoofDark, 0.38, 0.36, 0.11, 0.075, 0.065, false),
+      bl: this._buildArticulatedLeg(bodyPivot, `cowLegBL_${idx}`, new Vector3(0.24, -0.20, 0.50), this._materials.cowCream, this._materials.hoofDark, 0.40, 0.36, 0.125, 0.078, 0.065, true),
+      br: this._buildArticulatedLeg(bodyPivot, `cowLegBR_${idx}`, new Vector3(-0.24, -0.20, 0.50), this._materials.cowCream, this._materials.hoofDark, 0.40, 0.36, 0.125, 0.078, 0.065, true),
     };
 
     // Pescoço e cabeça esculpida com focinho arredondado, mandíbula (mastigação), olhos expressivos e orelhas com pivô na raiz
@@ -753,26 +2234,34 @@ export class ObstacleManager {
     const eyeL = this._buildExpressiveEye(headPivot, `cowEyeL_${idx}`, new Vector3(0.175, 0.135, -0.255), 0.042, 1);
     const eyeR = this._buildExpressiveEye(headPivot, `cowEyeR_${idx}`, new Vector3(-0.175, 0.135, -0.255), 0.042, -1);
 
-    // Orelhas com pivô na raiz da cabeça
+    // Orelhas caídas compridas com interior rosado e pivô na raiz da cabeça
     const earPivotL = new TransformNode(`cowEarPivL_${idx}`, this.scene);
     earPivotL.parent = headPivot;
     earPivotL.position = new Vector3(0.18, 0.10, -0.07);
-    const earL = MeshBuilder.CreateSphere(`cowEarL_${idx}`, { diameter: 0.24, segments: 6 }, this.scene);
+    const earL = MeshBuilder.CreateSphere(`cowEarL_${idx}`, { diameter: 0.26, segments: 7 }, this.scene);
     earL.material = this._materials.cowPatch;
     earL.parent = earPivotL;
-    earL.scaling = new Vector3(1.15, 0.35, 0.65);
-    earL.position = new Vector3(0.11, -0.04, 0);
+    earL.scaling = new Vector3(1.22, 0.34, 0.65);
+    earL.position = new Vector3(0.12, -0.04, 0);
     earL.rotation.z = -0.35;
+    const earLIn = MeshBuilder.CreateSphere(`cowEarLIn_${idx}`, { diameter: 0.18, segments: 5 }, this.scene);
+    earLIn.material = this._materials.earInner;
+    earLIn.parent = earL;
+    earLIn.position = new Vector3(0.02, -0.02, -0.05);
 
     const earPivotR = new TransformNode(`cowEarPivR_${idx}`, this.scene);
     earPivotR.parent = headPivot;
     earPivotR.position = new Vector3(-0.18, 0.10, -0.07);
-    const earR = MeshBuilder.CreateSphere(`cowEarR_${idx}`, { diameter: 0.24, segments: 6 }, this.scene);
+    const earR = MeshBuilder.CreateSphere(`cowEarR_${idx}`, { diameter: 0.26, segments: 7 }, this.scene);
     earR.material = this._materials.cowPatch;
     earR.parent = earPivotR;
-    earR.scaling = new Vector3(1.15, 0.35, 0.65);
-    earR.position = new Vector3(-0.11, -0.04, 0);
+    earR.scaling = new Vector3(1.22, 0.34, 0.65);
+    earR.position = new Vector3(-0.12, -0.04, 0);
     earR.rotation.z = 0.35;
+    const earRIn = MeshBuilder.CreateSphere(`cowEarRIn_${idx}`, { diameter: 0.18, segments: 5 }, this.scene);
+    earRIn.material = this._materials.earInner;
+    earRIn.parent = earR;
+    earRIn.position = new Vector3(-0.02, -0.02, -0.05);
 
     // Coleira vermelha + chocalho oscilante acompanhando pescoço/peito
     const collar = MeshBuilder.CreateTorus(`cowCollar_${idx}`, { diameter: 0.52, thickness: 0.065, tessellation: 10 }, this.scene);
@@ -846,73 +2335,98 @@ export class ObstacleManager {
     });
 
     const legs = {
-      fl: this._buildArticulatedLeg(bodyPivot, `dnkLegFL_${idx}`, new Vector3(0.18, -0.18, -0.40), this._materials.donkeyHide, this._materials.hoofDark, 0.34, 0.34, 0.085, 0.058, 0.052),
-      fr: this._buildArticulatedLeg(bodyPivot, `dnkLegFR_${idx}`, new Vector3(-0.18, -0.18, -0.40), this._materials.donkeyHide, this._materials.hoofDark, 0.34, 0.34, 0.085, 0.058, 0.052),
-      bl: this._buildArticulatedLeg(bodyPivot, `dnkLegBL_${idx}`, new Vector3(0.18, -0.18, 0.42), this._materials.donkeyHide, this._materials.hoofDark, 0.35, 0.33, 0.098, 0.06, 0.052),
-      br: this._buildArticulatedLeg(bodyPivot, `dnkLegBR_${idx}`, new Vector3(-0.18, -0.18, 0.42), this._materials.donkeyHide, this._materials.hoofDark, 0.35, 0.33, 0.098, 0.06, 0.052),
+      fl: this._buildArticulatedLeg(bodyPivot, `dnkLegFL_${idx}`, new Vector3(0.18, -0.18, -0.40), this._materials.donkeyHide, this._materials.hoofDark, 0.34, 0.34, 0.085, 0.058, 0.052, false),
+      fr: this._buildArticulatedLeg(bodyPivot, `dnkLegFR_${idx}`, new Vector3(-0.18, -0.18, -0.40), this._materials.donkeyHide, this._materials.hoofDark, 0.34, 0.34, 0.085, 0.058, 0.052, false),
+      bl: this._buildArticulatedLeg(bodyPivot, `dnkLegBL_${idx}`, new Vector3(0.18, -0.18, 0.42), this._materials.donkeyHide, this._materials.hoofDark, 0.35, 0.33, 0.098, 0.06, 0.052, true),
+      br: this._buildArticulatedLeg(bodyPivot, `dnkLegBR_${idx}`, new Vector3(-0.18, -0.18, 0.42), this._materials.donkeyHide, this._materials.hoofDark, 0.35, 0.33, 0.098, 0.06, 0.052, true),
     };
 
-    // Pescoço arqueado + crina arrepiada + cabeça esculpida + focinho claro + olhos + orelhas articuladas na raiz
+    // Pescoço arqueado + crina ereta em tufos + cabeça esculpida + anel claro nos olhos/focinho + orelhas detalhadas
     const headPivot = new TransformNode(`donkeyHead_${idx}`, this.scene);
     headPivot.parent = bodyPivot;
     headPivot.position = new Vector3(0, 0.14, -0.56);
 
-    const neck = MeshBuilder.CreateCylinder(`donkeyNeck_${idx}`, { diameterTop: 0.24, diameterBottom: 0.34, height: 0.52, tessellation: 7 }, this.scene);
+    const neck = MeshBuilder.CreateCylinder(`donkeyNeck_${idx}`, { diameterTop: 0.24, diameterBottom: 0.36, height: 0.54, tessellation: 8 }, this.scene);
     neck.material = this._materials.donkeyHide;
     neck.parent = headPivot;
     neck.rotation.x = 0.52;
     neck.position = new Vector3(0, 0.18, -0.06);
 
-    const mane = MeshBuilder.CreateCapsule(`donkeyMane_${idx}`, { radius: 0.048, height: 0.46, tessellation: 6 }, this.scene);
-    mane.material = this._materials.donkeyDark;
-    mane.parent = headPivot;
-    mane.scaling = new Vector3(0.75, 1.0, 1.35);
-    mane.position = new Vector3(0, 0.24, 0.06);
-    mane.rotation.x = 0.52;
+    // Crina ereta em 4 tufos característicos de jumento nordestino
+    [0, 1, 2, 3].forEach((mIdx) => {
+      const tuft = MeshBuilder.CreateCapsule(`donkeyMane_${idx}_${mIdx}`, { radius: 0.044, height: 0.14, tessellation: 6 }, this.scene);
+      tuft.material = this._materials.donkeyDark;
+      tuft.parent = headPivot;
+      tuft.position = new Vector3(0, 0.10 + mIdx * 0.105, 0.12 - mIdx * 0.05);
+      tuft.rotation.x = 0.48;
+    });
 
-    const head = MeshBuilder.CreateSphere(`donkeySkull_${idx}`, { diameter: 0.30, segments: 7 }, this.scene);
+    const head = MeshBuilder.CreateSphere(`donkeySkull_${idx}`, { diameter: 0.30, segments: 8 }, this.scene);
     head.material = this._materials.donkeyHide;
     head.parent = headPivot;
     head.scaling = new Vector3(0.84, 0.88, 1.32);
     head.rotation.x = -0.32;
     head.position = new Vector3(0, 0.38, -0.22);
 
-    const muzzle = MeshBuilder.CreateSphere(`donkeyMuzzle_${idx}`, { diameter: 0.23, segments: 7 }, this.scene);
+    const muzzle = MeshBuilder.CreateSphere(`donkeyMuzzle_${idx}`, { diameter: 0.24, segments: 8 }, this.scene);
     muzzle.material = this._materials.donkeyPale;
     muzzle.parent = headPivot;
-    muzzle.scaling = new Vector3(0.92, 0.84, 1.35);
+    muzzle.scaling = new Vector3(0.92, 0.84, 1.38);
     muzzle.position = new Vector3(0, 0.28, -0.44);
 
     [-1, 1].forEach((dir, i) => {
+      // Anel claro ao redor dos olhos (marca registrada do jumento!)
+      const eyeRing = MeshBuilder.CreateSphere(`dnkEyeRing_${idx}_${i}`, { diameter: 0.105, segments: 6 }, this.scene);
+      eyeRing.material = this._materials.donkeyPale;
+      eyeRing.parent = headPivot;
+      eyeRing.scaling = new Vector3(0.45, 0.95, 1.05);
+      eyeRing.position = new Vector3(dir * 0.108, 0.42, -0.26);
+
       const nostril = MeshBuilder.CreateSphere(`dnkNostril_${idx}_${i}`, { diameter: 0.028, segments: 4 }, this.scene);
       nostril.material = this._materials.eyeDark;
       nostril.parent = headPivot;
       nostril.position = new Vector3(dir * 0.048, 0.295, -0.575);
     });
 
-    const eyeL = this._buildExpressiveEye(headPivot, `dnkEyeL_${idx}`, new Vector3(0.115, 0.42, -0.265), 0.036, 1);
-    const eyeR = this._buildExpressiveEye(headPivot, `dnkEyeR_${idx}`, new Vector3(-0.115, 0.42, -0.265), 0.036, -1);
+    const eyeL = this._buildExpressiveEye(headPivot, `dnkEyeL_${idx}`, new Vector3(0.118, 0.42, -0.265), 0.036, 1);
+    const eyeR = this._buildExpressiveEye(headPivot, `dnkEyeR_${idx}`, new Vector3(-0.118, 0.42, -0.265), 0.036, -1);
 
-    // Orelhas icônicas do jumento com pivô na base do crânio (sem atravessar a cabeça ao murchar!)
+    // Orelhas icônicas do jumento com interior claro e pontas escuras
     const earPivotL = new TransformNode(`dnkEarPivL_${idx}`, this.scene);
     earPivotL.parent = headPivot;
     earPivotL.position = new Vector3(0.088, 0.49, -0.14);
-    const earL = MeshBuilder.CreateCapsule(`dnkEarL_${idx}`, { radius: 0.046, height: 0.36, tessellation: 6 }, this.scene);
-    earL.material = this._materials.donkeyDark;
+    const earL = MeshBuilder.CreateCapsule(`dnkEarL_${idx}`, { radius: 0.048, height: 0.38, tessellation: 7 }, this.scene);
+    earL.material = this._materials.donkeyHide;
     earL.parent = earPivotL;
-    earL.scaling = new Vector3(0.92, 1.0, 0.65);
-    earL.position = new Vector3(0.025, 0.155, 0);
+    earL.scaling = new Vector3(0.92, 1.0, 0.62);
+    earL.position = new Vector3(0.025, 0.16, 0);
     earL.rotation.z = -0.18;
+    const earLIn = MeshBuilder.CreateCapsule(`dnkEarLIn_${idx}`, { radius: 0.028, height: 0.26, tessellation: 5 }, this.scene);
+    earLIn.material = this._materials.donkeyPale;
+    earLIn.parent = earL;
+    earLIn.position = new Vector3(0, -0.01, -0.025);
+    const earLTip = MeshBuilder.CreateSphere(`dnkEarLTip_${idx}`, { diameter: 0.075, segments: 5 }, this.scene);
+    earLTip.material = this._materials.donkeyDark;
+    earLTip.parent = earL;
+    earLTip.position = new Vector3(0, 0.16, 0);
 
     const earPivotR = new TransformNode(`dnkEarPivR_${idx}`, this.scene);
     earPivotR.parent = headPivot;
     earPivotR.position = new Vector3(-0.088, 0.49, -0.14);
-    const earR = MeshBuilder.CreateCapsule(`dnkEarR_${idx}`, { radius: 0.046, height: 0.36, tessellation: 6 }, this.scene);
-    earR.material = this._materials.donkeyDark;
+    const earR = MeshBuilder.CreateCapsule(`dnkEarR_${idx}`, { radius: 0.048, height: 0.38, tessellation: 7 }, this.scene);
+    earR.material = this._materials.donkeyHide;
     earR.parent = earPivotR;
-    earR.scaling = new Vector3(0.92, 1.0, 0.65);
-    earR.position = new Vector3(-0.025, 0.155, 0);
+    earR.scaling = new Vector3(0.92, 1.0, 0.62);
+    earR.position = new Vector3(-0.025, 0.16, 0);
     earR.rotation.z = 0.18;
+    const earRIn = MeshBuilder.CreateCapsule(`dnkEarRIn_${idx}`, { radius: 0.028, height: 0.26, tessellation: 5 }, this.scene);
+    earRIn.material = this._materials.donkeyPale;
+    earRIn.parent = earR;
+    earRIn.position = new Vector3(0, -0.01, -0.025);
+    const earRTip = MeshBuilder.CreateSphere(`dnkEarRTip_${idx}`, { diameter: 0.075, segments: 5 }, this.scene);
+    earRTip.material = this._materials.donkeyDark;
+    earRTip.parent = earR;
+    earRTip.position = new Vector3(0, 0.16, 0);
 
     const tailPivot = new TransformNode(`dnkTailPiv_${idx}`, this.scene);
     tailPivot.parent = bodyPivot;
@@ -964,7 +2478,6 @@ export class ObstacleManager {
   _optimizeAnimalMeshes(root) {
     for (const mesh of root.getChildMeshes()) {
       mesh.isPickable = false;
-      mesh.doNotSyncBoundingInfo = true;
     }
   }
 
@@ -982,10 +2495,10 @@ export class ObstacleManager {
     torso.rotation.x = Math.PI / 2;
 
     const legs = {
-      fl: this._buildArticulatedLeg(bodyPivot, `gtLegFL_${idx}`, new Vector3(0.12, -0.12, -0.26), this._materials.goatHide, this._materials.hoofDark, 0.22, 0.22, 0.06, 0.042, 0.04),
-      fr: this._buildArticulatedLeg(bodyPivot, `gtLegFR_${idx}`, new Vector3(-0.12, -0.12, -0.26), this._materials.goatHide, this._materials.hoofDark, 0.22, 0.22, 0.06, 0.042, 0.04),
-      bl: this._buildArticulatedLeg(bodyPivot, `gtLegBL_${idx}`, new Vector3(0.12, -0.12, 0.26), this._materials.goatCaramel, this._materials.hoofDark, 0.23, 0.22, 0.068, 0.044, 0.04),
-      br: this._buildArticulatedLeg(bodyPivot, `gtLegBR_${idx}`, new Vector3(-0.12, -0.12, 0.26), this._materials.goatCaramel, this._materials.hoofDark, 0.23, 0.22, 0.068, 0.044, 0.04),
+      fl: this._buildArticulatedLeg(bodyPivot, `gtLegFL_${idx}`, new Vector3(0.12, -0.12, -0.26), this._materials.goatHide, this._materials.hoofDark, 0.22, 0.22, 0.06, 0.042, 0.04, false),
+      fr: this._buildArticulatedLeg(bodyPivot, `gtLegFR_${idx}`, new Vector3(-0.12, -0.12, -0.26), this._materials.goatHide, this._materials.hoofDark, 0.22, 0.22, 0.06, 0.042, 0.04, false),
+      bl: this._buildArticulatedLeg(bodyPivot, `gtLegBL_${idx}`, new Vector3(0.12, -0.12, 0.26), this._materials.goatCaramel, this._materials.hoofDark, 0.23, 0.22, 0.068, 0.044, 0.04, true),
+      br: this._buildArticulatedLeg(bodyPivot, `gtLegBR_${idx}`, new Vector3(-0.12, -0.12, 0.26), this._materials.goatCaramel, this._materials.hoofDark, 0.23, 0.22, 0.068, 0.044, 0.04, true),
     };
 
     const headPivot = new TransformNode(`goatHead_${idx}`, this.scene);
@@ -1075,6 +2588,69 @@ export class ObstacleManager {
     return { node: root, bodyPivot, torso, headPivot, tailPivot, earPivotL, earPivotR, eyeL, eyeR, legs };
   }
 
+  _buildWebAttachment(root, tag, beamY = 1.56) {
+    const webRoot = new TransformNode(`webRoot_${tag}`, this.scene);
+    webRoot.parent = root;
+    webRoot.setEnabled(false);
+
+    const silkMat = new StandardMaterial(`webSilkMat_${tag}`, this.scene);
+    silkMat.diffuseColor = new Color3(0.97, 0.98, 1.0);
+    silkMat.emissiveColor = new Color3(0.42, 0.46, 0.52);
+    silkMat.specularColor = Color3.Black();
+
+    // Teia 3D visível sob a travessa (anéis concêntricos + fios radiais)
+    [0.44, 0.84, 1.24].forEach((diam, rIdx) => {
+      const ring = MeshBuilder.CreateTorus(
+        `webRing_${tag}_${rIdx}`,
+        { diameter: diam, thickness: 0.022, tessellation: 8 },
+        this.scene
+      );
+      ring.material = silkMat;
+      ring.parent = webRoot;
+      ring.position = new Vector3(0, beamY - 0.14, -0.06);
+      ring.isPickable = false;
+    });
+
+    for (let s = 0; s < 6; s++) {
+      const spoke = MeshBuilder.CreateCylinder(
+        `webSpoke_${tag}_${s}`,
+        { diameter: 0.018, height: 1.24, tessellation: 5 },
+        this.scene
+      );
+      spoke.material = silkMat;
+      spoke.parent = webRoot;
+      spoke.position = new Vector3(0, beamY - 0.14, -0.06);
+      spoke.rotation.z = (s / 6) * Math.PI;
+      spoke.isPickable = false;
+    }
+
+    // Fio vertical de seda esticado da travessa até a aranha descendo!
+    const silkThread = MeshBuilder.CreateCylinder(
+      `webDropThread_${tag}`,
+      { diameter: 0.024, height: 1.0, tessellation: 5 },
+      this.scene
+    );
+    silkThread.material = silkMat;
+    silkThread.parent = webRoot;
+    silkThread.position = new Vector3(0, beamY - 0.15, -0.08);
+    silkThread.isPickable = false;
+
+    const spiderAnchor = new TransformNode(`webSpiderAnchor_${tag}`, this.scene);
+    spiderAnchor.parent = webRoot;
+    spiderAnchor.position = new Vector3(0, beamY - 0.20, -0.08);
+
+    const fallbackMesh = MeshBuilder.CreateSphere(
+      `webSpiderFallback_${tag}`,
+      { diameter: 0.36, segments: 6 },
+      this.scene
+    );
+    fallbackMesh.material = this._materials.goatCaramel;
+    fallbackMesh.parent = spiderAnchor;
+    fallbackMesh.isPickable = false;
+
+    return { root: webRoot, silkThread, spiderAnchor, fallbackMesh, beamY };
+  }
+
   _buildPorteira(idx) {
     const root = new TransformNode(`porteiraObs_${idx}`, this.scene);
     this._addShadow(root, `portSh_${idx}`, 1.05, 0.35);
@@ -1103,8 +2679,10 @@ export class ObstacleManager {
       beam.position = new Vector3(0, yPos, 0);
     });
 
+    const webAttach = this._buildWebAttachment(root, `port_${idx}`, 1.56);
+
     this._optimizeAnimalMeshes(root);
-    return { node: root };
+    return { node: root, webAttach };
   }
 
   _buildBranch(idx) {
@@ -1150,8 +2728,10 @@ export class ObstacleManager {
       bush.position = new Vector3(lx, 0.14 + (i % 2) * 0.14, (i - 1) * 0.12);
     });
 
+    const webAttach = this._buildWebAttachment(root, `br_${idx}`, 1.58);
+
     this._optimizeAnimalMeshes(root);
-    return { node: root, foliagePivot };
+    return { node: root, foliagePivot, webAttach };
   }
 
   _buildCarcaraSwoop(idx) {
@@ -1199,22 +2779,34 @@ export class ObstacleManager {
     const eyeL = this._buildExpressiveEye(headPivot, `ccEyeL_${idx}`, new Vector3(0.078, 0.022, -0.075), 0.026, 1);
     const eyeR = this._buildExpressiveEye(headPivot, `ccEyeR_${idx}`, new Vector3(-0.078, 0.022, -0.075), 0.026, -1);
 
-    const beak = MeshBuilder.CreateCylinder(`ccBeak_${idx}`, { diameterTop: 0.015, diameterBottom: 0.09, height: 0.18, tessellation: 5 }, this.scene);
-    beak.material = this._materials.carcaraBeak;
-    beak.parent = headPivot;
-    beak.rotation.x = -Math.PI / 2 - 0.35;
-    beak.position = new Vector3(0, -0.045, -0.20);
+    // Bico adunco de ave de rapina em 2 segmentos + topete arrepiado em 2 camadas
+    const beakBase = MeshBuilder.CreateCylinder(`ccBeak_${idx}`, { diameterTop: 0.042, diameterBottom: 0.092, height: 0.12, tessellation: 6 }, this.scene);
+    beakBase.material = this._materials.carcaraBeak;
+    beakBase.parent = headPivot;
+    beakBase.rotation.x = -Math.PI / 2 - 0.22;
+    beakBase.position = new Vector3(0, -0.03, -0.17);
 
-    // Cauda articulada em leque (abre/abaixa no mergulho e arremetida)
+    const beakHook = MeshBuilder.CreateCylinder(`ccBeakHook_${idx}`, { diameterTop: 0.008, diameterBottom: 0.042, height: 0.09, tessellation: 5 }, this.scene);
+    beakHook.material = this._materials.carcaraBeak;
+    beakHook.parent = headPivot;
+    beakHook.rotation.x = -Math.PI / 2 - 0.78;
+    beakHook.position = new Vector3(0, -0.065, -0.24);
+
+    // Cauda articulada em leque com faixa terminal escura típica do Carcará
     const tailPivot = new TransformNode(`ccTailPiv_${idx}`, this.scene);
     tailPivot.parent = birdPivot;
     tailPivot.position = new Vector3(0, 0.03, 0.34);
 
-    const tail = MeshBuilder.CreateCylinder(`ccTail_${idx}`, { diameterTop: 0.12, diameterBottom: 0.44, height: 0.42, tessellation: 6 }, this.scene);
+    const tail = MeshBuilder.CreateCylinder(`ccTail_${idx}`, { diameterTop: 0.12, diameterBottom: 0.44, height: 0.42, tessellation: 7 }, this.scene);
     tail.material = this._materials.carcaraWhite;
     tail.parent = tailPivot;
     tail.rotation.x = -Math.PI / 2 + 0.12;
     tail.position = new Vector3(0, 0.01, 0.16);
+
+    const tailBand = MeshBuilder.CreateBox(`ccTailBand_${idx}`, { width: 0.42, height: 0.032, depth: 0.11 }, this.scene);
+    tailBand.material = this._materials.carcaraCap;
+    tailBand.parent = tailPivot;
+    tailBand.position = new Vector3(0, 0.03, 0.34);
 
     // Garras retraídas (estendem levemente no rasante)
     const talonPivot = new TransformNode(`ccTalonPiv_${idx}`, this.scene);
@@ -1241,12 +2833,20 @@ export class ObstacleManager {
     const outerWingL = new TransformNode(`ccOutWL_${idx}`, this.scene);
     outerWingL.parent = innerWingL;
     outerWingL.position = new Vector3(-0.54, 0, 0.04);
-    const outMeshL = MeshBuilder.CreateSphere(`ccOutML_${idx}`, { diameter: 0.54, segments: 6 }, this.scene);
+    const outMeshL = MeshBuilder.CreateSphere(`ccOutML_${idx}`, { diameter: 0.54, segments: 7 }, this.scene);
     outMeshL.material = this._materials.carcaraCap;
     outMeshL.parent = outerWingL;
     outMeshL.scaling = new Vector3(1.06, 0.09, 0.50);
     outMeshL.position = new Vector3(-0.25, 0, 0.08);
     outMeshL.rotation.y = 0.22;
+    // Penas primárias abertas na ponta da asa ("dedos" de ave de rapina)
+    [-0.08, 0.02, 0.12].forEach((fz, fi) => {
+      const feather = MeshBuilder.CreateBox(`ccPrimL_${idx}_${fi}`, { width: 0.24, height: 0.016, depth: 0.045 }, this.scene);
+      feather.material = this._materials.carcaraCap;
+      feather.parent = outerWingL;
+      feather.position = new Vector3(-0.54, 0, 0.08 + fz);
+      feather.rotation.y = 0.18 + fi * 0.14;
+    });
 
     const innerWingR = new TransformNode(`ccInWR_${idx}`, this.scene);
     innerWingR.parent = birdPivot;
@@ -1260,12 +2860,19 @@ export class ObstacleManager {
     const outerWingR = new TransformNode(`ccOutWR_${idx}`, this.scene);
     outerWingR.parent = innerWingR;
     outerWingR.position = new Vector3(0.54, 0, 0.04);
-    const outMeshR = MeshBuilder.CreateSphere(`ccOutMR_${idx}`, { diameter: 0.54, segments: 6 }, this.scene);
+    const outMeshR = MeshBuilder.CreateSphere(`ccOutMR_${idx}`, { diameter: 0.54, segments: 7 }, this.scene);
     outMeshR.material = this._materials.carcaraCap;
     outMeshR.parent = outerWingR;
     outMeshR.scaling = new Vector3(1.06, 0.09, 0.50);
     outMeshR.position = new Vector3(0.25, 0, 0.08);
     outMeshR.rotation.y = -0.22;
+    [-0.08, 0.02, 0.12].forEach((fz, fi) => {
+      const feather = MeshBuilder.CreateBox(`ccPrimR_${idx}_${fi}`, { width: 0.24, height: 0.016, depth: 0.045 }, this.scene);
+      feather.material = this._materials.carcaraCap;
+      feather.parent = outerWingR;
+      feather.position = new Vector3(0.54, 0, 0.08 + fz);
+      feather.rotation.y = -0.18 - fi * 0.14;
+    });
 
     this._optimizeAnimalMeshes(root);
 
@@ -1285,33 +2892,423 @@ export class ObstacleManager {
     };
   }
 
-  _spawnCoinTrail(laneIdx, startZ, arcHeight = 0.85, count = 3, gapZ = 2.6) {
-    for (let i = 0; i < count; i++) {
+  _createCoinMaterials() {
+    const edgeMat = new PBRMaterial('coinGoldEdgeMat', this.scene);
+    edgeMat.albedoColor = Color3.FromHexString('#f0b01a').toLinearSpace();
+    edgeMat.metallic = 0.82;
+    edgeMat.roughness = 0.28;
+    edgeMat.emissiveColor = new Color3(0.18, 0.11, 0.01);
+    this._coinEdgeMat = edgeMat;
+
+    this._coinFaceMats = {};
+    this._coinSparkMats = {};
+    for (const [key, spec] of Object.entries(COIN_TIERS)) {
+      const tex = this._buildCoinFaceTexture(spec);
+      const mat = new PBRMaterial(`coinFaceMat_${key}`, this.scene);
+      mat.albedoTexture = tex;
+      mat.metallic = key === 'gold' ? 0.52 : 0.36;
+      mat.roughness = key === 'gold' ? 0.28 : 0.30;
+      mat.emissiveTexture = tex;
+      mat.emissiveColor = new Color3(spec.glow[0], spec.glow[1], spec.glow[2]);
+      mat.emissiveIntensity = key === 'gold' ? 0.38 : 0.48;
+      this._coinFaceMats[key] = mat;
+
+      const spMat = new StandardMaterial(`coinSparkMat_${key}`, this.scene);
+      spMat.diffuseColor = new Color3(spec.spark[0], spec.spark[1], spec.spark[2]);
+      spMat.emissiveColor = new Color3(spec.spark[0] * 0.92, spec.spark[1] * 0.86, spec.spark[2] * 0.82);
+      spMat.specularColor = Color3.Black();
+      this._coinSparkMats[key] = spMat;
+    }
+  }
+
+  _buildCoinFaceTexture(spec) {
+    const size = 256;
+    const cx = size / 2;
+    const cy = size / 2;
+    const tex = new DynamicTexture(`coinTex_${spec.key}`, { width: size, height: size }, this.scene, true);
+    const ctx = tex.getContext();
+    if (!ctx || typeof ctx.createRadialGradient !== 'function' || typeof ctx.arc !== 'function') {
+      tex.update();
+      return tex;
+    }
+
+    ctx.clearRect(0, 0, size, size);
+
+    // Base dourada circular com relevo metálico
+    const rimGrad = ctx.createRadialGradient(cx - 28, cy - 34, 18, cx, cy, 126);
+    rimGrad.addColorStop(0.0, '#fff27a');
+    rimGrad.addColorStop(0.55, '#f6b818');
+    rimGrad.addColorStop(0.85, '#ce7c08');
+    rimGrad.addColorStop(1.0, '#965100');
+    ctx.fillStyle = rimGrad;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 126, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Borda externa com grega geométrica (como nos medalhões coloridos de referência!)
+    if (spec.key !== 'gold' && typeof ctx.translate === 'function' && typeof ctx.rotate === 'function') {
+      ctx.strokeStyle = '#ffdf4d';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 120, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#9a5400';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 94, 0, Math.PI * 2);
+      ctx.stroke();
+
+      const tiles = 16;
+      ctx.strokeStyle = '#a35400';
+      ctx.lineWidth = 3;
+      for (let i = 0; i < tiles; i++) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate((i / tiles) * Math.PI * 2);
+        ctx.beginPath();
+        ctx.moveTo(-12, -112);
+        ctx.lineTo(12, -112);
+        ctx.lineTo(12, -98);
+        ctx.lineTo(-4, -98);
+        ctx.lineTo(-4, -106);
+        ctx.lineTo(4, -106);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // Poço interno dourado brilhante
+    const innerR = spec.key === 'gold' ? 102 : 91;
+    const innerGrad = ctx.createRadialGradient(cx - 24, cy - 26, 8, cx, cy, innerR);
+    innerGrad.addColorStop(0.0, '#fff06e');
+    innerGrad.addColorStop(0.58, '#f4ae12');
+    innerGrad.addColorStop(1.0, '#c87006');
+    ctx.fillStyle = innerGrad;
+    ctx.beginPath();
+    ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Brilho sutil na borda interna
+    ctx.strokeStyle = '#fff59c';
+    ctx.lineWidth = spec.key === 'gold' ? 6 : 3.5;
+    ctx.beginPath();
+    ctx.arc(cx, cy, innerR - 2, 0, Math.PI * 2);
+    ctx.stroke();
+
+    const [cHi, cMid, cDark, cDeep] = spec.gemColors;
+    const drawFacet = (pts, fill) => {
+      ctx.beginPath();
+      ctx.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+      ctx.closePath();
+      ctx.fillStyle = fill;
+      ctx.fill();
+    };
+
+    if (spec.shape === 'star') {
+      // Estrela 3D facetada dourada (igual à moeda de referência!)
+      const outerR = 72;
+      const innerStarR = 31;
+      for (let i = 0; i < 5; i++) {
+        const aOut = -Math.PI / 2 + (i * Math.PI * 2) / 5;
+        const aL = aOut - Math.PI / 5;
+        const aR = aOut + Math.PI / 5;
+        const pOut = [cx + Math.cos(aOut) * outerR, cy + Math.sin(aOut) * outerR];
+        const pL = [cx + Math.cos(aL) * innerStarR, cy + Math.sin(aL) * innerStarR];
+        const pR = [cx + Math.cos(aR) * innerStarR, cy + Math.sin(aR) * innerStarR];
+        drawFacet([[cx, cy], pL, pOut], i % 2 === 0 ? cHi : '#ffe954');
+        drawFacet([[cx, cy], pOut, pR], i % 2 === 0 ? cMid : cDark);
+      }
+      ctx.strokeStyle = '#a86400';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const a = -Math.PI / 2 + (i * Math.PI) / 5;
+        const r = i % 2 === 0 ? outerR : innerStarR;
+        const px = cx + Math.cos(a) * r;
+        const py = cy + Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.stroke();
+    } else if (spec.shape === 'diamond') {
+      // Esmeralda verde lapidada (losango)
+      const top = [cx, cy - 62];
+      const right = [cx + 50, cy];
+      const bot = [cx, cy + 62];
+      const left = [cx - 50, cy];
+      const iTop = [cx, cy - 42];
+      const iRight = [cx + 33, cy];
+      const iBot = [cx, cy + 42];
+      const iLeft = [cx - 33, cy];
+      drawFacet([top, right, iRight, iTop], cHi);
+      drawFacet([right, bot, iBot, iRight], cDark);
+      drawFacet([bot, left, iLeft, iBot], cDeep);
+      drawFacet([left, top, iTop, iLeft], cMid);
+      drawFacet([iTop, iRight, iBot, iLeft], cMid);
+      drawFacet([iTop, iRight, [cx, cy]], cHi);
+      ctx.strokeStyle = 'rgba(255,255,255,0.68)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(iTop[0], iTop[1]); ctx.lineTo(iRight[0], iRight[1]);
+      ctx.lineTo(iBot[0], iBot[1]); ctx.lineTo(iLeft[0], iLeft[1]);
+      ctx.closePath(); ctx.stroke();
+    } else if (spec.shape === 'heart') {
+      // Rubi vermelho em formato de coração facetado
+      const drawHeart = (scale, dx = 0, dy = 0) => {
+        ctx.beginPath();
+        ctx.moveTo(cx + dx, cy + 56 * scale + dy);
+        ctx.lineTo(cx - 54 * scale + dx, cy + 2 * scale + dy);
+        ctx.lineTo(cx - 52 * scale + dx, cy - 28 * scale + dy);
+        ctx.lineTo(cx - 24 * scale + dx, cy - 48 * scale + dy);
+        ctx.lineTo(cx + dx, cy - 28 * scale + dy);
+        ctx.lineTo(cx + 24 * scale + dx, cy - 48 * scale + dy);
+        ctx.lineTo(cx + 52 * scale + dx, cy - 28 * scale + dy);
+        ctx.lineTo(cx + 54 * scale + dx, cy + 2 * scale + dy);
+        ctx.closePath();
+      };
+      drawHeart(1.0);
+      ctx.fillStyle = cDeep;
+      ctx.fill();
+      ctx.strokeStyle = '#ff9aa0';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      drawHeart(0.84, 0, 2);
+      ctx.fillStyle = cMid;
+      ctx.fill();
+      drawFacet([[cx - 24, cy - 44], [cx, cy - 25], [cx, cy + 6], [cx - 46, cy - 2]], cHi);
+      drawFacet([[cx + 24, cy - 44], [cx + 46, cy - 2], [cx, cy + 6], [cx, cy - 25]], cDark);
+      drawFacet([[cx - 46, cy - 2], [cx, cy + 6], [cx, cy + 52]], cDark);
+      drawFacet([[cx + 46, cy - 2], [cx, cy + 52], [cx, cy + 6]], cDeep);
+    } else if (spec.shape === 'spade') {
+      // Safira azul (espadas facetada)
+      drawFacet([[cx, cy - 60], [cx + 48, cy + 6], [cx, cy + 16], [cx - 48, cy + 6]], cMid);
+      drawFacet([[cx, cy - 60], [cx, cy + 16], [cx - 48, cy + 6]], cHi);
+      drawFacet([[cx, cy - 60], [cx + 48, cy + 6], [cx, cy + 16]], cDark);
+      drawFacet([[cx - 48, cy + 6], [cx - 26, cy + 32], [cx, cy + 16]], cDark);
+      drawFacet([[cx + 48, cy + 6], [cx, cy + 16], [cx + 26, cy + 32]], cDeep);
+      drawFacet([[cx, cy + 12], [cx + 18, cy + 56], [cx - 18, cy + 56]], cDeep);
+      drawFacet([[cx, cy + 12], [cx, cy + 56], [cx - 18, cy + 56]], cMid);
+      ctx.strokeStyle = 'rgba(210,245,255,0.75)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 58); ctx.lineTo(cx + 46, cy + 6);
+      ctx.lineTo(cx + 26, cy + 30); ctx.lineTo(cx, cy + 14);
+      ctx.lineTo(cx - 26, cy + 30); ctx.lineTo(cx - 46, cy + 6);
+      ctx.closePath(); ctx.stroke();
+    } else {
+      // Ametista roxa (paus facetado em 3 losangos + haste)
+      const drawGemLob = (lx, ly, r) => {
+        drawFacet([[lx, ly - r], [lx + r * 0.9, ly], [lx, ly]], cHi);
+        drawFacet([[lx, ly - r], [lx, ly], [lx - r * 0.9, ly]], cMid);
+        drawFacet([[lx + r * 0.9, ly], [lx, ly + r], [lx, ly]], cDark);
+        drawFacet([[lx - r * 0.9, ly], [lx, ly], [lx, ly + r]], cDeep);
+        ctx.strokeStyle = 'rgba(255,220,255,0.65)';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(lx, ly - r); ctx.lineTo(lx + r * 0.9, ly);
+        ctx.lineTo(lx, ly + r); ctx.lineTo(lx - r * 0.9, ly);
+        ctx.closePath(); ctx.stroke();
+      };
+      drawGemLob(cx, cy - 28, 30);
+      drawGemLob(cx - 29, cy + 8, 27);
+      drawGemLob(cx + 29, cy + 8, 27);
+      drawFacet([[cx, cy + 14], [cx + 16, cy + 56], [cx - 16, cy + 56]], cDeep);
+      drawFacet([[cx, cy + 14], [cx, cy + 56], [cx - 16, cy + 56]], cMid);
+    }
+
+    // Estrela de brilho branca crisp no canto superior (dá vida e cara de moeda preciosa!)
+    const sx = spec.key === 'gold' ? cx + 52 : cx - 44;
+    const sy = spec.key === 'gold' ? cy - 48 : cy - 44;
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4;
+      const r = i % 2 === 0 ? 22 : 6;
+      const px = sx + Math.cos(a) * r;
+      const py = sy + Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+
+    tex.update();
+    return tex;
+  }
+
+  _setCoinTier(coin, tierKey) {
+    const spec = COIN_TIERS[tierKey] || COIN_TIERS.gold;
+    coin.tier = spec.key;
+    coin.value = spec.value;
+    coin.baseScale = spec.scale;
+    const faceMat = this._coinFaceMats[spec.key];
+    if (faceMat) {
+      if (coin.faceFront) coin.faceFront.material = faceMat;
+      if (coin.faceBack) coin.faceBack.material = faceMat;
+    }
+    coin.node.scaling.setAll(spec.scale);
+  }
+
+  _pickCoinTier(distanceMeters = 0) {
+    // 78% moedas douradas simples + 22% coloridas (mais escassas e valiosas)
+    const r = Math.random();
+    if (r < 0.78) return 'gold';
+    const rareBoost = distanceMeters > 800 ? 0.03 : 0;
+    if (r < 0.87 - rareBoost) return 'blue';
+    if (r < 0.93 - rareBoost * 0.5) return 'green';
+    if (r < 0.97) return 'purple';
+    return 'red';
+  }
+
+  _spawnCoinTrail(laneIdx, startZ, arcHeight = 0.85, count = 4, gapZ = 2.4, distanceMeters = 0) {
+    if (Math.random() < 0.22) return;
+    const actualCount = Math.max(2, Math.min(3, Math.round(count * 0.60)));
+    let coloredCount = 0;
+    for (let i = 0; i < actualCount; i++) {
       const freeCoin = this.coins.find((c) => !c.active);
       if (!freeCoin) break;
       freeCoin.active = true;
-      const yPos = Array.isArray(arcHeight) ? arcHeight[i] || 0.85 : arcHeight;
+      freeCoin.flyingToBag = false;
+      freeCoin.bagFlightT = 0;
+      freeCoin.bagTrailTimer = 0;
+      let tierKey = this._pickCoinTier(distanceMeters);
+      // Garante ao menos 1 moeda colorida por sequência de 3+ moedas para a pista ficar bem viva!
+      if (i === Math.floor(count / 2) && coloredCount === 0 && count >= 3) {
+        const colors = ['blue', 'green', 'purple', 'red'];
+        tierKey = colors[Math.floor(Math.random() * colors.length)];
+      }
+      if (tierKey !== 'gold') coloredCount++;
+      this._setCoinTier(freeCoin, tierKey);
+      const yPos = Array.isArray(arcHeight) ? (arcHeight[i] ?? arcHeight[arcHeight.length - 1] ?? 0.85) : arcHeight;
       freeCoin.baseY = yPos;
       freeCoin.node.position.set(this.lanes[laneIdx], yPos, startZ + i * gapZ);
+      freeCoin.node.rotation.setAll(0);
       freeCoin.node.setEnabled(true);
     }
   }
 
-  emitCoinBurst(pos) {
-    for (let i = 0; i < 6; i++) {
+  emitShieldBurst(pos) {
+    for (let i = 0; i < 12; i++) {
       const spark = this.coinSparks.find((s) => !s.active);
       if (!spark) break;
-      const ang = (i / 6) * Math.PI * 2 + Math.random() * 0.4;
+      const ang = (i / 12) * Math.PI * 2 + Math.random() * 0.25;
       spark.active = true;
       spark.life = 0;
-      spark.mesh.position.copyFrom(pos);
-      spark.mesh.scaling.setAll(1);
+      spark.mesh.position.set(pos.x, pos.y + 0.9, pos.z + 0.3);
+      spark.mesh.scaling.setAll(1.35);
       spark.mesh.setEnabled(true);
       spark.vel.set(
-        Math.cos(ang) * (2.2 + Math.random() * 1.4),
-        2.2 + Math.random() * 2.0,
+        Math.cos(ang) * (3.6 + Math.random() * 1.8),
+        2.0 + Math.random() * 2.8,
+        Math.sin(ang) * (3.2 + Math.random() * 1.6)
+      );
+    }
+  }
+
+  _trySpawnFruit(laneIdx, zPos) {
+    const acarajeFree = this.powerups.find((p) => !p.active && p.type === 'acaraje');
+    const fruitFree = this.powerups.find((p) => !p.active && p.type === 'fruit');
+    const chosen = (acarajeFree && (!fruitFree || Math.random() < 0.45)) ? acarajeFree : fruitFree;
+    if (!chosen) return false;
+    chosen.active = true;
+    chosen.baseY = 0.98;
+    chosen.node.position.set(this.lanes[laneIdx], chosen.baseY, zPos);
+    chosen.node.setEnabled(true);
+    this._distSinceFruit = 0;
+    this._nextFruitGap = 190 + Math.random() * 90;
+    return true;
+  }
+
+  _trySpawnPowerup(laneIdx, zPos, distanceMeters = 0) {
+    const phaseIdx = this._currentPhaseIndex || 0;
+    const rareTypes = new Set(['dende', 'dog', 'magnet', 'doubleJump']);
+
+    // Itens raros (Azeite de Dendê, Boca-preta, Ímã, Pulo Duplo) NÃO surgem com facilidade nas fases iniciais
+    let chosen = null;
+    const dendeFree = this.powerups.find((p) => !p.active && p.type === 'dende');
+    if (dendeFree && (phaseIdx >= 2 || distanceMeters >= 1400) && Math.random() < 0.10) {
+      chosen = dendeFree;
+      this._dendeSpawnedInRun = true;
+    }
+
+    if (!chosen) {
+      const dogFree = this.powerups.find((p) => !p.active && p.type === 'dog');
+      if (dogFree && (phaseIdx >= 1 || distanceMeters >= 900) && Math.random() < 0.12) {
+        chosen = dogFree;
+      }
+    }
+
+    if (!chosen) {
+      const allowMidRare = phaseIdx >= 1 || distanceMeters >= 550;
+      const candidates = this.powerups.filter((p) => {
+        if (p.active || p.type === 'fruit' || p.type === 'acaraje' || p.type === 'dende' || p.type === 'dog') return false;
+        if (rareTypes.has(p.type) && !allowMidRare) return false;
+        return true;
+      });
+      if (candidates.length === 0) return false;
+      const nonRepeat = candidates.filter((p) => p.type !== this._lastPowerupType);
+      const pool = nonRepeat.length > 0 ? nonRepeat : candidates;
+      chosen = pool[Math.floor(Math.random() * pool.length)];
+    }
+
+    chosen.active = true;
+    chosen.baseY = 1.04;
+    chosen.node.position.set(this.lanes[laneIdx], chosen.baseY, zPos);
+    chosen.node.setEnabled(true);
+    this._lastPowerupType = chosen.type;
+    this._distSincePowerup = 0;
+    this._nextPowerupGap = 320 + Math.random() * 140;
+    return true;
+  }
+
+  emitCoinBurst(pos, tierKey = 'gold') {
+    const spMat = this._coinSparkMats?.[tierKey] || this._materials.spark;
+    for (let i = 0; i < 8; i++) {
+      const spark = this.coinSparks.find((s) => !s.active);
+      if (!spark) break;
+      const ang = (i / 8) * Math.PI * 2 + Math.random() * 0.4;
+      spark.active = true;
+      spark.life = 0;
+      spark.mesh.material = spMat;
+      spark.mesh.position.copyFrom(pos);
+      spark.mesh.scaling.setAll(tierKey === 'gold' ? 1.0 : 1.25);
+      spark.mesh.setEnabled(true);
+      spark.vel.set(
+        Math.cos(ang) * (2.4 + Math.random() * 1.5),
+        2.3 + Math.random() * 2.2,
         Math.sin(ang) * (1.8 + Math.random() * 1.2)
       );
+    }
+  }
+
+  emitBagPullSparks(fromPos, bagPos, count = 3, tierKey = 'gold') {
+    // Faíscas magnéticas coloridas voando diretamente para a mochilinha amarela nas costas!
+    const spMat = this._coinSparkMats?.[tierKey] || this._materials.spark;
+    let spawned = 0;
+    for (const sp of this.coinSparks) {
+      if (sp.active) continue;
+      sp.active = true;
+      sp.life = 0.06;
+      sp.mesh.material = spMat;
+      sp.mesh.position.set(
+        fromPos.x + (Math.random() - 0.5) * 0.25,
+        fromPos.y + (Math.random() - 0.5) * 0.2,
+        fromPos.z
+      );
+      sp.mesh.scaling.setAll(tierKey === 'gold' ? 0.92 : 1.12);
+      sp.mesh.setEnabled(true);
+      const invDur = 4.6;
+      sp.vel.set(
+        (bagPos.x - sp.mesh.position.x) * invDur,
+        (bagPos.y - sp.mesh.position.y) * invDur + 1.0,
+        (bagPos.z - sp.mesh.position.z) * invDur
+      );
+      spawned++;
+      if (spawned >= count) break;
     }
   }
 
@@ -1352,15 +3349,18 @@ export class ObstacleManager {
     }
   }
 
-  _activateObstacle(type, laneIdx, zPos, tier, blockedLanes = null, allowLateral = true) {
+  _activateObstacle(type, laneIdx, zPos, tier, blockedLanes = null, allowLateral = true, allowWebSpider = true) {
     const freeObs = this.obstacles.find((o) => !o.active && o.type === type);
     if (!freeObs) return null;
 
     freeObs.active = true;
+    freeObs.smashed = false;
+    freeObs.smashLife = 0;
     freeObs.nearMissed = false;
     freeObs.animalReactedNear = false;
     freeObs.soundPlayed = false;
     freeObs.reacted = false;
+    freeObs.node.rotation.setAll(0);
     freeObs.kickTimer = 0;
     freeObs.pawTimer = 0;
     freeObs.hopPhase = 0;
@@ -1400,9 +3400,29 @@ export class ObstacleManager {
     freeObs.cruiseY = 2.36 + Math.random() * 0.24;
     freeObs.bankSign = Math.random() < 0.5 ? 1 : -1;
     freeObs.pawDustDone = false;
+    freeObs.chasing = false;
+    freeObs.chaseTimer = 0;
+    freeObs.chaseYaw = 0;
+    freeObs.chaseLungeTimer = 0;
+    freeObs.chaseDustTimer = 0;
     freeObs.node.position.set(this.lanes[laneIdx], 0, zPos);
     freeObs.lateralTargetX = this.lanes[laneIdx];
     freeObs.lateralSpeed = 0;
+
+    if (type === 'hole' && freeObs.tatu) {
+      const tu = freeObs.tatu;
+      tu.enabled = Math.random() < 0.65;
+      tu.state = 'idle';
+      tu.t = 0;
+      tu.side = Math.random() < 0.5 ? -1 : 1;
+      tu.startX = tu.side * (1.10 + Math.random() * 0.25);
+      tu.startZ = 0.45 + Math.random() * 0.25;
+      tu.root.setEnabled(tu.enabled);
+      tu.root.position.set(tu.startX, 0.02, tu.startZ);
+      tu.root.rotation.set(0, tu.side > 0 ? 0.32 : Math.PI - 0.32, 0);
+      tu.orient.scaling.setAll(0.95);
+      tu.orient.rotation.setAll(0);
+    }
 
     if (freeObs.bodyPivot) {
       freeObs.bodyPivot.rotation.setAll(0);
@@ -1410,9 +3430,26 @@ export class ObstacleManager {
         freeObs.bodyPivot.position.y = 0.56;
       } else if (type === 'cow') {
         freeObs.bodyPivot.position.y = 0.96;
-      } else if (type === 'donkey') {
+      } else if (type === 'donkey' || type === 'jumento_branco') {
         freeObs.bodyPivot.position.y = 0.84;
       }
+    }
+    if (freeObs.glb) {
+      freeObs.glb.motionPivot.rotation.setAll(0);
+      freeObs.glb.motionPivot.position.y = freeObs.glb.spec.baseY || 0;
+      this._stopGlbAnim(freeObs);
+      this._resetGlbBones(freeObs);
+      if (freeObs.coiledGlb) {
+        freeObs.coiledGlb.root.setEnabled(true);
+        freeObs.coiledGlb.motionPivot.rotation.setAll(0);
+        freeObs.coiledGlb.motionPivot.position.set(0, 0, 0);
+        freeObs.coiledGlb.motionPivot.scaling.setAll(1);
+        freeObs.glb.root.setEnabled(false);
+      }
+    }
+    if (freeObs.dangerRing) {
+      freeObs.dangerRing.setEnabled(true);
+      freeObs.dangerRing.scaling.setAll(1);
     }
     if (freeObs.birdPivot) {
       freeObs.birdPivot.rotation.setAll(0);
@@ -1469,7 +3506,7 @@ export class ObstacleManager {
       if (freeObs.birdPivot) {
         freeObs.birdPivot.position.y = freeObs.cruiseY;
       }
-    } else if (type === 'donkey' && tier >= 2 && Math.random() < 0.65 && !this._hasUnsafeFastOverlap(laneIdx, zPos, 28)) {
+    } else if ((type === 'donkey' || type === 'jumento_branco') && tier >= 2 && Math.random() < 0.65 && !this._hasUnsafeFastOverlap(laneIdx, zPos, 28)) {
       freeObs.moveSpeed = 3.4 + Math.min(3.2, (tier - 2) * 0.8);
     } else if (type === 'cow' && allowLateral && tier >= 2 && Math.random() < 0.50) {
       const altLane = pickFreeAdjLane();
@@ -1491,8 +3528,26 @@ export class ObstacleManager {
       } else {
         freeObs.moveSpeed = 0;
       }
+    } else if (type === 'jararaca' || type === 'escorpiao' || type === 'aranha_armadeira' || type === 'cascavel') {
+      // Parada e pronta para dar o bote / ferroada!
+      freeObs.moveSpeed = 0;
     } else {
       freeObs.moveSpeed = 0;
+    }
+
+    freeObs.hasWebSpider = false;
+    freeObs.webSpiderSmashed = false;
+    freeObs.webSpiderSoundPlayed = false;
+    if (freeObs.webAttach) {
+      const allowSpiderByPhase = (this._currentPhaseIndex || 0) >= 2;
+      if (allowWebSpider && allowSpiderByPhase && (type === 'porteira' || type === 'branch') && Math.random() < 0.65) {
+        freeObs.hasWebSpider = true;
+        freeObs.webAttach.root.setEnabled(true);
+        freeObs.webAttach.spiderAnchor.position.set(0, freeObs.webAttach.beamY - 0.18, -0.08);
+        freeObs.webAttach.silkThread.scaling.y = 0.2;
+      } else {
+        freeObs.webAttach.root.setEnabled(false);
+      }
     }
 
     freeObs.node.setEnabled(true);
@@ -1526,13 +3581,23 @@ export class ObstacleManager {
     return false;
   }
 
-  _spawnWave(tier) {
+  _spawnWave(tier, distanceMeters = 0) {
     const zBase = 98;
     const lanesOrder = [0, 1, 2].sort(() => Math.random() - 0.5);
+    const phaseIdx = this._currentPhaseIndex || 0;
+    // Na Campanha, Fase 1 (phaseIdx 0) não tem peçonhentos; no Infinito, phaseIdx = floor(dist / 500)
+    // então básicos entram em 500m+ (Fase 2) e pesados + perseguição de serpentes em 1000m+ (Fase 3+).
+    const allowVenomBasic = phaseIdx >= 1;
+    const allowVenomHeavy = phaseIdx >= 2;
 
     const lowTypes = ['rock', 'hole', 'cactus_low', 'goat'];
+    if (allowVenomBasic) lowTypes.push('jararaca', 'escorpiao');
+    if (allowVenomHeavy) lowTypes.push('cascavel');
+
     const slideTypes = ['porteira', 'branch', 'carcara_swoop'];
-    const dodgeTypes = ['cow', 'donkey', 'mandacaru'];
+    if (allowVenomHeavy) slideTypes.push('enxame_abelhas');
+
+    const dodgeTypes = ['cow', 'donkey', 'jumento_branco', 'mandacaru'];
     const allTypes = [...lowTypes, ...slideTypes, ...dodgeTypes];
 
     const r = Math.random();
@@ -1562,13 +3627,17 @@ export class ObstacleManager {
       const blocked = new Set([lane]);
       this._activateObstacle(obsType, lane, zBase, tier, blocked, true);
 
-      if (slideTypes.includes(obsType)) {
-        this._spawnCoinTrail(lane, zBase - 2.2, [0.42, 0.42, 0.42], 3, 2.2);
+      const safeLane = blocked.has(lanesOrder[1]) ? lanesOrder[2] : lanesOrder[1];
+      if (this._distSincePowerup >= this._nextPowerupGap) {
+        this._trySpawnPowerup(safeLane, zBase, distanceMeters);
+      } else if (this._distSinceFruit >= this._nextFruitGap) {
+        this._trySpawnFruit(safeLane, zBase);
+      } else if (slideTypes.includes(obsType)) {
+        this._spawnCoinTrail(lane, zBase - 2.6, [0.42, 0.42, 0.42, 0.42], 4, 2.0, distanceMeters);
       } else if (lowTypes.includes(obsType)) {
-        this._spawnCoinTrail(lane, zBase - 2.0, [1.1, 1.85, 1.1], 3, 2.0);
+        this._spawnCoinTrail(lane, zBase - 2.4, [0.95, 1.65, 1.85, 1.65, 0.95], 5, 1.5, distanceMeters);
       } else {
-        const coinLane = blocked.has(lanesOrder[1]) ? lanesOrder[2] : lanesOrder[1];
-        this._spawnCoinTrail(coinLane, zBase - 1.5, 0.85, 3, 2.8);
+        this._spawnCoinTrail(safeLane, zBase - 2.2, 0.85, 5, 2.1, distanceMeters);
       }
       return;
     }
@@ -1589,7 +3658,13 @@ export class ObstacleManager {
       this._activateObstacle(obsA, laneA, zBase, tier, blocked, !bothTallDodge);
       this._activateObstacle(obsB, laneB, zBase + (Math.random() < 0.4 ? 4.5 : 0), tier, blocked, !bothTallDodge);
 
-      this._spawnCoinTrail(freeLane, zBase - 1.5, 0.85, 3, 2.7);
+      if (this._distSincePowerup >= this._nextPowerupGap && !blocked.has(freeLane)) {
+        this._trySpawnPowerup(freeLane, zBase, distanceMeters);
+      } else if (this._distSinceFruit >= this._nextFruitGap && !blocked.has(freeLane)) {
+        this._trySpawnFruit(freeLane, zBase);
+      } else {
+        this._spawnCoinTrail(freeLane, zBase - 2.2, 0.85, 5, 2.1, distanceMeters);
+      }
       return;
     }
 
@@ -1598,9 +3673,9 @@ export class ObstacleManager {
     const passType = pickSafeType(passablePool, passableLane, this._lastWaveSig);
     this._lastWaveSig = passType;
 
-    // Em onda de 3 pistas, desabilita cruzamento lateral para nunca sobrepor obstáculos ou fechar a rota superável
+    // Em onda de 3 pistas, desabilita cruzamento lateral e aranha na pista passável para garantir rota limpa
     const blockedAll = new Set([0, 1, 2]);
-    this._activateObstacle(passType, passableLane, zBase, tier, blockedAll, false);
+    this._activateObstacle(passType, passableLane, zBase, tier, blockedAll, false, false);
 
     const otherA = pickSafeType(allTypes, lanesOrder[1], passType);
     const otherB = pickSafeType(allTypes, lanesOrder[2], otherA);
@@ -1608,9 +3683,9 @@ export class ObstacleManager {
     this._activateObstacle(otherB, lanesOrder[2], zBase, tier, blockedAll, false);
 
     if (slideTypes.includes(passType)) {
-      this._spawnCoinTrail(passableLane, zBase - 1.8, [0.42, 0.42, 0.42], 3, 1.8);
+      this._spawnCoinTrail(passableLane, zBase - 2.2, [0.42, 0.42, 0.42, 0.42], 4, 1.7, distanceMeters);
     } else {
-      this._spawnCoinTrail(passableLane, zBase - 1.8, [1.15, 1.9, 1.15], 3, 1.8);
+      this._spawnCoinTrail(passableLane, zBase - 2.2, [1.0, 1.7, 1.9, 1.7, 1.0], 5, 1.4, distanceMeters);
     }
   }
 
@@ -1909,6 +3984,25 @@ export class ObstacleManager {
       obs.tailPivot.rotation.z = Math.sin(obs.tailPhase) * tailAmp;
       obs.tailPivot.rotation.x = startled ? 0.28 * startleK : inHop ? 0.16 : 0;
     }
+
+    if (obs.glb) {
+      const moving = inHop || obs.moveSpeed > 0.05;
+      const animSpeed = inHop
+        ? 2.4
+        : moving
+        ? obs.glb.spec.walkSpeedBase
+        : startled
+        ? 1.65
+        : obs.glb.spec.idleAnimSpeed;
+      this._syncGlbAnimalMotion(obs, {
+        yaw: obs.bodyPivot.rotation.y,
+        pitch: obs.bodyPivot.rotation.x,
+        roll: obs.bodyPivot.rotation.z,
+        bobY: Math.max(0, obs.bodyPivot.position.y - 0.56),
+        animSpeed,
+        playAnim: true,
+      });
+    }
   }
 
   _updateCowBehavior(obs, deltaTime, sfx, playerX) {
@@ -2116,6 +4210,23 @@ export class ObstacleManager {
       obs.tailPhase += deltaTime * tailRate;
       obs.tailPivot.rotation.z = Math.sin(obs.tailPhase) * tailAmp;
     }
+
+    if (obs.glb) {
+      const moving = isCrossing || obs.moveSpeed > 0.05;
+      const animSpeed = moving
+        ? obs.glb.spec.walkSpeedBase
+        : startled
+        ? 1.15
+        : obs.glb.spec.idleAnimSpeed;
+      this._syncGlbAnimalMotion(obs, {
+        yaw: obs.bodyPivot.rotation.y,
+        pitch: obs.bodyPivot.rotation.x,
+        roll: obs.bodyPivot.rotation.z,
+        bobY: Math.max(0, obs.bodyPivot.position.y - 0.96),
+        animSpeed,
+        playAnim: true,
+      });
+    }
   }
 
   _updateDonkeyBehavior(obs, deltaTime, sfx, playerX) {
@@ -2124,10 +4235,12 @@ export class ObstacleManager {
     const noticing = z < 42 && z > 26;
     const alerted = z < 30 && z > -1.0;
 
-    if (!obs.soundPlayed && z < 48 && z > 10) {
-      obs.soundPlayed = true;
-      obs.brayTimer = 0.72;
-      sfx?.playDonkeyBray();
+    if (!obs.soundPlayed && z < 36 && z > 6) {
+      const played = sfx ? sfx.playDonkeyBray(false, false) !== false : true;
+      if (played) {
+        obs.soundPlayed = true;
+        obs.brayTimer = 0.72;
+      }
     }
     if (!obs.reacted && z < 22) {
       obs.reacted = true;
@@ -2308,6 +4421,31 @@ export class ObstacleManager {
       obs.tailPhase += deltaTime * tailRate;
       obs.tailPivot.rotation.z = Math.sin(obs.tailPhase) * tailAmp;
     }
+
+    if (obs.glb) {
+      const running = obs.moveSpeed > 0.05 && kick <= 0.05;
+      const animSpeed = running
+        ? obs.glb.spec.walkSpeedBase
+        : startled || kick > 0
+        ? 1.35
+        : obs.glb.spec.idleAnimSpeed;
+      this._syncGlbAnimalMotion(obs, {
+        yaw: obs.bodyPivot.rotation.y,
+        pitch: obs.bodyPivot.rotation.x,
+        roll: obs.bodyPivot.rotation.z,
+        bobY: Math.max(0, obs.bodyPivot.position.y - 0.84),
+        animSpeed,
+        playAnim: !obs.glb.bones,
+      });
+      if (obs.glb.bones) {
+        const walkAmp = running ? 0.50 : 0.14;
+        const walkPhase = running ? obs.animPhase * 1.45 : obs.animPhase * 0.55;
+        const headPitch = -brayNod * 1.4 + Math.sin(obs.headPhase) * 0.08;
+        const headYaw = obs.headPivot ? obs.headPivot.rotation.y * 0.65 : 0;
+        const tailWag = obs.tailPivot ? obs.tailPivot.rotation.z * 0.85 : 0;
+        this._animateGlbQuadrupedBones(obs, { walkPhase, walkAmp, kick, headPitch, headYaw, tailWag });
+      }
+    }
   }
 
   _updateCarcaraBehavior(obs, deltaTime, sfx, playerX) {
@@ -2431,9 +4569,298 @@ export class ObstacleManager {
       obs.groundShadow.position.x = obs.birdPivot.position.x;
       obs.groundShadow.scaling.set(0.85 * sScale, 0.55 * sScale, 1);
     }
+
+    if (obs.glb) {
+      const { motionPivot, bones } = obs.glb;
+      motionPivot.position.set(obs.birdPivot.position.x, obs.birdPivot.position.y, 0);
+      motionPivot.rotation.set(-obs.birdPivot.rotation.x, 0, obs.birdPivot.rotation.z);
+      if (bones) {
+        // Offset negativo baixa as asas da pose em V para um voo bem amplo e natural
+        const flapIn = activeGliding
+          ? -0.24 + Math.sin(obs.breathPhase * 1.6) * 0.06
+          : -0.20 + Math.sin(obs.tailPhase) * (inPullUp || startled ? 0.58 : 0.44);
+        const flapOut = activeGliding
+          ? -0.14 - Math.sin(obs.breathPhase * 1.6) * 0.05
+          : -0.10 + Math.sin(obs.tailPhase - 0.55) * (inPullUp || startled ? 0.52 : 0.40);
+        const tailPitch = inSwoop ? 0.22 : inPullUp ? -0.24 : 0;
+        this._applyGlbBoneOffset(bones.wingLIn, flapIn, 0, 0);
+        this._applyGlbBoneOffset(bones.wingRIn, flapIn, 0, 0);
+        this._applyGlbBoneOffset(bones.wingLOut, flapOut, 0, 0);
+        this._applyGlbBoneOffset(bones.wingROut, flapOut, 0, 0);
+        this._applyGlbBoneOffset(bones.tail, tailPitch, 0, 0);
+      }
+    }
   }
 
-  _updateSpeciesBehavior(obs, deltaTime, sfx, playerX = 0) {
+  _updateJararacaBehavior(obs, deltaTime, sfx, playerX, isChasing = false) {
+    const z = obs.node.position.z;
+    if (!obs.soundPlayed && z < 34 && z > 2) {
+      obs.soundPlayed = true;
+      sfx?.playSnakeHiss();
+    }
+
+    const waveFreq = isChasing ? 16.5 : 8.5;
+    const waveAmp = isChasing ? 0.30 : 0.22;
+    obs.tailPhase += deltaTime * waveFreq;
+
+    if (obs.coiledGlb && obs.glb) {
+      // Alterna suavemente: parada = enrolada pronta pro bote | perseguindo = esticada serpenteando atrás!
+      if (obs.coiledGlb.root.isEnabled() === isChasing) {
+        obs.coiledGlb.root.setEnabled(!isChasing);
+      }
+      if (obs.glb.root.isEnabled() !== isChasing) {
+        obs.glb.root.setEnabled(isChasing);
+      }
+    }
+    if (obs.dangerRing) {
+      const showRing = !isChasing && !obs.smashed;
+      if (obs.dangerRing.isEnabled() !== showRing) {
+        obs.dangerRing.setEnabled(showRing);
+      }
+      if (showRing) {
+        const alertBoost = z < 16 ? 1.0 : 0.45;
+        const pulse = 0.96 + Math.sin(obs.tailPhase * (z < 16 ? 1.5 : 0.7)) * 0.08 * alertBoost;
+        obs.dangerRing.scaling.set(pulse, 1, pulse);
+      }
+    }
+
+    if (!isChasing && obs.coiledGlb) {
+      // Enrolada parada: balanço tenso + vibração quando o Lulinha se aproxima + bote curto
+      const tense = z > 0 && z < 20 ? 1 - z / 20 : 0;
+      const sway = Math.sin(obs.tailPhase * 0.55) * (0.06 + tense * 0.12);
+      const jitter = tense > 0.25 ? Math.sin(this._time * 48) * 0.03 * tense : 0;
+      const strikeZ = z > 0 && z < 7.5 ? -Math.sin((1 - z / 7.5) * Math.PI) * 0.38 : 0;
+      const coilSquash = 1 + Math.sin(obs.tailPhase * 0.9) * (0.025 + tense * 0.04);
+      obs.coiledGlb.motionPivot.position.set(jitter, 0, strikeZ);
+      obs.coiledGlb.motionPivot.rotation.set(strikeZ * 0.45, sway, -sway * 0.3);
+      obs.coiledGlb.motionPivot.scaling.set(coilSquash, 2 - coilSquash, coilSquash);
+    } else if (obs.glb) {
+      const { motionPivot, bones } = obs.glb;
+      const targetYaw = isChasing ? Math.PI : 0;
+      const yawLerp = 1 - Math.exp(-deltaTime * 11);
+      obs.chaseYaw += (targetYaw - obs.chaseYaw) * yawLerp;
+      motionPivot.rotation.set(0, obs.chaseYaw, 0);
+
+      // Pequeno bote/avanço vertical quando aproxima ou persegue o Lulinha
+      const lungePulse = isChasing && obs.chaseLungeTimer > 0
+        ? Math.sin(obs.chaseLungeTimer * Math.PI * 2.5) * 0.24
+        : 0;
+      if (bones) {
+        // Em jararaca.glb: eixo X ondula horizontalmente (Z local), eixo Z ergue cabeça no bote (Y)
+        for (let i = 0; i < 8; i++) {
+          const entry = bones[`seg${i}`];
+          if (!entry) continue;
+          const phase = obs.tailPhase - i * 0.78;
+          const slither = Math.sin(phase) * (waveAmp * (0.72 + i * 0.06));
+          const rearUp = i === 0 ? (isChasing ? 0.14 + lungePulse : 0.05) : i === 1 ? lungePulse * 0.45 : 0;
+          this._applyGlbBoneOffset(entry, slither, 0, rearUp);
+        }
+      }
+    } else if (obs.bodyPivot) {
+      obs.bodyPivot.rotation.y = (isChasing ? Math.PI : 0) + Math.sin(obs.tailPhase) * 0.20;
+    }
+
+    if (isChasing) {
+      obs.chaseDustTimer -= deltaTime;
+      if (obs.chaseDustTimer <= 0) {
+        obs.chaseDustTimer = 0.14;
+        this.emitSlideDust(obs.node.position.x + (Math.random() - 0.5) * 0.28, obs.node.position.z - 0.45);
+      }
+    }
+  }
+
+  _updateScorpionBehavior(obs, deltaTime, sfx, aggression = 0) {
+    const z = obs.node.position.z;
+    if (!obs.soundPlayed && z < 32 && z > 2) {
+      obs.soundPlayed = true;
+      sfx?.playScorpionClick(aggression >= 0.4);
+    }
+
+    // Nas Fases 2+, o Escorpião Amarelo avança rápido dando bote frontal
+    if (aggression >= 0.30 && z > 2 && z < 18) {
+      obs.moveSpeed = Math.max(obs.moveSpeed, 2.2 + aggression * 3.6);
+    }
+
+    obs.tailPhase += deltaTime * 9.0;
+    const tense = z > 0 && z < 18 ? 1 - z / 18 : 0;
+
+    if (obs.dangerRing) {
+      const showRing = !obs.smashed;
+      if (obs.dangerRing.isEnabled() !== showRing) {
+        obs.dangerRing.setEnabled(showRing);
+      }
+      if (showRing) {
+        const pulse = 0.96 + Math.sin(obs.tailPhase * (z < 14 ? 1.6 : 0.7)) * 0.08 * (z < 14 ? 1.0 : 0.45);
+        obs.dangerRing.scaling.set(pulse, 1, pulse);
+      }
+    }
+
+    const sway = Math.sin(obs.tailPhase * 0.75) * (0.07 + tense * 0.14);
+    const jitter = tense > 0.2 ? Math.sin(this._time * 52) * 0.025 * tense : 0;
+    const strikeZ = z > 0 && z < 7.0 ? -Math.sin((1 - z / 7.0) * Math.PI) * 0.34 : 0;
+    const squash = 1 + Math.sin(obs.tailPhase * 1.1) * (0.025 + tense * 0.045);
+
+    if (obs.glb) {
+      obs.glb.motionPivot.position.set(jitter, 0, strikeZ);
+      obs.glb.motionPivot.rotation.set(strikeZ * 0.38, sway, -sway * 0.25);
+      obs.glb.motionPivot.scaling.set(squash, 2 - squash, squash);
+    } else if (obs.bodyPivot) {
+      obs.bodyPivot.position.set(jitter, 0.24, strikeZ);
+      obs.bodyPivot.rotation.set(strikeZ * 0.35, sway, 0);
+    }
+  }
+
+  _updateBeeSwarmBehavior(obs, deltaTime, sfx) {
+    const z = obs.node.position.z;
+    if (!obs.soundPlayed && z < 24 && z > 1) {
+      obs.soundPlayed = true;
+      sfx?.playBeeSwarm(false);
+    }
+
+    if (obs.dangerRing) {
+      const showRing = !obs.smashed;
+      if (obs.dangerRing.isEnabled() !== showRing) obs.dangerRing.setEnabled(showRing);
+      if (showRing) {
+        const pulse = 0.96 + Math.sin(this._time * 9.0) * 0.07;
+        obs.dangerRing.scaling.set(pulse, 1, pulse);
+      }
+    }
+
+    const t = this._time;
+    if (obs.glbSwarm) {
+      const { swarmRoot, mesh, bees, matrixBuf, tmpMat, tmpQuat, tmpScale, tmpPos } = obs.glbSwarm;
+      if (swarmRoot) {
+        swarmRoot.position.set(
+          Math.sin(t * 2.8 + obs.animPhase) * 0.34,
+          Math.sin(t * 4.2 + obs.animPhase) * 0.22,
+          0
+        );
+        swarmRoot.rotation.y = Math.sin(t * 1.9 + obs.animPhase) * 0.28;
+      }
+      for (let i = 0; i < bees.length; i++) {
+        const bee = bees[i];
+        const p = t * bee.speed + bee.phase;
+        const orbitR = 0.42 + (i % 4) * 0.07;
+        const vx = Math.sin(p);
+        const vz = Math.sin(p * 2.0) * 0.75;
+        const vy = Math.cos(p * 1.35) * 0.28;
+        tmpPos.set(
+          bee.baseX + vx * orbitR,
+          bee.baseY + vy,
+          bee.baseZ + vz * orbitR
+        );
+        // Orienta cada abelha tangente ao voo em figura-8 + rolagem rápida
+        const dx = Math.cos(p) * orbitR;
+        const dz = Math.cos(p * 2.0) * 1.5 * orbitR;
+        const yaw = Math.atan2(-dx, -dz);
+        Quaternion.FromEulerAnglesToRef(
+          Math.sin(p * 2.0) * 0.28,
+          yaw,
+          Math.sin(t * 36 + bee.phase) * 0.24,
+          tmpQuat
+        );
+        tmpScale.set(bee.scale, bee.scale, bee.scale);
+        Matrix.ComposeToRef(tmpScale, tmpQuat, tmpPos, tmpMat);
+        tmpMat.copyToArray(matrixBuf, i * 16);
+      }
+      mesh.thinInstanceBufferUpdated('matrix');
+      return;
+    }
+
+    const bees = obs.procBees;
+    if (!bees) return;
+
+    for (const bee of bees) {
+      const p = t * bee.speed + bee.phase;
+      const dx = Math.sin(p) * 0.16;
+      const dy = Math.sin(p * 1.45) * 0.12;
+      const dz = Math.cos(p * 0.85) * 0.14;
+      bee.pivot.position.set(bee.baseX + dx, bee.baseY + dy, bee.baseZ + dz);
+      bee.pivot.rotation.set(
+        Math.sin(p * 1.8) * 0.16,
+        Math.cos(p) * 0.28,
+        Math.sin(t * 46 + bee.phase) * 0.14
+      );
+    }
+  }
+
+  _updateSpiderBehavior(obs, deltaTime, sfx) {
+    const z = obs.node.position.z;
+    if (!obs.soundPlayed && z < 26 && z > 1) {
+      obs.soundPlayed = true;
+      sfx?.playSpiderHiss(false);
+    }
+
+    obs.tailPhase += deltaTime * 10.5;
+    const tense = z > 0 && z < 16 ? 1 - z / 16 : 0;
+
+    if (obs.dangerRing) {
+      const showRing = !obs.smashed;
+      if (obs.dangerRing.isEnabled() !== showRing) obs.dangerRing.setEnabled(showRing);
+      if (showRing) {
+        const pulse = 0.96 + Math.sin(obs.tailPhase * (z < 12 ? 1.5 : 0.7)) * 0.08 * (z < 12 ? 1.0 : 0.45);
+        obs.dangerRing.scaling.set(pulse, 1, pulse);
+      }
+    }
+
+    // Balanço de ameaça com patas erguidas + pequeno salto curto de bote quando o Lulinha se aproxima!
+    const sway = Math.sin(obs.tailPhase * 0.7) * (0.08 + tense * 0.14);
+    const hop = z > 0 && z < 8.5 ? Math.sin((1 - z / 8.5) * Math.PI) : 0;
+    const hopY = hop * 0.28;
+    const lungeZ = -hop * 0.36;
+
+    if (obs.glb) {
+      obs.glb.motionPivot.position.set(0, hopY, lungeZ);
+      obs.glb.motionPivot.rotation.set(-hop * 0.24, sway, -sway * 0.22);
+    } else if (obs.bodyPivot) {
+      obs.bodyPivot.position.set(0, 0.28 + hopY, lungeZ);
+      obs.bodyPivot.rotation.set(-hop * 0.24, sway, 0);
+    }
+  }
+
+  _updateCascavelBehavior(obs, deltaTime, sfx, playerX = 0, aggression = 0) {
+    const z = obs.node.position.z;
+    const canChase = this._currentPhaseIndex >= 2 || aggression >= 0.70;
+    if (!obs.soundPlayed && z < 30 && z > 1) {
+      obs.soundPlayed = true;
+      sfx?.playRattlesnake(canChase);
+    }
+
+    // Nas Fases 3+, a Cascavel avança e mira levemente na direção do jogador
+    if (canChase && z > 2 && z < 15) {
+      obs.moveSpeed = Math.max(obs.moveSpeed, 1.6 + aggression * 3.0);
+      const dx = playerX - obs.node.position.x;
+      const step = Math.min(Math.abs(dx), (1.1 + aggression * 1.4) * deltaTime);
+      obs.node.position.x += Math.sign(dx) * step;
+    }
+
+    obs.tailPhase += deltaTime * 12.0;
+    const tense = z > 0 && z < 18 ? 1 - z / 18 : 0;
+
+    if (obs.dangerRing) {
+      const showRing = !obs.smashed;
+      if (obs.dangerRing.isEnabled() !== showRing) obs.dangerRing.setEnabled(showRing);
+      if (showRing) {
+        const pulse = 0.96 + Math.sin(obs.tailPhase * (z < 14 ? 1.7 : 0.7)) * 0.08 * (z < 14 ? 1.0 : 0.45);
+        obs.dangerRing.scaling.set(pulse, 1, pulse);
+      }
+    }
+
+    // Vibração rápida do guizo/chocalho em pé + bote curto na aproximação
+    const rattleJitter = Math.sin(this._time * 58) * (0.015 + tense * 0.032);
+    const rattleRoll = Math.sin(this._time * 46) * (0.04 + tense * 0.08);
+    const strikeZ = z > 0 && z < 7.5 ? -Math.sin((1 - z / 7.5) * Math.PI) * 0.34 : 0;
+
+    if (obs.glb) {
+      obs.glb.motionPivot.position.set(rattleJitter, 0, strikeZ);
+      obs.glb.motionPivot.rotation.set(strikeZ * 0.28, Math.sin(obs.tailPhase * 0.4) * 0.08, rattleRoll);
+    } else if (obs.bodyPivot) {
+      obs.bodyPivot.position.set(rattleJitter, 0.14, strikeZ);
+      obs.bodyPivot.rotation.set(0, 0, rattleRoll);
+    }
+  }
+
+  _updateSpeciesBehavior(obs, deltaTime, sfx, playerX = 0, aggression = 0) {
     obs.animPhase += deltaTime * 8;
 
     if (obs.type === 'cow') {
@@ -2441,7 +4868,7 @@ export class ObstacleManager {
       return;
     }
 
-    if (obs.type === 'donkey') {
+    if (obs.type === 'donkey' || obs.type === 'jumento_branco') {
       this._updateDonkeyBehavior(obs, deltaTime, sfx, playerX);
       return;
     }
@@ -2456,17 +4883,115 @@ export class ObstacleManager {
       return;
     }
 
+    if (obs.type === 'jararaca') {
+      this._updateJararacaBehavior(obs, deltaTime, sfx, playerX, obs.chasing);
+      return;
+    }
+
+    if (obs.type === 'escorpiao') {
+      this._updateScorpionBehavior(obs, deltaTime, sfx, aggression);
+      return;
+    }
+
+    if (obs.type === 'enxame_abelhas') {
+      this._updateBeeSwarmBehavior(obs, deltaTime, sfx);
+      return;
+    }
+
+    if (obs.type === 'aranha_armadeira') {
+      this._updateSpiderBehavior(obs, deltaTime, sfx);
+      return;
+    }
+
+    if (obs.type === 'cascavel') {
+      this._updateCascavelBehavior(obs, deltaTime, sfx, playerX, aggression);
+      return;
+    }
+
     if (obs.type === 'branch' && obs.foliagePivot) {
       obs.foliagePivot.rotation.z = Math.sin(this._time * 2.2 + obs.animPhase * 0.15) * 0.04;
+    }
+
+    if (obs.type === 'hole' && obs.tatu && obs.tatu.enabled) {
+      const tu = obs.tatu;
+      const z = obs.node.position.z;
+      if (tu.state === 'idle') {
+        tu.root.position.y = 0.02 + Math.abs(Math.sin(this._time * 3.5 + obs.animPhase)) * 0.025;
+        tu.orient.rotation.y = Math.sin(this._time * 2.2 + obs.animPhase) * 0.16;
+        if (z < 13.5 && z > 1.0) {
+          tu.state = 'running';
+          tu.t = 0;
+        }
+      } else if (tu.state === 'running') {
+        tu.t = Math.min(1, tu.t + deltaTime * 2.1);
+        const k = tu.t * tu.t * (3 - 2 * tu.t);
+        const curX = tu.startX * (1 - k);
+        const curZ = tu.startZ * (1 - k);
+        tu.root.position.set(curX, 0.02 + Math.abs(Math.sin(this._time * 22)) * 0.09, curZ);
+        // No tatu.glb no Babylon o focinho aponta para -X local: rotY = atan2(-curZ, curX) alinha -X direto ao buraco (0,0,0)
+        const dirYaw = Math.atan2(-curZ, curX);
+        tu.root.rotation.y = dirYaw;
+        tu.orient.rotation.x = Math.sin(this._time * 24) * 0.10;
+        if (tu.t >= 1) {
+          tu.state = 'diving';
+          tu.t = 0;
+        }
+      } else if (tu.state === 'diving') {
+        tu.t = Math.min(1, tu.t + deltaTime * 3.2);
+        const k = tu.t * tu.t;
+        tu.root.position.set(0, 0.02 - k * 0.88, 0);
+        // Rotação +Z inclina o focinho (-X) para baixo mergulhando de cabeça no buraco
+        tu.orient.rotation.z = k * 0.85;
+        tu.orient.scaling.setAll(Math.max(0.12, 0.95 * (1 - k * 0.78)));
+        if (tu.t >= 1) {
+          tu.state = 'hidden';
+          tu.root.setEnabled(false);
+        }
+      }
+    }
+
+    if ((obs.type === 'porteira' || obs.type === 'branch') && obs.hasWebSpider && obs.webAttach) {
+      const wa = obs.webAttach;
+      const showWeb = !obs.webSpiderSmashed && !obs.smashed;
+      if (wa.root.isEnabled() !== showWeb) wa.root.setEnabled(showWeb);
+      if (showWeb) {
+        const z = obs.node.position.z;
+        if (!obs.webSpiderSoundPlayed && z < 19 && z > 1) {
+          obs.webSpiderSoundPlayed = true;
+          sfx?.playSpiderHiss(false);
+        }
+        // Quando o Pedrinho se aproxima (z < 18..23m conforme agressividade), a aranha desce rápido pelo fio!
+        const dropStart = 18 + aggression * 5;
+        const dropT = z < dropStart ? Math.min(1, Math.max(0, (dropStart - z) / 11)) : 0;
+        const easeDrop = dropT * dropT * (3 - 2 * dropT);
+        const topY = wa.beamY - 0.18;
+        const lowY = 0.42;
+        const curY = topY + (lowY - topY) * easeDrop;
+        const swayX = Math.sin(this._time * (5.2 + aggression * 2.5) + obs.animPhase) * (0.04 + dropT * (0.06 + aggression * 0.10));
+        wa.spiderAnchor.position.set(swayX, curY, -0.08);
+        wa.spiderAnchor.rotation.set(0, swayX * 2.2, Math.sin(this._time * 9.0) * 0.08);
+
+        const threadLen = Math.max(0.14, wa.beamY - curY);
+        wa.silkThread.scaling.y = threadLen;
+        wa.silkThread.position.set(swayX * 0.5, curY + threadLen * 0.5, -0.08);
+      }
     }
   }
 
   reset() {
     this._distSinceLastWave = 14;
     this._nextWaveGap = 21;
+    this._distSincePowerup = 0;
+    this._nextPowerupGap = 320;
+    this._distSinceFruit = 0;
+    this._nextFruitGap = 190;
+    this._dendeSpawnedInRun = false;
+    this._lastPowerupType = '';
     this._lastWaveSig = '';
     for (const obs of this.obstacles) {
       obs.active = false;
+      obs.smashed = false;
+      obs.smashLife = 0;
       obs.nearMissed = false;
       obs.animalReactedNear = false;
       obs.soundPlayed = false;
@@ -2478,11 +5003,32 @@ export class ObstacleManager {
       obs.landBounceTimer = 0;
       obs.brayTimer = 0;
       obs.pawDustDone = false;
+      obs.chasing = false;
+      obs.chaseTimer = 0;
+      obs.chaseYaw = 0;
+      obs.chaseLungeTimer = 0;
+      obs.chaseDustTimer = 0;
+      obs.node.rotation.setAll(0);
+      this._stopGlbAnim(obs);
+      this._resetGlbBones(obs);
       obs.node.setEnabled(false);
     }
+    this._cascadeSeq = 0;
     for (const coin of this.coins) {
       coin.active = false;
+      coin.flyingToBag = false;
+      coin.bagFlightT = 0;
+      coin.bagTrailTimer = 0;
+      coin.node.rotation.setAll(0);
+      coin.node.scaling.setAll(coin.baseScale || 1);
       coin.node.setEnabled(false);
+    }
+    for (const pu of this.powerups) {
+      pu.active = false;
+      pu.flyingToBag = false;
+      pu.bagFlightT = 0;
+      pu.node.scaling.setAll(1);
+      pu.node.setEnabled(false);
     }
     for (const sp of this.coinSparks) {
       sp.active = false;
@@ -2494,58 +5040,404 @@ export class ObstacleManager {
     }
   }
 
-  update(deltaTime, speed, distanceMeters, lulinha, sfx, onCoinCollected, onCollision, onNearMiss) {
+  _launchSmashedObstacle(obs, playerX) {
+    obs.smashed = true;
+    obs.smashLife = 0;
+    const awayDir = Math.sign(obs.node.position.x - playerX) || (Math.random() < 0.5 ? -1 : 1);
+    obs.smashVel.set(awayDir * (7.5 + Math.random() * 4.0), 9.5 + Math.random() * 3.5, 16 + Math.random() * 8);
+    obs.smashSpin.set((Math.random() - 0.5) * 14, awayDir * (10 + Math.random() * 6), -awayDir * (9 + Math.random() * 6));
+    if (obs.dangerRing) obs.dangerRing.setEnabled(false);
+    this.emitShieldBurst(obs.node.position);
+  }
+
+  update(
+    deltaTime,
+    speed,
+    distanceMeters,
+    lulinha,
+    sfx,
+    onCoinCollected,
+    onCollision,
+    onNearMiss,
+    powerupState = null,
+    onPowerupCollected = null,
+    onShieldAbsorb = null,
+    onObstacleSmashed = null,
+    onAutoJumpNeeded = null,
+    onSnakeChaseStart = null,
+    onSnakeChaseEnd = null,
+    onAnimalScared = null
+  ) {
     this._time += deltaTime;
-    const tier = Math.floor(distanceMeters / 500) + 1;
+    this._currentPhaseIndex = Number(powerupState?.phaseIndex) || 0;
+    const aggression = Math.max(0, Math.min(1, Number(powerupState?.aggressionLevel) || 0));
+    const tier = Math.max(1, Math.floor(distanceMeters / 500) + 1 + Math.round(aggression * 2));
+    const hasShield = Boolean(powerupState?.hasShield);
+    const hasMagnet = Boolean(powerupState?.hasMagnet);
+    const hasTurbo = Boolean(powerupState?.hasTurbo);
+    const canSmash = Boolean(powerupState?.canSmash);
+    const isMounted = Boolean(powerupState?.isMounted);
+    const hasDog = Boolean(powerupState?.hasDog);
+    const invulnerable = Boolean(powerupState?.invulnerable);
 
     this._distSinceLastWave += speed * deltaTime;
+    this._distSincePowerup += speed * deltaTime;
+    this._distSinceFruit += speed * deltaTime;
     if (this._distSinceLastWave >= this._nextWaveGap) {
       this._distSinceLastWave = 0;
-      const baseGap = Math.max(12.2, 22.0 - (tier - 1) * 1.65);
+      const baseGap = Math.max(11.6, 22.0 - (tier - 1) * 1.65 - aggression * 1.5);
       this._nextWaveGap = baseGap + Math.random() * 3.5;
-      this._spawnWave(tier);
+      this._spawnWave(tier, distanceMeters);
     }
 
     const moveZ = speed * deltaTime;
     const playerX = lulinha.root.position.x;
+    const targetLaneX = typeof powerupState?.targetLaneX === 'number' ? powerupState.targetLaneX : playerX;
     const playerY = lulinha.root.position.y;
     const isSliding = lulinha.state === 'slide';
+    const bagPos = lulinha.getBackpackWorldPosition
+      ? lulinha.getBackpackWorldPosition()
+      : new Vector3(playerX, playerY + (isSliding ? 0.56 : 0.90), -0.21);
 
     if (isSliding && Math.random() < deltaTime * 22) {
       this.emitSlideDust(playerX);
     }
+    if ((hasTurbo || canSmash) && Math.random() < deltaTime * (canSmash ? 20 : 16)) {
+      const spark = this.coinSparks.find((s) => !s.active);
+      if (spark) {
+        spark.active = true;
+        spark.life = 0.08;
+        spark.mesh.position.set(playerX + (Math.random() - 0.5) * 0.55, playerY + 0.35, -0.35);
+        spark.mesh.scaling.setAll(canSmash ? 0.9 : 0.72);
+        spark.mesh.setEnabled(true);
+        spark.vel.set((Math.random() - 0.5) * 1.6, 0.9 + Math.random() * 0.9, -5.8);
+      }
+    }
+    if (isMounted && playerY < 0.1) {
+      sfx?.playHorseHoof();
+      if (Math.random() < deltaTime * 15) {
+        this.emitSlideDust(playerX, -0.5);
+      }
+    }
 
-    // Coleta de moedas antes da checagem de obstáculos para manter contagem sincronizada no fim de corrida
+    // Power-ups 3D flutuantes e coleta em cascata alta (arco Bézier cúbico subindo até o céu e mergulhando na mochila!)
+    for (const pu of this.powerups) {
+      if (!pu.active) continue;
+
+      if (pu.flyingToBag) {
+        pu.bagFlightT += deltaTime / 0.86;
+        const t = Math.min(1, pu.bagFlightT);
+        const inv = 1 - t;
+        const inv2 = inv * inv;
+        const t2 = t * t;
+        const baseSweep = bagPos.x > 1.0 ? 0.72 : bagPos.x < -1.0 ? 1.85 : 1.45;
+        const peakH = 4.45;
+        const p0 = pu.bagStartPos;
+        const p1x = bagPos.x - 0.12;
+        const p1y = bagPos.y + peakH * 1.24;
+        const p1z = bagPos.z + 0.35;
+        const p2x = bagPos.x + baseSweep;
+        const p2y = bagPos.y + peakH * 1.14;
+        const p2z = bagPos.z - 0.05;
+        pu.node.position.set(
+          inv2 * inv * p0.x + 3 * inv2 * t * p1x + 3 * inv * t2 * p2x + t2 * t * bagPos.x,
+          inv2 * inv * p0.y + 3 * inv2 * t * p1y + 3 * inv * t2 * p2y + t2 * t * bagPos.y,
+          inv2 * inv * p0.z + 3 * inv2 * t * p1z + 3 * inv * t2 * p2z + t2 * t * bagPos.z
+        );
+        if (pu.spinRoot) {
+          pu.spinRoot.rotation.y += deltaTime * 14;
+        }
+        const sCurve = t < 0.68
+          ? 1.0 + Math.sin((t / 0.68) * Math.PI) * 0.16
+          : Math.max(0.24, 1.0 - ((t - 0.68) / 0.32) * 0.76);
+        pu.node.scaling.setAll(sCurve);
+        if (t >= 1) {
+          this.emitCoinBurst(bagPos, 'gold');
+          lulinha.triggerBackpackPop?.(1.35);
+          pu.active = false;
+          pu.flyingToBag = false;
+          pu.bagFlightT = 0;
+          pu.node.scaling.setAll(1);
+          pu.node.setEnabled(false);
+        }
+        continue;
+      }
+
+      pu.node.position.z -= moveZ;
+      pu.phase += deltaTime * 3.6;
+      if (pu.spinRoot) {
+        pu.spinRoot.rotation.y = pu.phase;
+      }
+      pu.node.position.y = pu.baseY + Math.sin(pu.phase * 1.1) * 0.14;
+
+      const hitY = Math.abs(pu.node.position.y - (playerY + (isSliding ? 0.55 : 0.95))) < 1.2;
+      if (Math.abs(pu.node.position.z) < 1.1 && Math.abs(pu.node.position.x - playerX) < 1.05 && hitY) {
+        pu.flyingToBag = true;
+        pu.bagFlightT = 0;
+        pu.bagStartPos.copyFrom(pu.node.position);
+        onPowerupCollected?.(pu.type);
+      } else if (hasMagnet && pu.node.position.z > -1.0 && pu.node.position.z < 16) {
+        // Ímã da mochila puxa frutas e itens diretamente para cima/costas do Lulinha!
+        const dxP = bagPos.x - pu.node.position.x;
+        const dyP = bagPos.y + 0.35 - pu.node.position.y;
+        const dzP = bagPos.z - pu.node.position.z;
+        const pullP = 1 - Math.exp(-deltaTime * 9.5);
+        pu.node.position.x += dxP * pullP;
+        pu.node.position.y += dyP * pullP;
+        pu.node.position.z += dzP * Math.min(0.42, pullP * 0.65);
+      } else if (pu.node.position.z < -10) {
+        pu.active = false;
+        pu.node.scaling.setAll(1);
+        pu.node.setEnabled(false);
+      }
+    }
+
+    // Coleta de moedas em EFEITO CASCATA ALTA (sobe até o céu, curva pela direita e mergulha na mochila!)
+    const targetCoinY = playerY + (isSliding ? 0.5 : 0.9);
     for (const coin of this.coins) {
       if (!coin.active) continue;
-      coin.node.position.z -= moveZ;
-      coin.phase += deltaTime * 4.2;
-      coin.node.rotation.y = coin.phase;
-      coin.node.position.y = coin.baseY + Math.sin(coin.phase * 0.8) * 0.08;
 
-      const hitY = Math.abs(coin.node.position.y - (playerY + (isSliding ? 0.5 : 0.85))) < 1.05;
-      if (Math.abs(coin.node.position.z) < 0.95 && Math.abs(coin.node.position.x - playerX) < 1.0 && hitY) {
-        this.emitCoinBurst(coin.node.position);
-        coin.active = false;
-        coin.node.setEnabled(false);
-        onCoinCollected?.();
+      if (coin.flyingToBag) {
+        coin.bagFlightT += deltaTime / 0.84;
+        const t = Math.min(1, coin.bagFlightT);
+        const inv = 1 - t;
+        const inv2 = inv * inv;
+        const t2 = t * t;
+        const baseSweep = bagPos.x > 1.0 ? 0.68 : bagPos.x < -1.0 ? 1.85 : 1.45;
+        const sideSweep = baseSweep + coin.bagSideOffset;
+        const p0 = coin.bagStartPos;
+        const p1x = bagPos.x - 0.10;
+        const p1y = bagPos.y + coin.bagPeakH * 1.24;
+        const p1z = bagPos.z + 0.35;
+        const p2x = bagPos.x + sideSweep;
+        const p2y = bagPos.y + coin.bagPeakH * 1.14;
+        const p2z = bagPos.z - 0.05;
+        coin.node.position.set(
+          inv2 * inv * p0.x + 3 * inv2 * t * p1x + 3 * inv * t2 * p2x + t2 * t * bagPos.x,
+          inv2 * inv * p0.y + 3 * inv2 * t * p1y + 3 * inv * t2 * p2y + t2 * t * bagPos.y,
+          inv2 * inv * p0.z + 3 * inv2 * t * p1z + 3 * inv * t2 * p2z + t2 * t * bagPos.z
+        );
+        coin.node.rotation.y += deltaTime * 14;
+        coin.node.rotation.x = Math.sin(t * Math.PI) * 0.25;
+        const bScale = coin.baseScale || 1;
+        const sCurve = t < 0.68
+          ? bScale * (1.02 + Math.sin((t / 0.68) * Math.PI) * 0.16)
+          : bScale * Math.max(0.24, 1.02 - ((t - 0.68) / 0.32) * 0.78);
+        coin.node.scaling.setAll(sCurve);
+
+        // Rastro brilhante desenhando o arco da cascata no céu azul!
+        coin.bagTrailTimer -= deltaTime;
+        if (coin.bagTrailTimer <= 0 && t < 0.94) {
+          coin.bagTrailTimer = 0.052;
+          this.emitBagPullSparks(coin.node.position, bagPos, 1, coin.tier);
+        }
+
+        if (t >= 1) {
+          if (coin.tier !== 'gold') {
+            this.emitCoinBurst(bagPos, coin.tier);
+          } else {
+            this.emitBagPullSparks(bagPos, bagPos, 3, 'gold');
+          }
+          lulinha.triggerBackpackPop?.(coin.tier === 'gold' ? 0.95 : 1.25);
+          coin.active = false;
+          coin.flyingToBag = false;
+          coin.bagFlightT = 0;
+          coin.bagTrailTimer = 0;
+          coin.node.rotation.setAll(0);
+          coin.node.scaling.setAll(coin.baseScale || 1);
+          coin.node.setEnabled(false);
+        }
+        continue;
+      }
+
+      coin.node.position.z -= moveZ;
+      coin.phase += deltaTime * 3.8;
+      coin.node.rotation.y = coin.phase;
+      coin.node.rotation.x = 0;
+      const bScale = coin.baseScale || 1;
+
+      if (hasMagnet && coin.node.position.z > -2.5 && coin.node.position.z < 22) {
+        const dxC = bagPos.x - coin.node.position.x;
+        const dyC = bagPos.y + 0.45 - coin.node.position.y;
+        const dzC = bagPos.z - coin.node.position.z;
+        const pull = 1 - Math.exp(-deltaTime * 13);
+        coin.node.position.x += dxC * pull;
+        coin.node.position.y += dyC * pull;
+        coin.node.position.z += dzC * Math.min(0.55, pull * 0.72);
+        const distBag = Math.hypot(dxC, dyC, dzC);
+        coin.node.scaling.setAll(bScale * Math.max(0.68, Math.min(1.0, distBag / 1.8)));
+      } else {
+        coin.node.scaling.setAll(bScale);
+        coin.node.position.y = coin.baseY + Math.sin(coin.phase * 0.8) * 0.08;
+      }
+
+      const hitY = Math.abs(coin.node.position.y - targetCoinY) < 1.35;
+      const collectRadiusX = hasMagnet ? 1.55 : 1.0;
+      const collectRadiusZ = hasMagnet ? 1.65 : 0.95;
+      if (Math.abs(coin.node.position.z) < collectRadiusZ && Math.abs(coin.node.position.x - playerX) < collectRadiusX && hitY) {
+        const seq = this._cascadeSeq++;
+        coin.flyingToBag = true;
+        coin.bagFlightT = 0;
+        coin.bagStartPos.copyFrom(coin.node.position);
+        // Fita coesa de cascata alta pela direita (sobe mais alto no céu antes de cair na mochila!)
+        coin.bagSideOffset = ((seq % 3) - 1) * 0.14;
+        coin.bagPeakH = 4.25 + (seq % 3) * 0.28;
+        coin.bagTrailTimer = 0.03;
+        onCoinCollected?.(coin.value || 1, coin.tier || 'gold');
       } else if (coin.node.position.z < -10) {
         coin.active = false;
+        coin.node.scaling.setAll(bScale);
         coin.node.setEnabled(false);
       }
     }
 
     let imminentDanger = 0;
+    let shouldAutoJump = false;
 
     for (const obs of this.obstacles) {
       if (!obs.active) continue;
 
+      if (obs.smashed) {
+        obs.smashLife += deltaTime;
+        obs.node.position.x += obs.smashVel.x * deltaTime;
+        obs.node.position.y += obs.smashVel.y * deltaTime;
+        obs.node.position.z += obs.smashVel.z * deltaTime;
+        obs.smashVel.y -= 28 * deltaTime;
+        obs.node.rotation.x += obs.smashSpin.x * deltaTime;
+        obs.node.rotation.y += obs.smashSpin.y * deltaTime;
+        obs.node.rotation.z += obs.smashSpin.z * deltaTime;
+        if (obs.smashLife >= 0.72 || obs.node.position.y < -3) {
+          obs.active = false;
+          obs.smashed = false;
+          obs.node.rotation.setAll(0);
+          this._stopGlbAnim(obs);
+          obs.node.setEnabled(false);
+        }
+        continue;
+      }
+
+      // Perseguição ativa da Jararaca-da-seca logo atrás do Lulinha por alguns metros!
+      if (obs.chasing) {
+        obs.chaseTimer -= deltaTime;
+        if (obs.chaseLungeTimer > 0) {
+          obs.chaseLungeTimer = Math.max(0, obs.chaseLungeTimer - deltaTime);
+        }
+
+        // Se o jogador ativar Leite, Dendê, Montaria ou Boca-preta durante a perseguição, espanta/arremessa a cobra
+        if (canSmash || isMounted || hasDog) {
+          obs.chasing = false;
+          this._launchSmashedObstacle(obs, playerX);
+          if (hasDog && !canSmash && !isMounted) {
+            sfx?.playDogBark();
+            sfx?.playAnimalStartled('jararaca');
+            onAnimalScared?.('jararaca');
+          } else {
+            onObstacleSmashed?.('jararaca');
+          }
+          continue;
+        }
+
+        if (obs.chaseTimer > 0) {
+          const chaseSpeedX = 3.8;
+          const diffX = playerX - obs.node.position.x;
+          const maxStep = chaseSpeedX * deltaTime;
+          obs.node.position.x += Math.max(-maxStep, Math.min(maxStep, diffX));
+
+          // Dispara bote periódico quando alinha atrás do Lulinha
+          if (obs.chaseLungeTimer <= 0 && Math.abs(diffX) < 0.72) {
+            obs.chaseLungeTimer = 0.75;
+            sfx?.playSnakeHiss();
+          }
+          const lungeOffset = obs.chaseLungeTimer > 0.35
+            ? Math.sin(((obs.chaseLungeTimer - 0.35) / 0.40) * Math.PI) * 1.45
+            : 0;
+          const targetZ = -2.75 + lungeOffset;
+          obs.node.position.z += (targetZ - obs.node.position.z) * Math.min(1, deltaTime * 8);
+          this._updateJararacaBehavior(obs, deltaTime, sfx, playerX, true);
+
+          // Se a Jararaca alcançar exatamente o calcanhar do Lulinha no bote baixo (sem pular/escudo) -> PICADA!
+          if (
+            obs.node.position.z > -1.45 &&
+            Math.abs(obs.node.position.x - playerX) < 0.56 &&
+            playerY < 0.48 &&
+            !invulnerable
+          ) {
+            obs.chasing = false;
+            if (hasShield) {
+              this.emitShieldBurst(lulinha.root.position);
+              obs.active = false;
+              obs.node.setEnabled(false);
+              onShieldAbsorb?.('jararaca');
+              continue;
+            }
+            onCollision?.('jararaca');
+            return;
+          }
+        } else {
+          // Cansou e ficou para trás — jogador despistou!
+          obs.node.position.z -= speed * 0.72 * deltaTime;
+          this._updateJararacaBehavior(obs, deltaTime, sfx, playerX, true);
+          if (obs.node.position.z < -12) {
+            obs.chasing = false;
+            obs.active = false;
+            obs.nearMissed = false;
+            obs.animalReactedNear = false;
+            obs.soundPlayed = false;
+            obs.reacted = false;
+            this._resetGlbBones(obs);
+            obs.node.setEnabled(false);
+            onSnakeChaseEnd?.();
+          }
+        }
+        continue;
+      }
+
       obs.node.position.z -= (speed + obs.moveSpeed) * deltaTime;
-      this._updateSpeciesBehavior(obs, deltaTime, sfx, playerX);
+      this._updateSpeciesBehavior(obs, deltaTime, sfx, playerX, aggression);
 
       const zObs = obs.node.position.z;
+
+      // Cachorro amigo Boca-preta-sertanejo espanta animais do caminho antes de Lulinha chegar!
+      if (hasDog && zObs > 1.5 && zObs < 24) {
+        if (
+          obs.type === 'cow' ||
+          obs.type === 'donkey' ||
+          obs.type === 'jumento_branco' ||
+          obs.type === 'goat' ||
+          obs.type === 'carcara_swoop' ||
+          obs.type === 'jararaca' ||
+          obs.type === 'escorpiao' ||
+          obs.type === 'enxame_abelhas' ||
+          obs.type === 'aranha_armadeira' ||
+          obs.type === 'cascavel'
+        ) {
+          sfx?.playDogBark();
+          sfx?.playAnimalStartled(obs.type);
+          this.emitSlideDust(obs.node.position.x, zObs);
+          this._launchSmashedObstacle(obs, playerX);
+          onAnimalScared?.(obs.type);
+          continue;
+        }
+        if ((obs.type === 'porteira' || obs.type === 'branch') && obs.hasWebSpider && !obs.webSpiderSmashed && zObs < 22) {
+          obs.webSpiderSmashed = true;
+          obs.webAttach?.root?.setEnabled(false);
+          sfx?.playDogBark();
+          sfx?.playAnimalStartled('aranha_armadeira');
+          onAnimalScared?.('aranha_armadeira');
+        }
+      }
+
       const dz = Math.abs(zObs);
       const dx = Math.abs(obs.node.position.x - playerX);
+      const dxTarget = Math.abs(obs.node.position.x - targetLaneX);
+
+      // Sensor antecipado calibrado pela velocidade: montaria salta sozinha no timing exato para sobrevoar o obstáculo
+      const mountLookahead = Math.max(8.5, (speed + obs.moveSpeed) * 0.40);
+      if (isMounted && zObs > 1.2 && zObs < mountLookahead && (dx < 1.25 || dxTarget < 1.05)) {
+        shouldAutoJump = true;
+      } else if (canSmash && obs.type === 'hole' && zObs > 1.2 && zObs < 9.5 && dx < 1.05) {
+        shouldAutoJump = true;
+      }
 
       // Antecipação de perigo imediato na mesma faixa (alimenta expressão facial coerente do Lulinha)
       if (zObs > 1.0 && zObs < 11.5 && dx < 0.85) {
@@ -2557,9 +5449,41 @@ export class ObstacleManager {
 
       const zHitWindow = obs.type === 'hole' ? 0.78 : 0.85;
       if (dz < zHitWindow && dx < 0.88) {
+        // Aranha Armadeira pendurada na teia sob porteira/travessa: desce na hora de passar!
+        if ((obs.type === 'porteira' || obs.type === 'branch') && obs.hasWebSpider && !obs.webSpiderSmashed && playerY < 1.08) {
+          if (hasShield) {
+            // Chapéu Escudo destrói a aranha da teia sem perder a proteção!
+            obs.webSpiderSmashed = true;
+            obs.webAttach?.root?.setEnabled(false);
+            this.emitShieldBurst(lulinha.root.position);
+            onObstacleSmashed?.('aranha_armadeira_hat');
+            continue;
+          }
+          if (canSmash || isMounted) {
+            obs.webSpiderSmashed = true;
+            obs.webAttach?.root?.setEnabled(false);
+            this._launchSmashedObstacle(obs, playerX);
+            onObstacleSmashed?.('aranha_armadeira');
+            continue;
+          }
+          if (!invulnerable) {
+            lulinha.setDangerLevel?.(0);
+            onCollision?.('aranha_armadeira');
+            return;
+          }
+        }
+
         let hit = false;
         if (obs.type === 'rock') {
           hit = playerY < 0.72;
+        } else if (obs.type === 'jararaca') {
+          hit = playerY < 0.88;
+        } else if (obs.type === 'escorpiao') {
+          hit = playerY < 0.86;
+        } else if (obs.type === 'aranha_armadeira') {
+          hit = playerY < 0.88;
+        } else if (obs.type === 'cascavel') {
+          hit = playerY < 0.84;
         } else if (obs.type === 'cactus_low') {
           hit = playerY < 0.80;
         } else if (obs.type === 'hole') {
@@ -2567,15 +5491,51 @@ export class ObstacleManager {
         } else if (obs.type === 'goat') {
           const bodyTop = Math.min(1.12, (obs.bodyPivot?.position?.y || 0.56) + 0.38);
           hit = playerY < bodyTop;
-        } else if (obs.type === 'cow' || obs.type === 'donkey') {
+        } else if (obs.type === 'cow' || obs.type === 'donkey' || obs.type === 'jumento_branco') {
           hit = playerY < 1.92;
         } else if (obs.type === 'mandacaru') {
           hit = playerY < 1.95;
-        } else if (obs.type === 'porteira' || obs.type === 'branch' || obs.type === 'carcara_swoop') {
+        } else if (obs.type === 'porteira' || obs.type === 'branch' || obs.type === 'carcara_swoop' || obs.type === 'enxame_abelhas') {
           hit = !isSliding && playerY < 1.98;
         }
 
         if (hit) {
+          if (canSmash) {
+            if (obs.type === 'hole') {
+              shouldAutoJump = true;
+            } else {
+              this._launchSmashedObstacle(obs, playerX);
+              onObstacleSmashed?.(obs.type);
+            }
+            continue;
+          }
+          if (isMounted) {
+            // Se o cavalinho já estiver alto no salto equestre, passa limpo por cima do obstáculo
+            if (playerY >= 1.55) {
+              continue;
+            }
+            // Proteção extra caso encontre dois obstáculos seguidos no pouso: salta novamente e repele com segurança
+            shouldAutoJump = true;
+            if (obs.type !== 'hole') {
+              this._launchSmashedObstacle(obs, playerX);
+              onObstacleSmashed?.(obs.type);
+            }
+            continue;
+          }
+          if (invulnerable) {
+            continue;
+          }
+          if (hasShield) {
+            this.emitShieldBurst(lulinha.root.position);
+            obs.active = false;
+            obs.nearMissed = false;
+            obs.animalReactedNear = false;
+            this._stopGlbAnim(obs);
+            obs.node.setEnabled(false);
+            lulinha.setDangerLevel?.(0);
+            onShieldAbsorb?.(obs.type);
+            continue;
+          }
           lulinha.setDangerLevel?.(0);
           onCollision?.(obs.type);
           return;
@@ -2585,23 +5545,33 @@ export class ObstacleManager {
         // Reação viva dos animais quando o Lulinha passa na pista vizinha
         if (!obs.animalReactedNear && dz < 1.35 && dx >= 0.88 && dx < 2.45) {
           obs.animalReactedNear = true;
-          if (obs.type === 'donkey') {
+          if (obs.type === 'donkey' || obs.type === 'jumento_branco') {
             obs.kickTimer = 0.45;
             obs.startleTimer = 0.64;
             obs.startleDir = nearDir;
-            sfx?.playDonkeyBray();
+            sfx?.playDonkeyBray(true);
           } else if (obs.type === 'cow') {
             obs.pawTimer = 0.5;
             obs.startleTimer = 0.62;
             obs.startleDir = nearDir;
-            sfx?.playCowBell();
+            sfx?.playCowMoo(true);
           } else if (obs.type === 'goat') {
             obs.startleTimer = 0.68;
             obs.startleDir = nearDir;
-            sfx?.playGoatBleat();
+            sfx?.playGoatBleat(true);
           } else if (obs.type === 'carcara_swoop') {
             obs.startleTimer = 0.55;
             obs.startleDir = nearDir;
+            sfx?.playWingWhoosh();
+            sfx?.playBirdCall('carcara');
+          } else if (obs.type === 'escorpiao') {
+            sfx?.playScorpionClick(true);
+          } else if (obs.type === 'enxame_abelhas') {
+            sfx?.playBeeSwarm(true);
+          } else if (obs.type === 'aranha_armadeira') {
+            sfx?.playSpiderHiss(true);
+          } else if (obs.type === 'cascavel') {
+            sfx?.playRattlesnake(true);
           }
         }
         // Raspada (near-miss) real: exige proximidade efetiva (dx < 1.62) em vez de disparar em toda pista vizinha (2.20)
@@ -2612,14 +5582,45 @@ export class ObstacleManager {
         }
       }
 
+      // A partir da Fase 3, se o Pedrinho desviou ou pulou por cima da Jararaca-da-seca, ela vira e corre atrás por alguns metros!
+      if (
+        (this._currentPhaseIndex >= 2 || aggression >= 0.70) &&
+        obs.type === 'jararaca' &&
+        !obs.chasing &&
+        !obs.reacted &&
+        zObs <= -0.35 &&
+        zObs > -3.2 &&
+        !canSmash &&
+        !isMounted &&
+        !invulnerable &&
+        !this.obstacles.some((o) => o.chasing)
+      ) {
+        obs.reacted = true;
+        obs.chasing = true;
+        obs.chaseTimer = 3.2;
+        obs.chaseLungeTimer = 0.25;
+        obs.node.position.z = Math.max(-2.6, zObs);
+        if (obs.coiledGlb) obs.coiledGlb.root.setEnabled(false);
+        if (obs.glb) obs.glb.root.setEnabled(true);
+        if (obs.dangerRing) obs.dangerRing.setEnabled(false);
+        sfx?.playSnakeHiss();
+        onSnakeChaseStart?.();
+        continue;
+      }
+
       if (obs.node.position.z < -12) {
         obs.active = false;
         obs.nearMissed = false;
         obs.animalReactedNear = false;
         obs.soundPlayed = false;
         obs.reacted = false;
+        this._stopGlbAnim(obs);
         obs.node.setEnabled(false);
       }
+    }
+
+    if (shouldAutoJump) {
+      onAutoJumpNeeded?.();
     }
 
     lulinha.setDangerLevel?.(imminentDanger);

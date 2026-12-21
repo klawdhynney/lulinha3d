@@ -6,6 +6,15 @@ import { LulinhaGLB } from './entities/LulinhaGLB.js';
 import { LulinhaController } from './entities/LulinhaController.js';
 import { TouchControls } from './input/TouchControls.js';
 import { SoundFX } from './audio/SoundFX.js';
+import { PointerEventTypes } from '@babylonjs/core/Events/pointerEvents.js';
+import {
+  PHASES,
+  LEVELS_PER_PHASE,
+  TOTAL_LEVELS,
+  getStageLevel,
+  getPhaseInfo,
+  getRewardItemLabel,
+} from './progression/StageConfig.js';
 
 const canvas = document.getElementById('renderCanvas');
 const game = new GameEngine(canvas);
@@ -14,14 +23,56 @@ const followCamera = new FollowCamera(game.camera, game.engine);
 const world = new SertaoWorld(game.scene);
 const obstacles = new ObstacleManager(game.scene);
 const sfx = new SoundFX();
-const lulinha = new LulinhaGLB(game.scene);
+const VARIANT_KEY = 'run3d_lulinha_variant_v2';
+const lulinhaVariant = (() => {
+  try {
+    return localStorage.getItem(VARIANT_KEY) === 'v2' ? 'v2' : 'classic';
+  } catch {
+    return 'classic';
+  }
+})();
+const lulinha = new LulinhaGLB(game.scene, lulinhaVariant);
 const controller = new LulinhaController(lulinha);
 
 const RECORD_KEY = 'run3d_best_distance';
 const BEST_COINS_KEY = 'run3d_best_coins';
 const BEST_LEVEL_KEY = 'run3d_best_level';
 const TOTAL_RUNS_KEY = 'run3d_total_runs';
+const WALLET_COINS_KEY = 'run3d_wallet_coins';
+const PLAYER_LEVEL_KEY = 'run3d_player_level';
+const PLAYER_XP_KEY = 'run3d_player_xp';
+const STOCK_KEY = 'run3d_stock_v1';
+const MISSION_KEY = 'run3d_mission_v1';
+const CAMPAIGN_KEY = 'run3d_campaign_v1';
 const MUTED_KEY = 'run3d_muted';
+const MUSIC_MUTED_KEY = 'run3d_music_muted';
+
+const SHIELD_DURATION = 12.0;
+const MAGNET_DURATION = 8.0;
+const TURBO_DURATION = 6.0;
+const MILK_DURATION = 7.5;
+const MOUNT_DURATION = 9.0;
+const DENDE_DURATION = 10.0;
+const DOUBLE_JUMP_DURATION = 14.0;
+const DOG_DURATION = 16.0;
+const INVULN_DURATION = 1.15;
+
+const ITEM_COSTS = {
+  shield: 25,
+  milk: 35,
+  mount: 45,
+  dende: 80,
+  doubleJump: 30,
+};
+
+const RANK_TITLES = [
+  'Caminhante do Sertão',
+  'Cabra da Peste',
+  'Vaqueiro Veloz',
+  'Mestre da Caatinga',
+  'Rei do Baião',
+  'Lenda do Sertão',
+];
 
 function safeGetStorage(key, fallback = null) {
   try {
@@ -40,19 +91,149 @@ function safeSetStorage(key, value) {
   }
 }
 
+function loadStock() {
+  const raw = safeGetStorage(STOCK_KEY, null);
+  if (!raw) {
+    // Kit inicial de sobrevivência para o jogador já poder testar os itens da mochila!
+    const starter = { shield: 1, milk: 0, mount: 0, dende: 0, doubleJump: 0, dog: 0 };
+    safeSetStorage(STOCK_KEY, JSON.stringify(starter));
+    return starter;
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    const hasDogKey = parsed && Object.prototype.hasOwnProperty.call(parsed, 'dog');
+    const stockObj = {
+      shield: Math.max(0, Number(parsed?.shield) || 0),
+      milk: Math.max(0, Number(parsed?.milk) || 0),
+      mount: Math.max(0, Number(parsed?.mount) || 0),
+      dende: Math.max(0, Number(parsed?.dende) || 0),
+      doubleJump: Math.max(0, Number(parsed?.doubleJump) || 0),
+      dog: hasDogKey ? Math.max(0, Number(parsed?.dog) || 0) : 0,
+    };
+    if (!hasDogKey) {
+      safeSetStorage(STOCK_KEY, JSON.stringify(stockObj));
+    }
+    return stockObj;
+  } catch {
+    return { shield: 1, milk: 0, mount: 0, dende: 0, doubleJump: 0, dog: 0 };
+  }
+}
+
+const MISSION_TEMPLATES = [
+  { type: 'dist', label: 'Corra {target}m no Sertão', unit: 'm', base: 300, step: 150 },
+  { type: 'coins', label: 'Colete {target} moedas na trilha', unit: '🪙', base: 35, step: 20 },
+  { type: 'food', label: 'Coma {target} frutas ou Acarajés', unit: '', base: 3, step: 2 },
+  { type: 'dodge', label: 'Dê {target} raspadas ou quebre obstáculos', unit: '', base: 4, step: 2 },
+];
+
+function buildMissionForIndex(idx) {
+  const tpl = MISSION_TEMPLATES[idx % MISSION_TEMPLATES.length];
+  const cycle = Math.floor(idx / MISSION_TEMPLATES.length);
+  const target = tpl.base + cycle * tpl.step;
+  return { idx, type: tpl.type, target, progress: 0, unit: tpl.unit, label: tpl.label.replace('{target}', String(target)) };
+}
+
+function loadMission() {
+  const raw = safeGetStorage(MISSION_KEY, null);
+  if (raw) {
+    try {
+      const p = JSON.parse(raw);
+      if (p && typeof p.idx === 'number' && typeof p.target === 'number') {
+        const tpl = MISSION_TEMPLATES[p.idx % MISSION_TEMPLATES.length];
+        return {
+          idx: p.idx,
+          type: tpl.type,
+          target: Math.max(1, Number(p.target) || tpl.base),
+          progress: Math.max(0, Number(p.progress) || 0),
+          unit: tpl.unit,
+          label: tpl.label.replace('{target}', String(Math.max(1, Number(p.target) || tpl.base))),
+        };
+      }
+    } catch { /* fallback abaixo */ }
+  }
+  const initial = buildMissionForIndex(0);
+  safeSetStorage(MISSION_KEY, JSON.stringify(initial));
+  return initial;
+}
+
 let bestDistance = Number(safeGetStorage(RECORD_KEY, 0));
 let bestCoins = Number(safeGetStorage(BEST_COINS_KEY, 0));
 let bestLevel = Number(safeGetStorage(BEST_LEVEL_KEY, 1));
 let totalRuns = Number(safeGetStorage(TOTAL_RUNS_KEY, 0));
+let walletCoins = Number(safeGetStorage(WALLET_COINS_KEY, 0));
+let playerLevel = Math.max(1, Number(safeGetStorage(PLAYER_LEVEL_KEY, 1)));
+let playerXp = Math.max(0, Number(safeGetStorage(PLAYER_XP_KEY, 0)));
+const stock = loadStock();
+let activeMission = loadMission();
+
+function loadCampaign() {
+  const raw = safeGetStorage(CAMPAIGN_KEY, null);
+  if (raw) {
+    try {
+      const p = JSON.parse(raw);
+      const highestUnlocked = Math.max(1, Math.min(TOTAL_LEVELS, Number(p?.highestUnlocked) || 1));
+      const selectedLevel = Math.max(1, Math.min(highestUnlocked, Number(p?.selectedLevel) || highestUnlocked));
+      return {
+        highestUnlocked,
+        selectedLevel,
+        activePhaseView: Math.floor((selectedLevel - 1) / LEVELS_PER_PHASE),
+      };
+    } catch { /* fallback abaixo */ }
+  }
+  const initial = { highestUnlocked: 1, selectedLevel: 1, activePhaseView: 0 };
+  safeSetStorage(CAMPAIGN_KEY, JSON.stringify(initial));
+  return initial;
+}
+
+const campaign = loadCampaign();
+let runMode = 'campaign'; // 'campaign' | 'endless'
+let activeStageLevel = getStageLevel(campaign.selectedLevel);
+
+function saveCampaign() {
+  safeSetStorage(CAMPAIGN_KEY, JSON.stringify({
+    highestUnlocked: campaign.highestUnlocked,
+    selectedLevel: campaign.selectedLevel,
+  }));
+}
 
 let coinsCount = 0;
+let runCoinsCredited = 0;
+let runXpEarned = 0;
+let fruitsEatenInRun = 0;
+let lastXpDistBucket = 0;
 let distance = 0;
 let lastDifficultyTier = 1;
 let milestoneTimer = 0;
+let bonusTimer = 0;
 let birdTimer = 3.0;
+let hitStopTimer = 0;
+let shieldTimer = 0;
+let magnetTimer = 0;
+let turboTimer = 0;
+let milkTimer = 0;
+let mountTimer = 0;
+let dendeTimer = 0;
+let doubleJumpTimer = 0;
+let dogTimer = 0;
+let dogBarkTimer = 0;
+let nextDogArrivalDist = 1200;
+let weatherCloudiness = 0;
+let weatherRainTimer = 0;
+let nextWeatherCheckDist = 380;
+let shieldMaxDur = SHIELD_DURATION;
+let magnetMaxDur = MAGNET_DURATION;
+let turboMaxDur = TURBO_DURATION;
+let milkMaxDur = MILK_DURATION;
+let mountMaxDur = MOUNT_DURATION;
+let dendeMaxDur = DENDE_DURATION;
+let doubleJumpMaxDur = DOUBLE_JUMP_DURATION;
+let dogMaxDur = DOG_DURATION;
+let invulnTimer = 0;
 let gameState = 'menu'; // 'menu' | 'playing' | 'paused' | 'gameover'
 let isMuted = safeGetStorage(MUTED_KEY, '0') === '1';
+let isMusicMuted = safeGetStorage(MUSIC_MUTED_KEY, '0') === '1';
 sfx.setMuted(isMuted);
+sfx.setMusicMuted(isMusicMuted);
 let isTopMenuOpen = false;
 let showOnboardingHint = false;
 let lastControlsEnabled = null;
@@ -64,32 +245,632 @@ const splashScreen = document.getElementById('splashScreen');
 const scoreBadge = document.getElementById('scoreBadge');
 const onboardingHint = document.getElementById('onboardingHint');
 const milestoneToast = document.getElementById('milestoneToast');
+const bonusToast = document.getElementById('bonusToast');
+const puBadgeDende = document.getElementById('puBadgeDende');
+const puBadgeMilk = document.getElementById('puBadgeMilk');
+const puBadgeMount = document.getElementById('puBadgeMount');
+const puBadgeShield = document.getElementById('puBadgeShield');
+const puBadgeMagnet = document.getElementById('puBadgeMagnet');
+const puBadgeTurbo = document.getElementById('puBadgeTurbo');
+const puBadgeDoubleJump = document.getElementById('puBadgeDoubleJump');
+const puBadgeDog = document.getElementById('puBadgeDog');
+const puBarDende = document.getElementById('puBarDende');
+const puBarMilk = document.getElementById('puBarMilk');
+const puBarMount = document.getElementById('puBarMount');
+const puBarShield = document.getElementById('puBarShield');
+const puBarMagnet = document.getElementById('puBarMagnet');
+const puBarTurbo = document.getElementById('puBarTurbo');
+const puBarDoubleJump = document.getElementById('puBarDoubleJump');
+const puBarDog = document.getElementById('puBarDog');
+const fruitEnergyPill = document.getElementById('fruitEnergyPill');
+const fruitEnergyLabel = document.getElementById('fruitEnergyLabel');
+const inventoryBar = document.getElementById('inventoryBar');
+const useShieldBtn = document.getElementById('useShieldBtn');
+const useMilkBtn = document.getElementById('useMilkBtn');
+const useMountBtn = document.getElementById('useMountBtn');
+const useDendeBtn = document.getElementById('useDendeBtn');
+const useDoubleJumpBtn = document.getElementById('useDoubleJumpBtn');
+const useDogBtn = document.getElementById('useDogBtn');
+const invCountShield = document.getElementById('invCountShield');
+const invCountMilk = document.getElementById('invCountMilk');
+const invCountMount = document.getElementById('invCountMount');
+const invCountDende = document.getElementById('invCountDende');
+const invCountDoubleJump = document.getElementById('invCountDoubleJump');
+const invCountDog = document.getElementById('invCountDog');
+const missionTitleLabel = document.getElementById('missionTitleLabel');
+const missionProgressBar = document.getElementById('missionProgressBar');
+const missionProgressLabel = document.getElementById('missionProgressLabel');
 const topMenuBtn = document.getElementById('topMenuBtn');
 const topMenuModal = document.getElementById('topMenuModal');
 const closeTopMenuBtn = document.getElementById('closeTopMenuBtn');
 const tabRecordsBtn = document.getElementById('tabRecordsBtn');
+const tabBackpackBtn = document.getElementById('tabBackpackBtn');
 const tabAboutBtn = document.getElementById('tabAboutBtn');
 const panelRecords = document.getElementById('panelRecords');
+const panelBackpack = document.getElementById('panelBackpack');
 const panelAbout = document.getElementById('panelAbout');
+const statPlayerRank = document.getElementById('statPlayerRank');
+const statWalletCoins = document.getElementById('statWalletCoins');
 const statBestDist = document.getElementById('statBestDist');
 const statBestCoins = document.getElementById('statBestCoins');
 const statBestLevel = document.getElementById('statBestLevel');
 const statTotalRuns = document.getElementById('statTotalRuns');
+const playerLevelLabel = document.getElementById('playerLevelLabel');
+const backpackWallet = document.getElementById('backpackWallet');
+const playerXpBar = document.getElementById('playerXpBar');
+const playerXpLabel = document.getElementById('playerXpLabel');
+const stockShieldEl = document.getElementById('stockShield');
+const stockMilkEl = document.getElementById('stockMilk');
+const stockMountEl = document.getElementById('stockMount');
+const stockDendeEl = document.getElementById('stockDende');
+const stockDoubleJumpEl = document.getElementById('stockDoubleJump');
+const buyShieldBtn = document.getElementById('buyShieldBtn');
+const buyMilkBtn = document.getElementById('buyMilkBtn');
+const buyMountBtn = document.getElementById('buyMountBtn');
+const buyDendeBtn = document.getElementById('buyDendeBtn');
+const buyDoubleJumpBtn = document.getElementById('buyDoubleJumpBtn');
 const pauseBtn = document.getElementById('pauseBtn');
 const muteBtn = document.getElementById('muteBtn');
+const musicBtn = document.getElementById('musicBtn');
+const modelToggleBtn = document.getElementById('modelToggleBtn');
+if (modelToggleBtn) {
+  modelToggleBtn.textContent = lulinhaVariant === 'v2' ? '🧑 Pedrinho: Novo (v2)' : '🧑 Pedrinho: Clássico';
+  modelToggleBtn.addEventListener('click', () => {
+    const next = lulinhaVariant === 'v2' ? 'classic' : 'v2';
+    safeSetStorage(VARIANT_KEY, next);
+    window.location.reload();
+  });
+}
 const menuOverlay = document.getElementById('menuOverlay');
+const levelCompleteOverlay = document.getElementById('levelCompleteOverlay');
+const levelCompleteTitle = document.getElementById('levelCompleteTitle');
+const levelCompleteStats = document.getElementById('levelCompleteStats');
+const levelCompleteReward = document.getElementById('levelCompleteReward');
+const nextLevelBtn = document.getElementById('nextLevelBtn');
+const backMenuWinBtn = document.getElementById('backMenuWinBtn');
+const levelGoalPill = document.getElementById('levelGoalPill');
+const homeRankEl = document.getElementById('homeRank');
+const homeWalletEl = document.getElementById('homeWallet');
+const homeRareSummaryEl = document.getElementById('homeRareSummary');
+const homePhaseTitle = document.getElementById('homePhaseTitle');
+const homePhaseBadge = document.getElementById('homePhaseBadge');
+const homeLevelGrid = document.getElementById('homeLevelGrid');
+const homeLevelGoal = document.getElementById('homeLevelGoal');
+const homeLevelReward = document.getElementById('homeLevelReward');
+const phaseLevelsModal = document.getElementById('phaseLevelsModal');
+const closePhaseModalBtn = document.getElementById('closePhaseModalBtn');
+const playBtnEl = document.getElementById('playBtn');
+const playEndlessBtn = document.getElementById('playEndlessBtn');
+const homeBackpackBtn = document.getElementById('homeBackpackBtn');
+const homeRecordsBtn = document.getElementById('homeRecordsBtn');
+const homeSettingsBtn = document.getElementById('homeSettingsBtn');
+let isPhaseModalOpen = false;
 const pauseOverlay = document.getElementById('pauseOverlay');
 const gameOverOverlay = document.getElementById('gameOverOverlay');
 const finalStats = document.getElementById('finalStats');
+const finalWallet = document.getElementById('finalWallet');
 const finalRecord = document.getElementById('finalRecord');
 const installBtn = document.getElementById('installBtn');
 const installHint = document.getElementById('installHint');
 
+function getRankTitle(lvl) {
+  return RANK_TITLES[Math.min(RANK_TITLES.length - 1, Math.max(0, lvl - 1))];
+}
+
+function getXpNeeded(lvl) {
+  return 120 + (lvl - 1) * 90;
+}
+
+function getPowerDurationMult() {
+  return 1 + Math.min(0.5, (playerLevel - 1) * 0.08);
+}
+
+function saveStock() {
+  safeSetStorage(STOCK_KEY, JSON.stringify(stock));
+}
+
+function saveProgression() {
+  safeSetStorage(PLAYER_LEVEL_KEY, playerLevel);
+  safeSetStorage(PLAYER_XP_KEY, playerXp);
+  saveStock();
+}
+
+function addXp(amount) {
+  if (amount <= 0) return;
+  const mult = dendeTimer > 0 ? 2 : 1;
+  const gained = Math.round(amount * mult);
+  playerXp += gained;
+  runXpEarned += gained;
+
+  let leveledUp = false;
+  let rewardLabel = '';
+  while (playerXp >= getXpNeeded(playerLevel)) {
+    playerXp -= getXpNeeded(playerLevel);
+    playerLevel += 1;
+    leveledUp = true;
+    const rewardCycle = ['milk', 'mount', 'doubleJump', 'dende', 'shield'];
+    const rewardKey = rewardCycle[(playerLevel - 2) % rewardCycle.length];
+    stock[rewardKey] = (stock[rewardKey] || 0) + 1;
+    rewardLabel =
+      rewardKey === 'milk' ? '+1 🥛 Leite'
+      : rewardKey === 'mount' ? '+1 🐴 Montaria'
+      : rewardKey === 'doubleJump' ? '+1 🦘 Pulo Duplo'
+      : rewardKey === 'dende' ? '+1 🍶 Dendê Raro'
+      : '+1 👒 Escudo';
+  }
+
+  if (leveledUp) {
+    saveProgression();
+    sfx.playLevelUp();
+    lulinha.triggerCelebration(1.0);
+    showBonusToast(`⭐ Nível ${playerLevel} (${getRankTitle(playerLevel)})! ${rewardLabel}`, 2.4);
+    syncInventoryBar();
+    refreshRecordStats();
+  }
+}
+
 function refreshRecordStats() {
+  const rank = getRankTitle(playerLevel);
+  const xpNeed = getXpNeeded(playerLevel);
+  const bonusPct = Math.round((getPowerDurationMult() - 1) * 100);
+
+  if (statPlayerRank) statPlayerRank.textContent = `⭐ Nv ${playerLevel} • ${rank}`;
+  if (statWalletCoins) statWalletCoins.textContent = `🪙 ${walletCoins}`;
   if (statBestDist) statBestDist.textContent = `${bestDistance}m`;
   if (statBestCoins) statBestCoins.textContent = String(bestCoins);
   if (statBestLevel) statBestLevel.textContent = `Nv ${bestLevel}`;
   if (statTotalRuns) statTotalRuns.textContent = String(totalRuns);
+
+  if (playerLevelLabel) playerLevelLabel.textContent = `⭐ Nível ${playerLevel} • ${rank}`;
+  if (backpackWallet) backpackWallet.textContent = `🪙 ${walletCoins}`;
+  if (playerXpBar) {
+    playerXpBar.style.width = `${Math.min(100, Math.round((playerXp / xpNeed) * 100))}%`;
+  }
+  if (playerXpLabel) {
+    playerXpLabel.textContent = `XP: ${playerXp} / ${xpNeed} • Poderes +${bonusPct}%`;
+  }
+
+  if (stockShieldEl) stockShieldEl.textContent = `x${stock.shield}`;
+  if (stockMilkEl) stockMilkEl.textContent = `x${stock.milk}`;
+  if (stockMountEl) stockMountEl.textContent = `x${stock.mount}`;
+  if (stockDendeEl) stockDendeEl.textContent = `x${stock.dende}`;
+  if (stockDoubleJumpEl) stockDoubleJumpEl.textContent = `x${stock.doubleJump}`;
+
+  if (buyShieldBtn) buyShieldBtn.disabled = walletCoins < ITEM_COSTS.shield;
+  if (buyMilkBtn) buyMilkBtn.disabled = walletCoins < ITEM_COSTS.milk;
+  if (buyMountBtn) buyMountBtn.disabled = walletCoins < ITEM_COSTS.mount;
+  if (buyDendeBtn) buyDendeBtn.disabled = walletCoins < ITEM_COSTS.dende;
+  if (buyDoubleJumpBtn) buyDoubleJumpBtn.disabled = walletCoins < ITEM_COSTS.doubleJump;
+
+  if (missionTitleLabel) missionTitleLabel.textContent = `🎯 Missão: ${activeMission.label}`;
+  if (missionProgressBar) {
+    const pct = Math.min(100, Math.round((activeMission.progress / activeMission.target) * 100));
+    missionProgressBar.style.width = `${pct}%`;
+  }
+  if (missionProgressLabel) {
+    const cur = Math.floor(activeMission.progress);
+    missionProgressLabel.textContent = `${cur} / ${activeMission.target}${activeMission.unit} • Boca-preta espanta animais (tecla 6) • Estoque: x${stock.dog || 0}`;
+  }
+  renderHomeCampaign();
+}
+
+function renderHomeCampaign() {
+  if (homeRankEl) homeRankEl.textContent = `⭐ Nv ${playerLevel} • ${getRankTitle(playerLevel)}`;
+  if (homeWalletEl) homeWalletEl.textContent = `🪙 ${walletCoins}`;
+  if (homeRareSummaryEl) homeRareSummaryEl.textContent = `🐕 ${stock.dog || 0} • 🍶 ${stock.dende || 0}`;
+
+  const phaseIdx = Math.max(0, Math.min(PHASES.length - 1, campaign.activePhaseView));
+  const phaseInfo = getPhaseInfo(phaseIdx);
+  if (homePhaseTitle) homePhaseTitle.textContent = phaseInfo.name;
+  if (homePhaseBadge) homePhaseBadge.textContent = phaseInfo.badge;
+
+  const homePhaseBarEl = document.getElementById('homePhaseBar');
+  if (homePhaseBarEl) {
+    for (const btn of homePhaseBarEl.querySelectorAll('.home-phase-pill')) {
+      const pIdx = Number(btn.dataset.phase);
+      const firstLvlInPhase = pIdx * LEVELS_PER_PHASE + 1;
+      const unlocked = firstLvlInPhase <= campaign.highestUnlocked;
+      btn.classList.toggle('active', pIdx === phaseIdx);
+      btn.classList.toggle('locked', !unlocked);
+    }
+  }
+
+  if (homeLevelGrid) {
+    homeLevelGrid.innerHTML = '';
+    for (let l = 1; l <= LEVELS_PER_PHASE; l++) {
+      const gLvl = phaseIdx * LEVELS_PER_PHASE + l;
+      const completed = gLvl < campaign.highestUnlocked;
+      const unlocked = gLvl <= campaign.highestUnlocked;
+      const selected = gLvl === campaign.selectedLevel;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'lvl-btn' + (completed ? ' completed' : '') + (selected ? ' selected' : '') + (!unlocked ? ' locked' : '');
+      btn.textContent = unlocked ? String(l) : `🔒`;
+      btn.disabled = !unlocked;
+      btn.title = unlocked ? `Nível ${l} (${gLvl}/${TOTAL_LEVELS})` : `Complete os níveis anteriores`;
+      btn.addEventListener('click', () => {
+        campaign.selectedLevel = gLvl;
+        activeStageLevel = getStageLevel(gLvl);
+        saveCampaign();
+        renderHomeCampaign();
+      });
+      homeLevelGrid.appendChild(btn);
+    }
+  }
+
+  const sel = getStageLevel(campaign.selectedLevel);
+  activeStageLevel = sel;
+  if (homeLevelGoal) {
+    homeLevelGoal.textContent = `🎯 Nível ${sel.levelInPhase}: ${sel.targetDist}m • ${sel.targetCoins}🪙`;
+  }
+  if (homeLevelReward) {
+    const itemTxt = getRewardItemLabel(sel.rewardItem);
+    homeLevelReward.textContent = itemTxt ? `🎁 +${sel.rewardCoins}🪙 ${itemTxt}` : `🎁 +${sel.rewardCoins}🪙`;
+  }
+  if (playBtnEl) {
+    playBtnEl.textContent = `JOGAR NÍVEL ${sel.levelInPhase}`;
+  }
+}
+
+function selectPhaseInHome(pIdx) {
+  const firstLvl = pIdx * LEVELS_PER_PHASE + 1;
+  if (firstLvl > campaign.highestUnlocked) {
+    showBonusToast(`🔒 Complete a Fase ${pIdx} para desbloquear esta fase!`, 1.6);
+    return false;
+  }
+  campaign.activePhaseView = pIdx;
+  if (Math.floor((campaign.selectedLevel - 1) / LEVELS_PER_PHASE) !== pIdx) {
+    const maxInPhase = Math.min(campaign.highestUnlocked, (pIdx + 1) * LEVELS_PER_PHASE);
+    campaign.selectedLevel = maxInPhase;
+    saveCampaign();
+  }
+  if (gameState === 'menu') {
+    const cloud = pIdx === 1 ? 0.35 : 0;
+    game.setWeatherModifier({ cloudiness: cloud, rain: 0 });
+    world.setWeather({ cloudiness: cloud, rain: 0 });
+    game.setAtmosphereImmediate(pIdx);
+    world.setAtmospherePhase(pIdx);
+    world.setHomeMode(true, {
+      phaseIndex: pIdx,
+      highestPhaseUnlocked: Math.floor((campaign.highestUnlocked - 1) / LEVELS_PER_PHASE),
+    });
+  }
+  renderHomeCampaign();
+  return true;
+}
+
+function setPhaseModalOpen(open) {
+  isPhaseModalOpen = Boolean(open);
+  setDisplay(phaseLevelsModal, isPhaseModalOpen ? 'flex' : 'none');
+  syncOverlays();
+}
+
+closePhaseModalBtn?.addEventListener('click', () => setPhaseModalOpen(false));
+phaseLevelsModal?.addEventListener('click', (e) => {
+  if (e.target === phaseLevelsModal) setPhaseModalOpen(false);
+});
+
+let homePlayerRotY = 0.20;
+let isDraggingHomePlayer = false;
+let lastHomeDragX = 0;
+
+// Gira o Pedrinho 3D na Home passando o dedo ou arrastando o mouse
+canvas.addEventListener('pointerdown', (e) => {
+  if (gameState !== 'menu' || isTopMenuOpen || isPhaseModalOpen) return;
+  isDraggingHomePlayer = true;
+  lastHomeDragX = e.clientX;
+});
+window.addEventListener('pointermove', (e) => {
+  if (!isDraggingHomePlayer) return;
+  if (gameState !== 'menu' || isTopMenuOpen || isPhaseModalOpen) {
+    isDraggingHomePlayer = false;
+    return;
+  }
+  const dx = e.clientX - lastHomeDragX;
+  lastHomeDragX = e.clientX;
+  homePlayerRotY += dx * 0.014;
+  lulinha.root.rotation.y = homePlayerRotY;
+});
+window.addEventListener('pointerup', () => {
+  isDraggingHomePlayer = false;
+});
+window.addEventListener('pointercancel', () => {
+  isDraggingHomePlayer = false;
+});
+
+document.getElementById('homePhaseBar')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('.home-phase-pill');
+  if (!btn) return;
+  const pIdx = Number(btn.dataset.phase);
+  if (selectPhaseInHome(pIdx)) {
+    sfx.unlock();
+    sfx.playCoin('gold');
+    setPhaseModalOpen(true);
+  }
+});
+
+function saveMission() {
+  safeSetStorage(MISSION_KEY, JSON.stringify(activeMission));
+}
+
+function advanceMissionProgress(type, amount) {
+  if (amount <= 0 || activeMission.type !== type) return;
+  activeMission.progress += amount;
+  if (activeMission.progress >= activeMission.target) {
+    stock.dog = (stock.dog || 0) + 1;
+    saveStock();
+    activeMission = buildMissionForIndex(activeMission.idx + 1);
+    sfx.playDogBark(true);
+    addXp(40);
+    showBonusToast('🐕 Missão cumprida! +1 Boca-preta-sertanejo na Mochila!', 2.6);
+    syncInventoryBar();
+  }
+  saveMission();
+  refreshRecordStats();
+}
+
+function buyBackpackItem(type) {
+  const cost = ITEM_COSTS[type];
+  if (!cost || walletCoins < cost) return;
+  sfx.unlock();
+  walletCoins -= cost;
+  stock[type] = (stock[type] || 0) + 1;
+  safeSetStorage(WALLET_COINS_KEY, walletCoins);
+  saveStock();
+  sfx.playCoin();
+  refreshRecordStats();
+  syncInventoryBar();
+}
+
+buyShieldBtn?.addEventListener('click', () => buyBackpackItem('shield'));
+buyMilkBtn?.addEventListener('click', () => buyBackpackItem('milk'));
+buyMountBtn?.addEventListener('click', () => buyBackpackItem('mount'));
+buyDendeBtn?.addEventListener('click', () => buyBackpackItem('dende'));
+buyDoubleJumpBtn?.addEventListener('click', () => buyBackpackItem('doubleJump'));
+
+function flushRunCoinsToWallet() {
+  const delta = coinsCount - runCoinsCredited;
+  if (delta > 0) {
+    walletCoins += delta;
+    runCoinsCredited = coinsCount;
+    safeSetStorage(WALLET_COINS_KEY, walletCoins);
+  }
+  saveProgression();
+  refreshRecordStats();
+}
+
+function showBonusToast(message, duration = 1.35) {
+  if (!bonusToast) return;
+  bonusToast.textContent = message;
+  setDisplay(bonusToast, 'block');
+  bonusTimer = duration;
+}
+
+function syncInventoryBar() {
+  const showBar = gameState === 'playing' && !isTopMenuOpen;
+  const anyItem =
+    stock.shield > 0 ||
+    stock.milk > 0 ||
+    stock.mount > 0 ||
+    stock.dende > 0 ||
+    stock.doubleJump > 0 ||
+    stock.dog > 0;
+  setDisplay(inventoryBar, showBar && anyItem ? 'flex' : 'none');
+
+  setDisplay(useShieldBtn, stock.shield > 0 ? 'inline-flex' : 'none');
+  setDisplay(useMilkBtn, stock.milk > 0 ? 'inline-flex' : 'none');
+  setDisplay(useMountBtn, stock.mount > 0 ? 'inline-flex' : 'none');
+  setDisplay(useDendeBtn, stock.dende > 0 ? 'inline-flex' : 'none');
+  setDisplay(useDoubleJumpBtn, stock.doubleJump > 0 ? 'inline-flex' : 'none');
+  setDisplay(useDogBtn, stock.dog > 0 ? 'inline-flex' : 'none');
+
+  if (invCountShield) invCountShield.textContent = String(stock.shield);
+  if (invCountMilk) invCountMilk.textContent = String(stock.milk);
+  if (invCountMount) invCountMount.textContent = String(stock.mount);
+  if (invCountDende) invCountDende.textContent = String(stock.dende);
+  if (invCountDoubleJump) invCountDoubleJump.textContent = String(stock.doubleJump);
+  if (invCountDog) invCountDog.textContent = String(stock.dog);
+}
+
+function activatePowerup(puType, fromInventory = false) {
+  const mult = getPowerDurationMult();
+  sfx.playPowerup(puType);
+  lulinha.triggerCelebration(0.95);
+  navigator.vibrate?.(puType === 'dende' ? [40, 20, 40] : 30);
+
+  if (puType === 'shield') {
+    if (!fromInventory && shieldTimer > 2.5) {
+      stock.shield += 1;
+      saveStock();
+      showBonusToast('👒 +1 Escudo guardado na Mochila!', 1.5);
+    } else {
+      shieldMaxDur = SHIELD_DURATION * mult;
+      shieldTimer = shieldMaxDur;
+      showBonusToast('👒 Chapéu Escudo Ativo!', 1.5);
+    }
+    addXp(20);
+  } else if (puType === 'magnet') {
+    magnetMaxDur = MAGNET_DURATION * mult;
+    magnetTimer = magnetMaxDur;
+    followCamera.triggerFovPulse(0.045);
+    showBonusToast('🧲 Ímã Sertanejo Ativo!', 1.5);
+    addXp(18);
+  } else if (puType === 'turbo') {
+    turboMaxDur = TURBO_DURATION * mult;
+    turboTimer = turboMaxDur;
+    followCamera.triggerFovPulse(0.08);
+    showBonusToast('🍊 Caju Turbo • Moedas 2×!', 1.6);
+    addXp(20);
+  } else if (puType === 'milk') {
+    if (!fromInventory && milkTimer > 2.0) {
+      stock.milk += 1;
+      saveStock();
+      showBonusToast('🥛 +1 Leite guardado na Mochila!', 1.5);
+    } else {
+      milkMaxDur = MILK_DURATION * mult;
+      milkTimer = milkMaxDur;
+      followCamera.triggerFovPulse(0.07);
+      showBonusToast('🥛 Leite do Sertão • Quebre tudo no peito!', 1.9);
+    }
+    addXp(24);
+  } else if (puType === 'mount') {
+    if (!fromInventory && mountTimer > 2.0) {
+      stock.mount += 1;
+      saveStock();
+      showBonusToast('🐴 +1 Montaria guardada na Mochila!', 1.5);
+    } else {
+      mountMaxDur = MOUNT_DURATION * mult;
+      mountTimer = mountMaxDur;
+      followCamera.triggerFovPulse(0.07);
+      showBonusToast('🐴 Montaria Amiga • Saltando barreiras!', 1.9);
+    }
+    addXp(26);
+  } else if (puType === 'dende') {
+    if (!fromInventory && dendeTimer > 2.5) {
+      stock.dende += 1;
+      saveStock();
+      showBonusToast('🍶 +1 Azeite de Dendê guardado na Mochila!', 1.8);
+    } else {
+      dendeMaxDur = DENDE_DURATION * mult;
+      dendeTimer = dendeMaxDur;
+      followCamera.triggerFovPulse(0.105);
+      followCamera.addTrauma(0.32);
+      showBonusToast('🍶 ITEM RARO! AZEITE DE DENDÊ • 3× INVENCÍVEL!', 2.3);
+    }
+    addXp(60);
+  } else if (puType === 'doubleJump') {
+    if (!fromInventory && doubleJumpTimer > 2.5) {
+      stock.doubleJump += 1;
+      saveStock();
+      showBonusToast('🦘 +1 Pulo Duplo guardado na Mochila!', 1.5);
+    } else {
+      doubleJumpMaxDur = DOUBLE_JUMP_DURATION * mult;
+      doubleJumpTimer = doubleJumpMaxDur;
+      followCamera.triggerFovPulse(0.055);
+      showBonusToast('🦘 Pulo Duplo Ativo! Pule 2× no ar!', 1.8);
+    }
+    addXp(22);
+  } else if (puType === 'dog') {
+    if (!fromInventory && dogTimer > 2.5) {
+      stock.dog += 1;
+      saveStock();
+      showBonusToast('🐕 +1 Boca-preta guardado na Mochila!', 1.5);
+    } else {
+      dogMaxDur = DOG_DURATION * mult;
+      dogTimer = dogMaxDur;
+      dogBarkTimer = 2.1;
+      sfx.playDogBark(true);
+      followCamera.triggerFovPulse(0.055);
+      showBonusToast('🐕 Boca-preta-sertanejo! Espantando os animais!', 2.0);
+    }
+    addXp(28);
+  } else if (puType === 'acaraje') {
+    advanceMissionProgress('food', 1);
+    const multCoin = dendeTimer > 0 ? 3 : turboTimer > 0 ? 2 : 1;
+    const bonusCoins = 8 * multCoin;
+    coinsCount += bonusCoins;
+    fruitsEatenInRun += 1;
+    const energyDur = 5.5 * mult;
+    turboMaxDur = Math.max(turboMaxDur, energyDur);
+    turboTimer = Math.min(TURBO_DURATION * mult * 1.5, Math.max(turboTimer, 0) + energyDur);
+    followCamera.triggerFovPulse(0.07);
+    addXp(24);
+    if (fruitsEatenInRun >= 4) {
+      fruitsEatenInRun = 0;
+      if (shieldTimer > 2.5) {
+        stock.shield += 1;
+        saveStock();
+        showBonusToast(`🍤 Acarajé! +Energia +${bonusCoins}🪙 +1 👒 na Mochila!`, 1.9);
+      } else {
+        shieldMaxDur = SHIELD_DURATION * mult;
+        shieldTimer = shieldMaxDur;
+        showBonusToast(`🍤 Acarajé! +Energia +${bonusCoins}🪙 + 👒 Escudo!`, 1.9);
+      }
+    } else {
+      showBonusToast(`🍤 Acarajé quentinho! +Energia Turbo & +${bonusCoins}🪙`, 1.6);
+    }
+  } else if (puType === 'fruit') {
+    advanceMissionProgress('food', 1);
+    const multCoin = dendeTimer > 0 ? 3 : turboTimer > 0 ? 2 : 1;
+    const bonusCoins = 5 * multCoin;
+    coinsCount += bonusCoins;
+    fruitsEatenInRun += 1;
+    addXp(18);
+    if (fruitsEatenInRun >= 4) {
+      fruitsEatenInRun = 0;
+      if (shieldTimer > 2.5) {
+        stock.shield += 1;
+        saveStock();
+        showBonusToast(`🍈 4 Frutas! +${bonusCoins}🪙 +1 👒 na Mochila!`, 1.9);
+      } else {
+        shieldMaxDur = SHIELD_DURATION * mult;
+        shieldTimer = shieldMaxDur;
+        showBonusToast(`🍈 4 Frutas! +${bonusCoins}🪙 + 👒 Escudo Grátis!`, 1.9);
+      }
+    } else {
+      showBonusToast(`🍈 Fruta do Sertão! +${bonusCoins}🪙 (${fruitsEatenInRun}/4 p/ 👒)`, 1.25);
+    }
+  }
+
+  syncPowerupHud();
+  syncInventoryBar();
+}
+
+function useInventoryItem(type) {
+  if (gameState !== 'playing' || isTopMenuOpen) return;
+  if (!stock[type] || stock[type] <= 0) return;
+  sfx.unlock();
+  stock[type] -= 1;
+  saveStock();
+  activatePowerup(type, true);
+}
+
+useShieldBtn?.addEventListener('click', () => useInventoryItem('shield'));
+useMilkBtn?.addEventListener('click', () => useInventoryItem('milk'));
+useMountBtn?.addEventListener('click', () => useInventoryItem('mount'));
+useDendeBtn?.addEventListener('click', () => useInventoryItem('dende'));
+useDoubleJumpBtn?.addEventListener('click', () => useInventoryItem('doubleJump'));
+useDogBtn?.addEventListener('click', () => useInventoryItem('dog'));
+
+function syncPowerupHud() {
+  const showHud = gameState === 'playing' || gameState === 'paused';
+  setDisplay(puBadgeDende, showHud && dendeTimer > 0 ? 'flex' : 'none');
+  setDisplay(puBadgeMilk, showHud && milkTimer > 0 ? 'flex' : 'none');
+  setDisplay(puBadgeMount, showHud && mountTimer > 0 ? 'flex' : 'none');
+  setDisplay(puBadgeShield, showHud && shieldTimer > 0 ? 'flex' : 'none');
+  setDisplay(puBadgeMagnet, showHud && magnetTimer > 0 ? 'flex' : 'none');
+  setDisplay(puBadgeTurbo, showHud && turboTimer > 0 ? 'flex' : 'none');
+  setDisplay(puBadgeDoubleJump, showHud && doubleJumpTimer > 0 ? 'flex' : 'none');
+  setDisplay(puBadgeDog, showHud && dogTimer > 0 ? 'flex' : 'none');
+  setDisplay(fruitEnergyPill, showHud && fruitsEatenInRun > 0 ? 'flex' : 'none');
+
+  if (puBarDende && dendeTimer > 0) {
+    puBarDende.style.transform = `scaleX(${Math.max(0, Math.min(1, dendeTimer / dendeMaxDur)).toFixed(3)})`;
+  }
+  if (puBarMilk && milkTimer > 0) {
+    puBarMilk.style.transform = `scaleX(${Math.max(0, Math.min(1, milkTimer / milkMaxDur)).toFixed(3)})`;
+  }
+  if (puBarMount && mountTimer > 0) {
+    puBarMount.style.transform = `scaleX(${Math.max(0, Math.min(1, mountTimer / mountMaxDur)).toFixed(3)})`;
+  }
+  if (puBarShield && shieldTimer > 0) {
+    puBarShield.style.transform = `scaleX(${Math.max(0, Math.min(1, shieldTimer / shieldMaxDur)).toFixed(3)})`;
+  }
+  if (puBarMagnet && magnetTimer > 0) {
+    puBarMagnet.style.transform = `scaleX(${Math.max(0, Math.min(1, magnetTimer / magnetMaxDur)).toFixed(3)})`;
+  }
+  if (puBarTurbo && turboTimer > 0) {
+    puBarTurbo.style.transform = `scaleX(${Math.max(0, Math.min(1, turboTimer / turboMaxDur)).toFixed(3)})`;
+  }
+  if (puBarDoubleJump && doubleJumpTimer > 0) {
+    puBarDoubleJump.style.transform = `scaleX(${Math.max(0, Math.min(1, doubleJumpTimer / doubleJumpMaxDur)).toFixed(3)})`;
+  }
+  if (puBarDog && dogTimer > 0) {
+    puBarDog.style.transform = `scaleX(${Math.max(0, Math.min(1, dogTimer / dogMaxDur)).toFixed(3)})`;
+  }
+  if (fruitEnergyLabel && fruitsEatenInRun > 0) {
+    fruitEnergyLabel.textContent = `🍈 ${fruitsEatenInRun}/4 → 👒`;
+  }
 }
 
 refreshRecordStats();
@@ -102,12 +883,17 @@ function setDisplay(el, value) {
 
 function setTopMenuTab(tab) {
   const showRecords = tab === 'records';
+  const showBackpack = tab === 'backpack';
+  const showAbout = tab === 'about';
   tabRecordsBtn?.classList.toggle('active', showRecords);
-  tabAboutBtn?.classList.toggle('active', !showRecords);
+  tabBackpackBtn?.classList.toggle('active', showBackpack);
+  tabAboutBtn?.classList.toggle('active', showAbout);
   tabRecordsBtn?.setAttribute('aria-selected', showRecords ? 'true' : 'false');
-  tabAboutBtn?.setAttribute('aria-selected', showRecords ? 'false' : 'true');
+  tabBackpackBtn?.setAttribute('aria-selected', showBackpack ? 'true' : 'false');
+  tabAboutBtn?.setAttribute('aria-selected', showAbout ? 'true' : 'false');
   setDisplay(panelRecords, showRecords ? 'block' : 'none');
-  setDisplay(panelAbout, showRecords ? 'none' : 'block');
+  setDisplay(panelBackpack, showBackpack ? 'block' : 'none');
+  setDisplay(panelAbout, showAbout ? 'block' : 'none');
 }
 
 function setTopMenuOpen(open) {
@@ -133,10 +919,14 @@ topMenuModal?.addEventListener('click', (e) => {
   if (e.target === topMenuModal) setTopMenuOpen(false);
 });
 tabRecordsBtn?.addEventListener('click', () => setTopMenuTab('records'));
+tabBackpackBtn?.addEventListener('click', () => setTopMenuTab('backpack'));
 tabAboutBtn?.addEventListener('click', () => setTopMenuTab('about'));
 
 if (muteBtn) {
   muteBtn.textContent = isMuted ? '🔇 Som: Mudo' : '🔊 Som: Ligado';
+}
+if (musicBtn) {
+  musicBtn.textContent = isMusicMuted ? '🎵 Baião: Off' : '🎵 Baião: Ligado';
 }
 
 muteBtn?.addEventListener('click', () => {
@@ -147,6 +937,16 @@ muteBtn?.addEventListener('click', () => {
     sfx.unlock();
   }
   muteBtn.textContent = isMuted ? '🔇 Som: Mudo' : '🔊 Som: Ligado';
+});
+
+musicBtn?.addEventListener('click', () => {
+  isMusicMuted = !isMusicMuted;
+  sfx.setMusicMuted(isMusicMuted);
+  safeSetStorage(MUSIC_MUTED_KEY, isMusicMuted ? '1' : '0');
+  if (!isMusicMuted && !isMuted) {
+    sfx.unlock();
+  }
+  musicBtn.textContent = isMusicMuted ? '🎵 Baião: Off' : '🎵 Baião: Ligado';
 });
 
 const appEl = document.getElementById('app') || canvas;
@@ -171,6 +971,9 @@ const controls = new TouchControls(appEl, {
       sfx.playSlide();
     }
   },
+  onUseItem: (type) => {
+    useInventoryItem(type);
+  },
 });
 
 let deferredInstallPrompt = null;
@@ -179,23 +982,28 @@ function syncOverlays() {
   const isMenu = gameState === 'menu';
   const isPlaying = gameState === 'playing';
   const isOver = gameState === 'gameover';
+  const isWin = gameState === 'levelcomplete';
 
-  setDisplay(splashScreen, isMenu ? 'flex' : 'none');
-  setDisplay(menuOverlay, isMenu && !isTopMenuOpen ? 'flex' : 'none');
+  setDisplay(splashScreen, 'none');
+  setDisplay(menuOverlay, isMenu && !isTopMenuOpen && !isPhaseModalOpen ? 'flex' : 'none');
+  setDisplay(phaseLevelsModal, isMenu && isPhaseModalOpen && !isTopMenuOpen ? 'flex' : 'none');
   setDisplay(pauseOverlay, gameState === 'paused' ? 'flex' : 'none');
+  setDisplay(levelCompleteOverlay, isWin && !isTopMenuOpen ? 'flex' : 'none');
   setDisplay(gameOverOverlay, isOver && !isTopMenuOpen ? 'flex' : 'none');
   setDisplay(pauseBtn, isPlaying ? 'inline-flex' : 'none');
 
   // Ícone do Lulinha no topo serve como Menu na tela inicial e fim de corrida
-  setDisplay(topMenuBtn, (isMenu || isOver) ? 'inline-flex' : 'none');
+  setDisplay(topMenuBtn, (isMenu || isOver || isWin) ? 'inline-flex' : 'none');
   setDisplay(scoreBadge, isPlaying || gameState === 'paused' ? 'block' : 'none');
+  setDisplay(levelGoalPill, (isPlaying || gameState === 'paused') && runMode === 'campaign' ? 'block' : 'none');
   setDisplay(onboardingHint, isPlaying && showOnboardingHint ? 'block' : 'none');
 
-  const canControl = isPlaying && !isTopMenuOpen;
+  const canControl = isPlaying && !isTopMenuOpen && !isPhaseModalOpen;
   if (lastControlsEnabled !== canControl) {
     lastControlsEnabled = canControl;
     controls.setEnabled(canControl);
   }
+  syncInventoryBar();
 }
 
 if ('serviceWorker' in navigator) {
@@ -223,7 +1031,7 @@ installBtn?.addEventListener('click', async () => {
   if (installHint) {
     const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone;
     installHint.textContent = isStandalone
-      ? 'O app LULINHA 3D já está instalado neste dispositivo!'
+      ? 'O app PEDRINHO 3D já está instalado neste dispositivo!'
       : 'No celular, toque em Compartilhar (iPhone) ou no menu ⋮ do navegador (Android) e escolha "Adicionar à tela inicial".';
     installHint.style.display = 'block';
   }
@@ -245,20 +1053,46 @@ function setGameState(nextState) {
   syncOverlays();
 
   if (nextState === 'menu') {
+    sfx.stopMusic();
     lulinha.setPaused(false);
+    obstacles.setPaused(false);
     lulinha.setState('idle');
-    lulinha.root.rotation.y = Math.PI;
+    lulinha.root.position.set(0, 0, 0);
+    homePlayerRotY = 0.20;
+    lulinha.root.rotation.y = homePlayerRotY;
+    const pView = Math.max(0, Math.min(PHASES.length - 1, campaign.activePhaseView));
+    const cloud = pView === 1 ? 0.35 : 0;
+    game.setWeatherModifier({ cloudiness: cloud, rain: 0 });
+    world.setWeather({ cloudiness: cloud, rain: 0 });
+    game.setAtmosphereImmediate(pView);
+    world.setAtmospherePhase(pView);
+    world.setHomeMode(true, {
+      phaseIndex: pView,
+      highestPhaseUnlocked: Math.floor((campaign.highestUnlocked - 1) / LEVELS_PER_PHASE),
+    });
+    followCamera.resetEffects();
     followCamera.update(1, lulinha, true);
-    game.pauseRendering({ renderOnce: true });
+    syncPowerupHud();
+    game.resumeRendering();
   } else if (nextState === 'paused') {
+    sfx.stopMusic();
+    flushRunCoinsToWallet();
     lulinha.setPaused(true);
+    obstacles.setPaused(true);
+    syncPowerupHud();
     game.pauseRendering({ renderOnce: true });
   } else if (nextState === 'playing') {
     document.activeElement?.blur?.();
     lulinha.setPaused(false);
+    obstacles.setPaused(false);
+    sfx.startMusic();
+    syncPowerupHud();
     game.resumeRendering();
-  } else if (nextState === 'gameover') {
+  } else if (nextState === 'gameover' || nextState === 'levelcomplete') {
+    sfx.stopMusic();
     lulinha.setPaused(false);
+    obstacles.setPaused(false);
+    syncPowerupHud();
     if (!isTopMenuOpen) {
       game.resumeRendering();
     }
@@ -266,7 +1100,26 @@ function setGameState(nextState) {
 }
 
 function goToMenu() {
+  flushRunCoinsToWallet();
   setTopMenuOpen(false);
+  shieldTimer = 0;
+  magnetTimer = 0;
+  turboTimer = 0;
+  milkTimer = 0;
+  mountTimer = 0;
+  dendeTimer = 0;
+  doubleJumpTimer = 0;
+  dogTimer = 0;
+  dogBarkTimer = 0;
+  nextDogArrivalDist = 1200;
+  invulnTimer = 0;
+  hitStopTimer = 0;
+  bonusTimer = 0;
+  fruitsEatenInRun = 0;
+  setDisplay(bonusToast, 'none');
+  setDisplay(milestoneToast, 'none');
+  game.setAtmosphereImmediate(0);
+  world.setAtmospherePhase(0);
   world.reset?.();
   obstacles.reset();
   controller.resetPosition();
@@ -276,34 +1129,68 @@ function goToMenu() {
 
 function showMilestone(distMilestone, tier) {
   if (!milestoneToast) return;
-  milestoneToast.textContent = `${distMilestone}m • Nível ${tier} • Sertão mais rápido!`;
+  const stageName = game.getStageName(tier);
+  milestoneToast.textContent = `${distMilestone}m • Nv ${tier} • ${stageName}!`;
   setDisplay(milestoneToast, 'block');
-  milestoneTimer = 2.4;
+  milestoneTimer = 2.6;
 }
 
-function startNewRun() {
+function startNewRun(modeOverride = null) {
+  if (modeOverride === 'campaign' || modeOverride === 'endless') {
+    runMode = modeOverride;
+  }
+  isPhaseModalOpen = false;
+  activeStageLevel = getStageLevel(campaign.selectedLevel);
   sfx.unlock();
   setTopMenuOpen(false);
   coinsCount = 0;
+  runCoinsCredited = 0;
+  runXpEarned = 0;
+  fruitsEatenInRun = 0;
+  lastXpDistBucket = 0;
   distance = 0;
   lastDifficultyTier = 1;
   milestoneTimer = 0;
+  bonusTimer = 0;
   birdTimer = 2.8;
+  hitStopTimer = 0;
+  shieldTimer = 0;
+  magnetTimer = 0;
+  turboTimer = 0;
+  milkTimer = 0;
+  mountTimer = 0;
+  dendeTimer = 0;
+  doubleJumpTimer = 0;
+  dogTimer = 0;
+  dogBarkTimer = 0;
+  nextDogArrivalDist = 1200;
+  invulnTimer = 0;
 
   const isFirstRun = totalRuns === 0;
   totalRuns += 1;
   safeSetStorage(TOTAL_RUNS_KEY, totalRuns);
   setDisplay(milestoneToast, 'none');
+  setDisplay(bonusToast, 'none');
 
   showOnboardingHint = isFirstRun;
   if (isFirstRun && onboardingHint) {
     const isTouch = window.matchMedia?.('(pointer: coarse)').matches;
     onboardingHint.textContent = isTouch
-      ? 'Deslize ← → para trocar de pista • ↑ pula • ↓ escorrega'
-      : 'Use Setas / WASD / Espaço para desviar • Esc ou P pausa';
+      ? 'Deslize ← → ↑ ↓ • Toque nos botões embaixo para usar sua Mochila!'
+      : 'Setas / WASD / Espaço • Teclas 1–5 usam itens da Mochila!';
   }
 
-  world.speed = 16.0;
+  const startAtmo = runMode === 'campaign' ? activeStageLevel.phaseIndex : 0;
+  weatherCloudiness = startAtmo === 1 ? 0.32 : 0;
+  weatherRainTimer = 0;
+  nextWeatherCheckDist = 380;
+  world.setHomeMode(false);
+  game.setWeatherModifier({ cloudiness: weatherCloudiness, rain: 0 });
+  world.setWeather({ cloudiness: weatherCloudiness, rain: 0 });
+  world.speed = runMode === 'campaign' ? activeStageLevel.baseSpeed : 16.0;
+  game.setAtmosphereImmediate(startAtmo);
+  world.setAtmospherePhase(startAtmo);
+  followCamera.resetEffects();
   world.reset?.();
   lulinha.setLoopPreview(false);
   lulinha.setRunSpeed(world.speed);
@@ -313,14 +1200,83 @@ function startNewRun() {
   lastHudDist = 0;
   lastHudTier = 1;
   lastHudCoins = 0;
-  scoreBadge.textContent = 'Distância: 0m • Nv 1 • Moedas: 0';
+  scoreBadge.textContent = runMode === 'campaign'
+    ? `${activeStageLevel.phaseShort} • Nv ${activeStageLevel.levelInPhase} • 0m • 0🪙`
+    : 'Distância: 0m • Nv 1 • Moedas: 0';
+  if (levelGoalPill && runMode === 'campaign') {
+    levelGoalPill.textContent = `🎯 Meta: 0/${activeStageLevel.targetDist}m • 0/${activeStageLevel.targetCoins}🪙`;
+  }
+  syncPowerupHud();
+  syncInventoryBar();
   setGameState('playing');
   sfx.playBirdCall('bem_te_vi');
 }
 
-document.getElementById('playBtn').addEventListener('click', startNewRun);
-document.getElementById('restartBtn').addEventListener('click', startNewRun);
-document.getElementById('restartPauseBtn').addEventListener('click', startNewRun);
+function completeCurrentLevel() {
+  const lvl = activeStageLevel;
+  const distInt = Math.floor(distance);
+  if (distInt > bestDistance) {
+    bestDistance = distInt;
+    safeSetStorage(RECORD_KEY, bestDistance);
+  }
+  flushRunCoinsToWallet();
+  walletCoins += lvl.rewardCoins;
+  safeSetStorage(WALLET_COINS_KEY, walletCoins);
+  let rewardDesc = `+${lvl.rewardCoins}🪙`;
+  if (lvl.rewardItem) {
+    stock[lvl.rewardItem] = (stock[lvl.rewardItem] || 0) + 1;
+    saveStock();
+    rewardDesc += ` ${getRewardItemLabel(lvl.rewardItem)}`;
+  }
+  addXp(35 + lvl.phaseIndex * 15);
+
+  if (lvl.globalLevel >= campaign.highestUnlocked && lvl.globalLevel < TOTAL_LEVELS) {
+    campaign.highestUnlocked = lvl.globalLevel + 1;
+  }
+  if (lvl.globalLevel < TOTAL_LEVELS) {
+    campaign.selectedLevel = lvl.globalLevel + 1;
+    campaign.activePhaseView = Math.floor((campaign.selectedLevel - 1) / LEVELS_PER_PHASE);
+  }
+  saveCampaign();
+  refreshRecordStats();
+
+  sfx.playLevelUp();
+  lulinha.triggerCelebration(1.0);
+  if (levelCompleteTitle) {
+    levelCompleteTitle.textContent = lvl.levelInPhase === LEVELS_PER_PHASE
+      ? `🏆 ${lvl.phaseName} Concluída!`
+      : `🎉 ${lvl.phaseShort} • Nível ${lvl.levelInPhase} Concluído!`;
+  }
+  if (levelCompleteStats) {
+    levelCompleteStats.textContent = `Distância: ${distInt}m • Moedas na corrida: ${coinsCount}`;
+  }
+  if (levelCompleteReward) {
+    levelCompleteReward.textContent = `🎁 Recompensa: ${rewardDesc}`;
+  }
+  if (nextLevelBtn) {
+    nextLevelBtn.textContent = lvl.globalLevel < TOTAL_LEVELS ? 'PRÓXIMO NÍVEL ▶' : 'JOGAR DE NOVO ▶';
+  }
+  setGameState('levelcomplete');
+}
+
+playBtnEl?.addEventListener('click', () => startNewRun('campaign'));
+playEndlessBtn?.addEventListener('click', () => startNewRun('endless'));
+nextLevelBtn?.addEventListener('click', () => startNewRun('campaign'));
+backMenuWinBtn?.addEventListener('click', goToMenu);
+homeBackpackBtn?.addEventListener('click', () => {
+  setActiveTab('backpack');
+  setTopMenuOpen(true);
+});
+homeRecordsBtn?.addEventListener('click', () => {
+  setActiveTab('records');
+  setTopMenuOpen(true);
+});
+homeSettingsBtn?.addEventListener('click', () => {
+  setActiveTab('about');
+  setTopMenuOpen(true);
+});
+document.getElementById('restartBtn').addEventListener('click', () => startNewRun(runMode));
+document.getElementById('restartPauseBtn').addEventListener('click', () => startNewRun(runMode));
 document.getElementById('backMenuPauseBtn')?.addEventListener('click', goToMenu);
 document.getElementById('backMenuOverBtn')?.addEventListener('click', goToMenu);
 pauseBtn.addEventListener('click', () => setGameState('paused'));
@@ -329,7 +1285,10 @@ document.getElementById('resumeBtn').addEventListener('click', () => setGameStat
 window.addEventListener('keydown', (e) => {
   if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.code === 'Escape') {
-    if (isTopMenuOpen) {
+    if (isPhaseModalOpen) {
+      e.preventDefault();
+      setPhaseModalOpen(false);
+    } else if (isTopMenuOpen) {
       e.preventDefault();
       setTopMenuOpen(false);
     } else if (gameState === 'playing') {
@@ -379,37 +1338,153 @@ game.start((deltaTime) => {
       setDisplay(milestoneToast, 'none');
     }
   }
+  if (bonusTimer > 0) {
+    bonusTimer -= deltaTime;
+    if (bonusTimer <= 0) {
+      setDisplay(bonusToast, 'none');
+    }
+  }
 
-  if (isPlaying) {
-    distance += world.speed * deltaTime;
+  // Hit-stop curto de impacto (camera shake continua decaindo em tempo real)
+  let simDt = deltaTime;
+  if (hitStopTimer > 0) {
+    hitStopTimer = Math.max(0, hitStopTimer - deltaTime);
+    simDt = 0;
+  }
+
+  if (isPlaying && simDt > 0) {
+    const prevMilk = milkTimer;
+    const prevMount = mountTimer;
+    const prevDende = dendeTimer;
+
+    if (shieldTimer > 0) shieldTimer = Math.max(0, shieldTimer - simDt);
+    if (magnetTimer > 0) magnetTimer = Math.max(0, magnetTimer - simDt);
+    if (turboTimer > 0) turboTimer = Math.max(0, turboTimer - simDt);
+    if (milkTimer > 0) milkTimer = Math.max(0, milkTimer - simDt);
+    if (mountTimer > 0) mountTimer = Math.max(0, mountTimer - simDt);
+    if (dendeTimer > 0) dendeTimer = Math.max(0, dendeTimer - simDt);
+    if (doubleJumpTimer > 0) doubleJumpTimer = Math.max(0, doubleJumpTimer - simDt);
+    if (dogTimer > 0) {
+      dogTimer = Math.max(0, dogTimer - simDt);
+      dogBarkTimer -= simDt;
+      if (dogBarkTimer <= 0 && dogTimer > 0) {
+        sfx.playDogBark();
+        dogBarkTimer = 2.2 + Math.random() * 1.1;
+      }
+    }
+    if (invulnTimer > 0) invulnTimer = Math.max(0, invulnTimer - simDt);
+
+    // Transição segura (invulnerabilidade breve) ao encerrar Leite Forte, Montaria ou Azeite de Dendê
+    if (prevDende > 0 && dendeTimer === 0) {
+      invulnTimer = Math.max(invulnTimer, 1.5);
+    } else if (prevMount > 0 && mountTimer === 0) {
+      invulnTimer = Math.max(invulnTimer, 1.2);
+    } else if (prevMilk > 0 && milkTimer === 0) {
+      invulnTimer = Math.max(invulnTimer, 0.9);
+    }
+    syncPowerupHud();
+
+    const tier = runMode === 'campaign'
+      ? Math.max(1, activeStageLevel.phaseIndex + 1 + Math.floor(distance / 600))
+      : Math.floor(distance / 500) + 1;
+    const tierFrac = (distance % 500) / 500;
+    const baseSpeed = runMode === 'campaign'
+      ? Math.min(35, activeStageLevel.baseSpeed + Math.min(4.0, distance / 300))
+      : Math.min(34, 16.0 + (tier - 1) * 2.6 + tierFrac * 1.4);
+    const isDende = dendeTimer > 0;
+    const isTurbo = turboTimer > 0 || isDende;
+    const isMounted = mountTimer > 0;
+    const canSmash = milkTimer > 0 || isDende;
+    const extraSpeed = isDende ? 5.2 : isMounted ? 3.0 : turboTimer > 0 ? 2.6 : milkTimer > 0 ? 1.5 : 0;
+    world.speed = Math.min(40, baseSpeed + extraSpeed);
+
+    const stepMeters = world.speed * simDt;
+    distance += stepMeters;
+    advanceMissionProgress('dist', stepMeters);
+    if (distance >= nextDogArrivalDist && (runMode === 'endless' || activeStageLevel.phaseIndex >= 1)) {
+      nextDogArrivalDist += 1400;
+      if (dogTimer < 6.0) {
+        const arrivalDur = 12.0 * getPowerDurationMult();
+        dogMaxDur = Math.max(dogMaxDur, arrivalDur);
+        dogTimer = arrivalDur;
+        dogBarkTimer = 2.1;
+        sfx.playDogBark(true);
+        showBonusToast('🐕 Boca-preta chegou ao seu lado para ajudar!', 2.0);
+        syncPowerupHud();
+      }
+    }
     if (showOnboardingHint && distance >= 75) {
       showOnboardingHint = false;
       setDisplay(onboardingHint, 'none');
     }
 
-    const tier = Math.floor(distance / 500) + 1;
-    const tierFrac = (distance % 500) / 500;
-    world.speed = Math.min(34, 16.0 + (tier - 1) * 2.6 + tierFrac * 1.4);
-    lulinha.setRunSpeed(world.speed);
-
-    if (tier > lastDifficultyTier) {
-      lastDifficultyTier = tier;
-      sfx.playMilestone();
-      lulinha.triggerCelebration(1.0);
-      showMilestone((tier - 1) * 500, tier);
+    // Ganho contínuo de XP a cada 20m corridos
+    const distBucket = Math.floor(distance / 20);
+    if (distBucket > lastXpDistBucket) {
+      addXp((distBucket - lastXpDistBucket) * 2);
+      lastXpDistBucket = distBucket;
     }
 
-    birdTimer -= deltaTime;
+    const nextTier = Math.floor(distance / 500) + 1;
+    lulinha.setRunSpeed(world.speed);
+    sfx.setMusicTempo(world.speed, isTurbo);
+    followCamera.setSpeedState(world.speed, isTurbo);
+
+    const atmoPhase = runMode === 'campaign'
+      ? activeStageLevel.phaseIndex
+      : game.updateAtmosphere(simDt, nextTier - 1);
+    if (runMode === 'endless') {
+      world.setAtmospherePhase(atmoPhase);
+    }
+
+    // Clima dinâmico: dia ensolarado/nublado + chuva muito rara no Sertão!
+    if (weatherRainTimer > 0) {
+      weatherRainTimer = Math.max(0, weatherRainTimer - simDt);
+      if (weatherRainTimer === 0) {
+        weatherCloudiness = (runMode === 'campaign' ? activeStageLevel.phaseIndex === 1 : nextTier % 2 === 0) ? 0.45 : 0;
+        game.setWeatherModifier({ cloudiness: weatherCloudiness, rain: 0 });
+        world.setWeather({ cloudiness: weatherCloudiness, rain: 0 });
+      }
+    } else if (distance >= nextWeatherCheckDist) {
+      nextWeatherCheckDist += 380;
+      if (Math.random() < 0.12) {
+        weatherRainTimer = 11.0;
+        weatherCloudiness = 0.85;
+        game.setWeatherModifier({ cloudiness: 0.85, rain: 0.85 });
+        world.setWeather({ cloudiness: 0.85, rain: 0.85 });
+        showBonusToast('🌧️ Chuva rara no Sertão!', 2.2);
+      } else {
+        weatherCloudiness = Math.random() < 0.42 ? 0.55 : 0;
+        game.setWeatherModifier({ cloudiness: weatherCloudiness, rain: 0 });
+        world.setWeather({ cloudiness: weatherCloudiness, rain: 0 });
+      }
+    }
+
+    if (runMode === 'endless' && nextTier > lastDifficultyTier) {
+      lastDifficultyTier = nextTier;
+      sfx.playMilestone();
+      addXp(30);
+      lulinha.triggerCelebration(1.0);
+      followCamera.triggerFovPulse(0.068);
+      showMilestone((nextTier - 1) * 500, nextTier);
+    }
+
+    birdTimer -= simDt;
     if (birdTimer <= 0) {
       sfx.playBirdCall('random');
       birdTimer = 4.5 + Math.random() * 3.2;
     }
 
-    world.update(deltaTime, sfx);
-    controller.update(deltaTime, {
-      onLand: (landX) => {
+    world.update(simDt, sfx);
+    controller.setMounted(isMounted);
+    controller.setDoubleJumpEnabled(doubleJumpTimer > 0);
+    controller.update(simDt, {
+      onLand: (landX, impactStrength = 0.8) => {
         sfx.playLand();
         obstacles.emitSlideDust(landX, -0.05);
+        if (impactStrength > 1.15) {
+          followCamera.addTrauma(0.16);
+        }
       },
       onJump: () => {
         sfx.playJump();
@@ -419,21 +1494,52 @@ game.start((deltaTime) => {
       },
     });
 
+    lulinha.setPowerupVisuals({
+      shieldTimer,
+      magnetTimer,
+      turboTimer,
+      milkTimer,
+      mountTimer,
+      dendeTimer,
+      dogTimer,
+      invulnTimer,
+    });
+
     obstacles.update(
-      deltaTime,
+      simDt,
       world.speed,
       distance,
       lulinha,
       sfx,
-      () => {
-        coinsCount += 1;
-        sfx.playCoin();
-        lulinha.triggerCelebration(0.45);
+      (coinValue = 1, coinTier = 'gold') => {
+        const mult = isDende ? 3 : turboTimer > 0 ? 2 : 1;
+        const gain = Math.max(1, Number(coinValue) || 1) * mult;
+        coinsCount += gain;
+        const xpByTier = { gold: 2, blue: 4, green: 6, purple: 9, red: 12 };
+        addXp(xpByTier[coinTier] || 2);
+        advanceMissionProgress('coins', 1);
+        sfx.playCoin(coinTier);
+        lulinha.triggerCelebration(coinTier === 'gold' ? 0.45 : 0.68);
+        if (coinTier === 'red') {
+          showBonusToast(`❤️ Rubi +${gain}🪙`, 1.15);
+        } else if (coinTier === 'purple') {
+          showBonusToast(`💜 Ametista +${gain}🪙`, 1.05);
+        } else if (bonusTimer <= 0 && coinTier === 'green') {
+          showBonusToast(`💚 Esmeralda +${gain}🪙`, 0.9);
+        } else if (bonusTimer <= 0 && coinTier === 'blue') {
+          showBonusToast(`🔷 Safira +${gain}🪙`, 0.85);
+        }
       },
       (obsType) => {
+        hitStopTimer = 0.055;
+        followCamera.addTrauma(0.85);
         sfx.playHit();
-        sfx.playAnimalCollision(obsType);
-        navigator.vibrate?.(60);
+        if (obsType === 'jararaca') {
+          sfx.playSnakeBite();
+        } else {
+          sfx.playAnimalCollision(obsType);
+        }
+        navigator.vibrate?.(65);
 
         const distInt = Math.floor(distance);
         const isNewRecord = distInt > bestDistance;
@@ -445,49 +1551,197 @@ game.start((deltaTime) => {
           bestCoins = coinsCount;
           safeSetStorage(BEST_COINS_KEY, bestCoins);
         }
-        if (tier > bestLevel) {
-          bestLevel = tier;
+        if (nextTier > bestLevel) {
+          bestLevel = nextTier;
           safeSetStorage(BEST_LEVEL_KEY, bestLevel);
         }
+        flushRunCoinsToWallet();
         refreshRecordStats();
 
+        shieldTimer = 0;
+        magnetTimer = 0;
+        turboTimer = 0;
+        milkTimer = 0;
+        mountTimer = 0;
+        dendeTimer = 0;
+        doubleJumpTimer = 0;
+        dogTimer = 0;
+        invulnTimer = 0;
+        lulinha.setPowerupVisuals({
+          shieldTimer: 0,
+          magnetTimer: 0,
+          turboTimer: 0,
+          milkTimer: 0,
+          mountTimer: 0,
+          dendeTimer: 0,
+          dogTimer: 0,
+          invulnTimer: 0,
+        });
         lulinha.setState('fall');
         lastHudDist = distInt;
-        lastHudTier = tier;
+        lastHudTier = nextTier;
         lastHudCoins = coinsCount;
-        scoreBadge.textContent = `Distância: ${distInt}m • Nv ${tier} • Moedas: ${coinsCount}`;
-        finalStats.textContent = `Distância: ${distInt}m • Moedas: ${coinsCount}`;
+        scoreBadge.textContent = `Distância: ${distInt}m • Nv ${nextTier} • Moedas: ${coinsCount}`;
+        const hitPrefixMap = {
+          jararaca: '🐍 A Jararaca-da-seca te picou! ',
+          cascavel: '🐍 A Cascavel deu o bote! ',
+          escorpiao: '🦂 O Escorpião Amarelo te ferroou! ',
+          aranha_armadeira: '🕷️ A Aranha Armadeira te picou! ',
+          enxame_abelhas: '🐝 O enxame de abelhas te cercou! ',
+          jumento_branco: '🐴 O Jumento Branco empacou na frente! ',
+          donkey: '🐴 O Burro empacou na frente! ',
+          cow: '🐄 A Vaca Sertaneja fechou a passagem! ',
+          goat: '🐐 O Bode deu uma cabeçada! ',
+          carcara_swoop: '🦅 O Carcará deu um rasante! ',
+          rock: '🪨 Você tropeçou na pedra do Sertão! ',
+          hole: '🕳️ Você caiu no buraco da estrada! ',
+          cactus_low: '🌵 Você bateu no cacto baixo! ',
+          mandacaru: '🌵 Você bateu no Mandacaru alto! ',
+          porteira: '🚧 Você bateu na porteira de madeira! ',
+          branch: '🌿 Você bateu no galho de árvore! ',
+        };
+        const hitPrefix = hitPrefixMap[obsType] || '💥 Você bateu em um obstáculo! ';
+        finalStats.textContent = `${hitPrefix}${distInt}m • Moedas: ${coinsCount} • +${runXpEarned} XP`;
+        if (finalWallet) {
+          finalWallet.textContent = `🪙 Carteira: ${walletCoins} • ⭐ Nv ${playerLevel} (${getRankTitle(playerLevel)})`;
+        }
         finalRecord.textContent = isNewRecord
           ? `Novo Recorde: ${bestDistance}m!`
           : `Recorde: ${bestDistance}m`;
         setGameState('gameover');
       },
       (nearDir) => {
+        const multCoin = isDende ? 3 : turboTimer > 0 ? 2 : 1;
+        const bonus = 5 * multCoin;
+        coinsCount += bonus;
+        addXp(12);
+        advanceMissionProgress('dodge', 1);
         lulinha.triggerNearMiss(nearDir);
+        followCamera.addTrauma(0.24);
         sfx.playNearMiss();
+        showBonusToast(`+${bonus} moedas! Raspada!`, 1.1);
         navigator.vibrate?.(25);
+      },
+      {
+        hasShield: shieldTimer > 0,
+        hasMagnet: magnetTimer > 0 || isDende,
+        hasTurbo: isTurbo,
+        canSmash,
+        isMounted,
+        hasDog: dogTimer > 0,
+        // No Modo Infinito, cada 500m avança um estágio (serpentes perseguem a partir de 1000m / Fase 3+)
+        phaseIndex: runMode === 'campaign' ? activeStageLevel.phaseIndex : Math.floor(distance / 500),
+        aggressionLevel: runMode === 'campaign' ? activeStageLevel.aggressionLevel : Math.min(1, distance / 2000),
+        targetLaneX: controller.laneIndex * controller.laneWidth,
+        invulnerable: invulnTimer > 0,
+      },
+      (puType) => {
+        activatePowerup(puType, false);
+      },
+      (absorbedType) => {
+        shieldTimer = 0;
+        invulnTimer = INVULN_DURATION;
+        hitStopTimer = 0.065;
+        followCamera.addTrauma(0.65);
+        sfx.playShieldBreak();
+        sfx.playAnimalStartled(absorbedType);
+        showBonusToast('👒 Escudo absorveu o impacto!', 1.4);
+        navigator.vibrate?.([35, 25, 35]);
+        syncPowerupHud();
+      },
+      (smashedType) => {
+        if (smashedType === 'aranha_armadeira_hat') {
+          coinsCount += 5;
+          addXp(15);
+          hitStopTimer = Math.max(hitStopTimer, 0.025);
+          followCamera.addTrauma(0.28);
+          sfx.playObstacleSmash();
+          sfx.playAnimalStartled('aranha_armadeira');
+          navigator.vibrate?.(30);
+          showBonusToast('👒 Chapéu destruiu a Armadeira! +5🪙', 1.25);
+          return;
+        }
+        const smashCoins = isDende ? 6 : 3;
+        coinsCount += smashCoins;
+        addXp(isDende ? 18 : 12);
+        advanceMissionProgress('dodge', 1);
+        hitStopTimer = Math.max(hitStopTimer, 0.030);
+        followCamera.addTrauma(0.36);
+        sfx.playObstacleSmash();
+        sfx.playAnimalStartled(smashedType);
+        navigator.vibrate?.(35);
+        showBonusToast(
+          isDende ? `🔥 Dendê rompeu! +${smashCoins}🪙` : `💥 Quebrou no peito! +${smashCoins}🪙`,
+          0.95
+        );
+      },
+      () => {
+        if (controller.jump(isMounted ? 1.26 : 1.0)) {
+          sfx.playJump();
+          if (isMounted) {
+            sfx.playHorseSnort();
+          }
+        }
+      },
+      () => {
+        followCamera.addTrauma(0.18);
+        showBonusToast('🐍 Cuidado! A Jararaca tá atrás!', 1.8);
+      },
+      () => {
+        const dodgeBonus = isDende ? 9 : turboTimer > 0 ? 6 : 3;
+        coinsCount += dodgeBonus;
+        addXp(15);
+        sfx.playCoin();
+        showBonusToast(`💨 Despistou a Jararaca! +${dodgeBonus}🪙`, 1.4);
+      },
+      () => {
+        const multCoin = dendeTimer > 0 ? 3 : turboTimer > 0 ? 2 : 1;
+        const scareCoins = 3 * multCoin;
+        coinsCount += scareCoins;
+        addXp(10);
+        showBonusToast(`🐕 Boca-preta espantou! +${scareCoins}🪙`, 1.1);
       }
     );
 
     const distInt = Math.floor(distance);
-    if (distInt !== lastHudDist || tier !== lastHudTier || coinsCount !== lastHudCoins) {
+    if (distInt !== lastHudDist || nextTier !== lastHudTier || coinsCount !== lastHudCoins) {
       lastHudDist = distInt;
-      lastHudTier = tier;
+      lastHudTier = nextTier;
       lastHudCoins = coinsCount;
-      scoreBadge.textContent = `Distância: ${distInt}m • Nv ${tier} • Moedas: ${coinsCount}`;
+      scoreBadge.textContent = runMode === 'campaign'
+        ? `${activeStageLevel.phaseShort} • Nv ${activeStageLevel.levelInPhase} • ${distInt}m • ${coinsCount}🪙`
+        : `Distância: ${distInt}m • Nv ${nextTier} • Moedas: ${coinsCount}`;
+      if (levelGoalPill && runMode === 'campaign') {
+        const dOk = distInt >= activeStageLevel.targetDist ? '✅' : '';
+        const cOk = coinsCount >= activeStageLevel.targetCoins ? '✅' : '';
+        levelGoalPill.textContent = `🎯 ${distInt}/${activeStageLevel.targetDist}m${dOk} • ${coinsCount}/${activeStageLevel.targetCoins}🪙${cOk}`;
+      }
+    }
+    if (
+      runMode === 'campaign' &&
+      gameState === 'playing' &&
+      distance >= activeStageLevel.targetDist &&
+      coinsCount >= activeStageLevel.targetCoins
+    ) {
+      completeCurrentLevel();
     }
   } else if (gameState === 'menu') {
-    lulinha.root.rotation.y = Math.PI;
+    lulinha.root.rotation.y = homePlayerRotY;
     lulinha.setState('idle');
-  } else if (gameState === 'gameover') {
+    if (simDt > 0) {
+      world.updateHome(simDt);
+    }
+  } else if (gameState === 'gameover' && simDt > 0) {
     lulinha.setLean(0);
-    lulinha.root.position.y += (0 - lulinha.root.position.y) * Math.min(1, deltaTime * 10);
+    lulinha.root.position.y += (0 - lulinha.root.position.y) * Math.min(1, simDt * 10);
   }
 
-  lulinha.update(deltaTime);
-  followCamera.update(deltaTime, lulinha, gameState === 'menu');
-  if (gameState !== 'menu') {
-    lulinha.root.rotation.y += (0 - lulinha.root.rotation.y) * Math.min(1, deltaTime * 12);
+  if (simDt > 0) {
+    lulinha.update(simDt);
+  }
+  followCamera.update(simDt, lulinha, gameState === 'menu', deltaTime);
+  if (gameState !== 'menu' && simDt > 0) {
+    lulinha.root.rotation.y += (0 - lulinha.root.rotation.y) * Math.min(1, simDt * 12);
   }
 }, { autoStart: false });
 

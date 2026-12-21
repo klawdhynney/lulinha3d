@@ -18,9 +18,32 @@ export class LulinhaController {
 
     this._slideTimer = 0;
     this._slideDuration = 0.68;
+    this._airJumpsUsed = 0;
+    this._maxAirJumps = 0;
     this._jumpBufferTimer = 0;
+    this._jumpBufferMult = 1.0;
     this._slideBufferTimer = 0;
     this._pendingAirSlide = false;
+    this._mounted = false;
+  }
+
+  setMounted(mounted) {
+    const next = Boolean(mounted);
+    if (this._mounted === next) return;
+    this._mounted = next;
+    if (next) {
+      // Ao montar, cancela eventual escorregão no chão para o Lulinha sentar direito na sela
+      this._slideTimer = 0;
+      this._slideBufferTimer = 0;
+      this._pendingAirSlide = false;
+      if (this._isGrounded) {
+        this.lulinha.setState('run');
+      }
+    }
+  }
+
+  setDoubleJumpEnabled(enabled) {
+    this._maxAirJumps = enabled ? 1 : 0;
   }
 
   moveLeft() {
@@ -35,13 +58,15 @@ export class LulinhaController {
     }
   }
 
-  _executeJump() {
-    this._velocityY = this._jumpForce;
+  _executeJump(forceMultiplier = 1.0) {
+    const mult = this._mounted ? Math.max(1.24, forceMultiplier) : forceMultiplier;
+    this._velocityY = this._jumpForce * mult;
     this._isGrounded = false;
     this._slideTimer = 0;
     this._slideBufferTimer = 0;
     this._pendingAirSlide = false;
     this._jumpBufferTimer = 0;
+    this._jumpBufferMult = 1.0;
     this.lulinha.setState('jump', true);
     this.lulinha.triggerJumpImpulse?.();
   }
@@ -55,21 +80,36 @@ export class LulinhaController {
     this.lulinha.triggerSlideEntry?.();
   }
 
-  jump() {
+  jump(forceMultiplier = 1.0) {
     if (this._isGrounded) {
-      this._executeJump();
+      this._airJumpsUsed = 0;
+      this._executeJump(forceMultiplier);
       return true;
     }
-    // Jump buffer (130ms): se o jogador apertar pular logo antes do pouso, dispara automaticamente ao tocar o chão
-    this._jumpBufferTimer = 0.13;
+    // Pulo duplo no ar (permite saltar por cima da vaca, burro, mandacaru, porteira e qualquer obstáculo!)
+    if (this._airJumpsUsed < this._maxAirJumps) {
+      this._airJumpsUsed += 1;
+      this._executeJump(Math.max(1.04, forceMultiplier));
+      return true;
+    }
+    // Jump buffer (150ms): se o jogador apertar pular logo antes do pouso, dispara automaticamente ao tocar o chão
+    this._jumpBufferTimer = 0.15;
+    this._jumpBufferMult = Math.max(this._jumpBufferMult, forceMultiplier);
     this._pendingAirSlide = false;
     return false;
   }
 
   slide() {
+    if (this._mounted) {
+      // Enquanto montado, deslizar para baixo apenas acelera a descida do salto sem deitar dentro da sela
+      if (!this._isGrounded) {
+        this._velocityY = Math.min(this._velocityY, -25);
+      }
+      return false;
+    }
     if (!this._isGrounded) {
       // Queda rápida direta para o escorregão no pouso (sem consumir timer nem tocar som de terra no ar)
-      this._velocityY = Math.min(this._velocityY, -21);
+      this._velocityY = Math.min(this._velocityY, -26);
       this._pendingAirSlide = true;
       this._jumpBufferTimer = 0;
       return false;
@@ -90,9 +130,12 @@ export class LulinhaController {
     this._velocityY = 0;
     this._isGrounded = true;
     this._slideTimer = 0;
+    this._airJumpsUsed = 0;
     this._jumpBufferTimer = 0;
+    this._jumpBufferMult = 1.0;
     this._slideBufferTimer = 0;
     this._pendingAirSlide = false;
+    this._mounted = false;
     this.lulinha.root.position.x = 0;
     this.lulinha.root.position.y = 0;
     this.lulinha.resetExpressionState?.();
@@ -114,7 +157,7 @@ export class LulinhaController {
     // Troca responsiva de faixa com inclinação corporal fluida (independente de FPS)
     const targetX = this.laneIndex * this.laneWidth;
     const diffX = targetX - this._currentX;
-    const lerpFactor = 1 - Math.exp(-deltaTime * 16);
+    const lerpFactor = 1 - Math.exp(-deltaTime * 22);
     this._currentX += diffX * lerpFactor;
     this.lulinha.root.position.x = this._currentX;
     this.lulinha.setLean(diffX * 0.16);
@@ -130,15 +173,18 @@ export class LulinhaController {
         this._y = 0;
         this._velocityY = 0;
         this._isGrounded = true;
+        this._airJumpsUsed = 0;
         this.lulinha.setVerticalVelocity?.(0);
-        this.lulinha.triggerLandImpact?.(Math.min(1.35, Math.abs(prevVy) / 14));
-        onLand?.(this._currentX);
+        const impactStrength = Math.min(1.35, Math.abs(prevVy) / 14);
+        this.lulinha.triggerLandImpact?.(impactStrength);
+        onLand?.(this._currentX, impactStrength);
 
         if (this._pendingAirSlide) {
           this._executeSlide();
           onSlide?.();
         } else if (this._jumpBufferTimer > 0) {
-          this._executeJump();
+          const mult = this._jumpBufferMult;
+          this._executeJump(mult);
           onJump?.();
         } else if (this._slideTimer <= 0) {
           this.lulinha.setState('run');

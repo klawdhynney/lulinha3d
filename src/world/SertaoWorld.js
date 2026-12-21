@@ -1,5 +1,7 @@
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js';
 import { Mesh } from '@babylonjs/core/Meshes/mesh.pure.js';
+import { ImportMeshAsync, LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader.js';
+import '@babylonjs/loaders/glTF/2.0/glTFLoader.js';
 import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder.pure.js';
 import { CreateCapsule } from '@babylonjs/core/Meshes/Builders/capsuleBuilder.pure.js';
 import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder.pure.js';
@@ -21,6 +23,37 @@ const MeshBuilder = {
   CreateSphere,
 };
 
+const SKY_CELESTIAL_STAGES = [
+  {
+    pos: new Vector3(-22, 27, 118),
+    sun: new Color3(1.0, 0.94, 0.72),
+    halo: new Color3(1.0, 0.88, 0.60),
+    haloAlpha: 0.24,
+    cloud: new Color3(0.98, 0.97, 0.95),
+  },
+  {
+    pos: new Vector3(-4, 34, 118),
+    sun: new Color3(1.0, 0.98, 0.84),
+    halo: new Color3(1.0, 0.94, 0.70),
+    haloAlpha: 0.26,
+    cloud: new Color3(1.0, 0.99, 0.97),
+  },
+  {
+    pos: new Vector3(18, 16, 118),
+    sun: new Color3(1.0, 0.72, 0.36),
+    halo: new Color3(1.0, 0.46, 0.22),
+    haloAlpha: 0.34,
+    cloud: new Color3(1.0, 0.82, 0.68),
+  },
+  {
+    pos: new Vector3(20, 29, 118),
+    sun: new Color3(0.94, 0.96, 1.0),
+    halo: new Color3(0.68, 0.78, 1.0),
+    haloAlpha: 0.22,
+    cloud: new Color3(0.62, 0.68, 0.82),
+  },
+];
+
 /**
  * Estrada de terra e cenário sólido do Sertão Nordestino usando Object Pooling:
  * - Chão sólido contínuo (estrada de terra batida com marcas de trilha + solo da Caatinga).
@@ -39,13 +72,36 @@ export class SertaoWorld {
     this._roadsideFlocks = [];
     this._flyingBirds = [];
     this._clouds = [];
+    this._sunMesh = null;
+    this._sunHaloMesh = null;
+    this._sunMat = null;
+    this._sunHaloMat = null;
+    this._nightFactor = 0;
+    this._cloudiness = 0;
+    this._rainAmount = 0;
+    this._stars = [];
+    this._starMat = null;
+    this._comets = [];
+    this._cometMat = null;
+    this._rainDrops = [];
+    this._rainRoot = null;
+    this._homeDiorama = null;
+    this._homeAnimals = [];
+    this._homePhaseMarkers = [];
+    this._homeMode = false;
+    this._scenerySlots = [];
+    this._sceneryContainers = new Map();
     this._time = 0;
 
     this._materials = this._createMaterials();
     this._createPool();
+    this.sceneryReady = this._loadSceneryGlbs();
     this._createAmbientBirds();
     this._createSkyClouds();
     this._createSertaoSun();
+    this._createNightSky();
+    this._createRainSystem();
+    this._createHomeDiorama();
   }
 
   _createDirtRoadTexture() {
@@ -81,29 +137,53 @@ export class SertaoWorld {
     ctx.fillStyle = edgeRight;
     ctx.fillRect(size * 0.84, 0, size * 0.16, size);
 
+    // Sulcos sutis de roda de carroça e textura de terra compactada
+    for (const rx of [0.18, 0.31, 0.69, 0.82]) {
+      const rutGrad = ctx.createLinearGradient((rx - 0.025) * size, 0, (rx + 0.025) * size, 0);
+      rutGrad.addColorStop(0, 'rgba(68, 34, 14, 0)');
+      rutGrad.addColorStop(0.5, 'rgba(68, 34, 14, 0.24)');
+      rutGrad.addColorStop(1, 'rgba(68, 34, 14, 0)');
+      ctx.fillStyle = rutGrad;
+      ctx.fillRect(0, 0, size, size);
+    }
+
     let seed = 1337;
     const rand = () => {
       seed = (seed * 16807) % 2147483647;
       return (seed - 1) / 2147483646;
     };
 
-    for (let i = 0; i < 6800; i++) {
+    for (let i = 0; i < 8200; i++) {
       const x = rand() * size;
       const y = rand() * size;
-      const r = 1.3 + rand() * 3.8;
+      const r = 1.2 + rand() * 3.6;
       const pick = rand();
       ctx.fillStyle =
-        pick < 0.35
-          ? 'rgba(122, 68, 34, 0.28)'
-          : pick < 0.72
-          ? 'rgba(178, 120, 72, 0.24)'
-          : 'rgba(210, 165, 114, 0.18)';
-      ctx.fillRect(x, y, r, r * (1.2 + rand() * 2.5));
+        pick < 0.34
+          ? 'rgba(116, 62, 28, 0.30)'
+          : pick < 0.70
+          ? 'rgba(184, 126, 76, 0.26)'
+          : pick < 0.92
+          ? 'rgba(216, 172, 120, 0.22)'
+          : 'rgba(88, 52, 28, 0.34)';
+      ctx.fillRect(x, y, r, r * (1.2 + rand() * 2.4));
     }
 
-    ctx.strokeStyle = 'rgba(72, 34, 14, 0.24)';
-    ctx.lineWidth = 1.5;
-    for (let i = 0; i < 96; i++) {
+    // Pedregulhos visíveis nas bordas da estrada
+    for (let i = 0; i < 240; i++) {
+      const isLeft = rand() < 0.5;
+      const px = isLeft ? rand() * size * 0.14 : size * (0.86 + rand() * 0.14);
+      const py = rand() * size;
+      const pr = 2.0 + rand() * 3.8;
+      ctx.fillStyle = rand() < 0.5 ? 'rgba(142, 118, 92, 0.42)' : 'rgba(96, 72, 52, 0.36)';
+      ctx.beginPath();
+      ctx.arc(px, py, pr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.strokeStyle = 'rgba(66, 30, 12, 0.28)';
+    ctx.lineWidth = 1.6;
+    for (let i = 0; i < 120; i++) {
       let cx = rand() * size;
       let cy = rand() * size;
       ctx.beginPath();
@@ -118,14 +198,14 @@ export class SertaoWorld {
 
     tex.wrapU = Texture.WRAP_ADDRESSMODE;
     tex.wrapV = Texture.WRAP_ADDRESSMODE;
-    tex.vScale = 2.6;
+    tex.vScale = 3.0;
     tex.anisotropicFilteringLevel = 8;
     tex.update();
     return tex;
   }
 
   _createCaatingaGroundTexture() {
-    const size = 512;
+    const size = 1024;
     const tex = new DynamicTexture('sertaoCaatingaTex', { width: size, height: size }, this.scene, true);
     const ctx = tex.getContext();
 
@@ -138,18 +218,37 @@ export class SertaoWorld {
       return (seed - 1) / 2147483646;
     };
 
-    for (let i = 0; i < 3600; i++) {
+    // Manchas naturais de solo argiloso, areia clara e vegetação rasteira seca
+    for (let i = 0; i < 6500; i++) {
       const x = rand() * size;
       const y = rand() * size;
-      const r = 1.6 + rand() * 5.6;
+      const r = 1.8 + rand() * 7.2;
       const pick = rand();
       ctx.fillStyle =
-        pick < 0.35
-          ? 'rgba(148, 96, 52, 0.28)'
-          : pick < 0.7
-          ? 'rgba(210, 162, 102, 0.28)'
-          : 'rgba(132, 128, 64, 0.16)';
+        pick < 0.34
+          ? 'rgba(146, 94, 50, 0.30)'
+          : pick < 0.68
+          ? 'rgba(214, 166, 106, 0.28)'
+          : pick < 0.88
+          ? 'rgba(132, 128, 64, 0.20)'
+          : 'rgba(166, 138, 96, 0.26)';
       ctx.fillRect(x, y, r, r);
+    }
+
+    // Rachaduras de solo seco do sertão
+    ctx.strokeStyle = 'rgba(104, 64, 34, 0.22)';
+    ctx.lineWidth = 1.4;
+    for (let i = 0; i < 140; i++) {
+      let cx = rand() * size;
+      let cy = rand() * size;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      for (let s = 0; s < 3; s++) {
+        cx += (rand() - 0.5) * 44;
+        cy += (rand() - 0.5) * 44;
+        ctx.lineTo(cx, cy);
+      }
+      ctx.stroke();
     }
 
     tex.wrapU = Texture.WRAP_ADDRESSMODE;
@@ -373,18 +472,23 @@ export class SertaoWorld {
       }
     });
 
-    // Flora regional diversificada e árvores galhadas sobre o solo da caatinga
+    // Flora regional diversificada e árvores galhadas em 3D estilizado (.glb)
     const mainSide = index % 2 === 0 ? -1 : 1;
-    this._addMandacaru(root, `mandacaru_${index}`, mainSide * 6.8, 6.2);
-    this._addPalmaCluster(root, `palma_${index}`, -mainSide * 6.0, 8.0);
-    this._addXiqueXique(root, `xique_${index}`, mainSide * 6.2, 12.2);
-    this._addCoroaAndMacambira(root, `coroa_${index}`, -mainSide * 5.8, 16.5);
+    this._scenerySlots.push(
+      { file: 'env_mandacaru.glb', parent: root, x: mainSide * 6.8, y: -0.05, z: 6.2, rotY: (index * 1.1) % (Math.PI * 2), scale: 1.0 },
+      { file: 'env_palma.glb', parent: root, x: -mainSide * 6.0, y: -0.05, z: 8.0, rotY: (index * 0.8) % (Math.PI * 2), scale: 1.0 },
+      { file: 'env_xiquexique.glb', parent: root, x: mainSide * 6.2, y: -0.05, z: 12.2, rotY: (index * 1.4) % (Math.PI * 2), scale: 1.0 },
+      { file: 'env_coroa.glb', parent: root, x: -mainSide * 5.8, y: -0.05, z: 16.5, rotY: (index * 0.9) % (Math.PI * 2), scale: 1.0 },
+    );
+    this._addGroundShadow(root, `mandSh_${index}`, mainSide * 6.8, 6.2, 1.25);
     this._addJuremaShrub(root, `jurema_${index}`, mainSide * 7.8, 18.6);
 
     if (index % 3 === 0) {
-      this._addFloweringTree(root, `ipe_${index}`, -mainSide * 8.8, 20.0, this._materials.ipeGold);
+      this._scenerySlots.push({ file: 'env_ipe.glb', parent: root, x: -mainSide * 8.8, y: -0.05, z: 20.0, rotY: index * 0.7, scale: 1.05 });
+      this._addGroundShadow(root, `treeSh_${index}`, -mainSide * 8.8, 20.0, 2.55);
     } else if (index % 3 === 1) {
-      this._addJuazeiro(root, `juazeiro_${index}`, -mainSide * 8.6, 20.0);
+      this._scenerySlots.push({ file: 'env_juazeiro.glb', parent: root, x: -mainSide * 8.6, y: -0.05, z: 20.0, rotY: index * 0.5, scale: 1.05 });
+      this._addGroundShadow(root, `treeSh_${index}`, -mainSide * 8.6, 20.0, 2.75);
     } else {
       this._addFloweringTree(root, `mulungu_${index}`, -mainSide * 8.8, 20.0, this._materials.mulunguCoral);
     }
@@ -392,13 +496,25 @@ export class SertaoWorld {
     this._addDryGrassAndRocks(root, index, mainSide);
 
     if (index % 2 === 0) {
-      this._addVillageHouse(root, index, 12.2, 12.5);
+      this._scenerySlots.push({ file: 'env_house.glb', parent: root, x: 12.2, y: -0.05, z: 12.5, rotY: 0, scale: 1.0 });
+      this._addGroundShadow(root, `houseSh_${index}`, 12.2, 12.5, 3.4);
       this._addSerroteHill(root, index, -19.5, 13.0);
-      this._addRuralAccent(root, index, -6.2, 19.2);
+      if (index % 3 === 0) {
+        this._addRuralAccent(root, index, -6.2, 19.2);
+      } else {
+        this._scenerySlots.push({ file: 'env_barrel_jar.glb', parent: root, x: -6.2, y: -0.05, z: 19.2, rotY: 0.4, scale: 1.0 });
+        this._addGroundShadow(root, `barrelSh_${index}`, -6.2, 19.2, 0.48);
+      }
     } else {
-      this._addVillageHouse(root, index, -12.2, 11.0);
+      this._scenerySlots.push({ file: 'env_house.glb', parent: root, x: -12.2, y: -0.05, z: 11.0, rotY: Math.PI, scale: 1.0 });
+      this._addGroundShadow(root, `houseSh_${index}`, -12.2, 11.0, 3.4);
       this._addSerroteHill(root, index, 20.0, 14.0);
-      this._addRuralAccent(root, index, 6.2, 18.0);
+      if (index % 3 === 0) {
+        this._addRuralAccent(root, index, 6.2, 18.0);
+      } else {
+        this._scenerySlots.push({ file: 'env_barrel_jar.glb', parent: root, x: 6.2, y: -0.05, z: 18.0, rotY: -0.4, scale: 1.0 });
+        this._addGroundShadow(root, `barrelSh_${index}`, 6.2, 18.0, 0.48);
+      }
     }
 
     // Combina toda a geometria estática do segmento por material (reduz drasticamente draw calls no mobile)
@@ -454,17 +570,23 @@ export class SertaoWorld {
   _addMandacaru(parent, name, x, z) {
     const trunk = MeshBuilder.CreateCylinder(
       `${name}_trunk`,
-      { diameterTop: 0.46, diameterBottom: 0.56, height: 3.1, tessellation: 8 },
+      { diameterTop: 0.44, diameterBottom: 0.58, height: 3.15, tessellation: 10 },
       this.scene
     );
     trunk.material = this._materials.mandacaru;
     trunk.parent = parent;
-    trunk.position = new Vector3(x, 1.45, z);
+    trunk.position = new Vector3(x, 1.48, z);
 
-    const tip = MeshBuilder.CreateSphere(`${name}_tip`, { diameter: 0.46, segments: 6 }, this.scene);
+    const tip = MeshBuilder.CreateSphere(`${name}_tip`, { diameter: 0.44, segments: 8 }, this.scene);
     tip.material = this._materials.mandacaruLight;
     tip.parent = trunk;
-    tip.position = new Vector3(0, 1.54, 0);
+    tip.position = new Vector3(0, 1.56, 0);
+
+    // Flor branca no topo do mandacaru
+    const topFlower = MeshBuilder.CreateSphere(`${name}_topFl`, { diameter: 0.22, segments: 6 }, this.scene);
+    topFlower.material = this._materials.flowerWhite;
+    topFlower.parent = tip;
+    topFlower.position = new Vector3(0, 0.22, 0);
 
     [
       { dx: -0.45, dy: 0.35, rot: 0.38 },
@@ -473,7 +595,7 @@ export class SertaoWorld {
     ].forEach((cfg, idx) => {
       const arm = MeshBuilder.CreateCapsule(
         `${name}_arm_${idx}`,
-        { radius: 0.18, height: 1.05, tessellation: 7 },
+        { radius: 0.18, height: 1.05, tessellation: 9 },
         this.scene
       );
       arm.material = idx === 1 ? this._materials.mandacaruLight : this._materials.mandacaru;
@@ -481,13 +603,20 @@ export class SertaoWorld {
       arm.position = new Vector3(cfg.dx, cfg.dy, 0);
       arm.rotation.z = cfg.rot;
 
-      const bud = MeshBuilder.CreateSphere(`${name}_bud_${idx}`, { diameter: 0.18, segments: 5 }, this.scene);
+      const bud = MeshBuilder.CreateSphere(`${name}_bud_${idx}`, { diameter: 0.20, segments: 6 }, this.scene);
       bud.material = idx % 2 === 0 ? this._materials.flowerWhite : this._materials.flowerRed;
       bud.parent = arm;
       bud.position = new Vector3(0, 0.52, 0);
     });
 
-    this._addGroundShadow(parent, `${name}_sh`, x, z, 1.15);
+    // Broto jovem na base do mandacaru
+    const shoot = MeshBuilder.CreateCapsule(`${name}_shoot`, { radius: 0.13, height: 0.68, tessellation: 8 }, this.scene);
+    shoot.material = this._materials.mandacaruLight;
+    shoot.parent = trunk;
+    shoot.position = new Vector3(0.32, -1.12, 0.22);
+    shoot.rotation.z = -0.22;
+
+    this._addGroundShadow(parent, `${name}_sh`, x, z, 1.25);
   }
 
   _addPalmaCluster(parent, name, x, z) {
@@ -593,13 +722,27 @@ export class SertaoWorld {
 
     const trunk = MeshBuilder.CreateCylinder(
       `${name}_trunk`,
-      { diameterTop: 0.36, diameterBottom: 0.56, height: 1.85, tessellation: 7 },
+      { diameterTop: 0.34, diameterBottom: 0.62, height: 1.9, tessellation: 9 },
       this.scene
     );
     trunk.material = this._materials.wood;
     trunk.parent = root;
-    trunk.position = new Vector3(0, 0.85, 0);
+    trunk.position = new Vector3(0, 0.88, 0);
     trunk.rotation.z = 0.06;
+
+    // Raízes aparentes na base do tronco
+    [0.2, 2.2, 4.3].forEach((ang, ri) => {
+      const flare = MeshBuilder.CreateCylinder(
+        `${name}_root_${ri}`,
+        { diameterTop: 0.14, diameterBottom: 0.26, height: 0.55, tessellation: 6 },
+        this.scene
+      );
+      flare.material = this._materials.wood;
+      flare.parent = root;
+      flare.position = new Vector3(Math.cos(ang) * 0.24, 0.20, Math.sin(ang) * 0.24);
+      flare.rotation.z = -Math.cos(ang) * 0.55;
+      flare.rotation.x = Math.sin(ang) * 0.55;
+    });
 
     [
       { rotZ: 0.48, rotX: 0.15, dx: -0.35, dz: 0.12 },
@@ -608,7 +751,7 @@ export class SertaoWorld {
     ].forEach((cfg, i) => {
       const limb = MeshBuilder.CreateCylinder(
         `${name}_limb_${i}`,
-        { diameterTop: 0.14, diameterBottom: 0.28, height: 1.45, tessellation: 6 },
+        { diameterTop: 0.12, diameterBottom: 0.28, height: 1.48, tessellation: 7 },
         this.scene
       );
       limb.material = this._materials.wood;
@@ -624,41 +767,43 @@ export class SertaoWorld {
     const root = this._buildBranchedTrunk(parent, name, x, z);
 
     const puffs = [
-      { pos: [0.0, 2.95, 0.0], d: 3.1, sc: [1.25, 0.52, 1.15], mat: this._materials.canopyDeep },
-      { pos: [-1.05, 2.65, 0.35], d: 2.3, sc: [1.15, 0.50, 1.0], mat: this._materials.canopyMid },
-      { pos: [1.02, 2.72, -0.25], d: 2.2, sc: [1.1, 0.48, 1.05], mat: this._materials.canopyMid },
-      { pos: [0.15, 3.25, 0.4], d: 2.0, sc: [1.2, 0.46, 1.1], mat: this._materials.canopyBright },
-      { pos: [-0.25, 3.15, -0.55], d: 1.9, sc: [1.1, 0.48, 1.0], mat: this._materials.canopyBright },
+      { pos: [0.0, 2.95, 0.0], d: 3.15, sc: [1.25, 0.54, 1.15], mat: this._materials.canopyDeep },
+      { pos: [-1.05, 2.65, 0.35], d: 2.35, sc: [1.15, 0.52, 1.0], mat: this._materials.canopyMid },
+      { pos: [1.02, 2.72, -0.25], d: 2.25, sc: [1.1, 0.50, 1.05], mat: this._materials.canopyMid },
+      { pos: [0.15, 3.28, 0.4], d: 2.05, sc: [1.2, 0.48, 1.1], mat: this._materials.canopyBright },
+      { pos: [-0.25, 3.18, -0.55], d: 1.95, sc: [1.1, 0.48, 1.0], mat: this._materials.canopyBright },
+      { pos: [0.65, 3.35, 0.12], d: 1.45, sc: [1.1, 0.44, 1.0], mat: this._materials.canopyBright },
     ];
     puffs.forEach((p, idx) => {
-      const c = MeshBuilder.CreateSphere(`${name}_c_${idx}`, { diameter: p.d, segments: 6 }, this.scene);
+      const c = MeshBuilder.CreateSphere(`${name}_c_${idx}`, { diameter: p.d, segments: 9 }, this.scene);
       c.material = p.mat;
       c.parent = root;
       c.position = new Vector3(...p.pos);
       c.scaling = new Vector3(...p.sc);
     });
 
-    this._addGroundShadow(parent, `${name}_sh`, x, z, 2.6);
+    this._addGroundShadow(parent, `${name}_sh`, x, z, 2.75);
   }
 
   _addFloweringTree(parent, name, x, z, flowerMat) {
     const root = this._buildBranchedTrunk(parent, name, x, z);
 
     const clusters = [
-      { pos: [0.0, 2.95, 0.0], d: 2.7, mat: flowerMat },
-      { pos: [-1.0, 2.65, 0.3], d: 2.0, mat: flowerMat },
-      { pos: [0.95, 2.75, -0.2], d: 2.0, mat: this._materials.canopyMid },
-      { pos: [0.15, 3.30, 0.35], d: 1.8, mat: flowerMat },
+      { pos: [0.0, 2.95, 0.0], d: 2.75, mat: flowerMat },
+      { pos: [-1.0, 2.65, 0.3], d: 2.05, mat: flowerMat },
+      { pos: [0.95, 2.75, -0.2], d: 2.05, mat: this._materials.canopyMid },
+      { pos: [0.15, 3.32, 0.35], d: 1.85, mat: flowerMat },
+      { pos: [-0.35, 3.22, -0.45], d: 1.65, mat: this._materials.canopyBright },
     ];
     clusters.forEach((p, idx) => {
-      const c = MeshBuilder.CreateSphere(`${name}_fl_${idx}`, { diameter: p.d, segments: 6 }, this.scene);
+      const c = MeshBuilder.CreateSphere(`${name}_fl_${idx}`, { diameter: p.d, segments: 9 }, this.scene);
       c.material = p.mat;
       c.parent = root;
       c.position = new Vector3(...p.pos);
       c.scaling = new Vector3(1.18, 0.56, 1.12);
     });
 
-    this._addGroundShadow(parent, `${name}_sh`, x, z, 2.4);
+    this._addGroundShadow(parent, `${name}_sh`, x, z, 2.55);
   }
 
   _addDryGrassAndRocks(parent, index, sideSign) {
@@ -666,7 +811,7 @@ export class SertaoWorld {
     const cz = 5.2 + (index % 2) * 3.0;
     const mound = MeshBuilder.CreateCapsule(
       `cupim_${index}`,
-      { radius: 0.36, height: 0.92, tessellation: 7 },
+      { radius: 0.36, height: 0.92, tessellation: 8 },
       this.scene
     );
     mound.material = this._materials.termite;
@@ -675,43 +820,50 @@ export class SertaoWorld {
 
     for (let i = 0; i < 3; i++) {
       const z = 4.2 + i * 7.0;
-      const sx = sideSign * (5.8 + (i % 2) * 1.4);
-      const tuft = MeshBuilder.CreateCylinder(
-        `capim_${index}_${i}`,
-        { diameterTop: 0.72, diameterBottom: 0.22, height: 0.48, tessellation: 6 },
-        this.scene
-      );
-      tuft.material = this._materials.dryGrass;
-      tuft.parent = parent;
-      tuft.position = new Vector3(sx, 0.16, z);
+      const sx = sideSign * (5.6 + (i % 2) * 1.4);
+
+      // Touceira de capim seco com múltiplos talos cruzados
+      for (let b = 0; b < 3; b++) {
+        const blade = MeshBuilder.CreateCylinder(
+          `capim_${index}_${i}_${b}`,
+          { diameterTop: 0.04, diameterBottom: 0.14, height: 0.52 + b * 0.06, tessellation: 5 },
+          this.scene
+        );
+        blade.material = this._materials.dryGrass;
+        blade.parent = parent;
+        const ang = b * 2.1 + i;
+        blade.position = new Vector3(sx + Math.cos(ang) * 0.12, 0.18, z + Math.sin(ang) * 0.12);
+        blade.rotation.z = Math.cos(ang) * 0.34;
+        blade.rotation.x = Math.sin(ang) * 0.34;
+      }
 
       const stoneA = MeshBuilder.CreatePolyhedron(
         `lajedoA_${index}_${i}`,
-        { type: 2, size: 0.44, flat: true },
+        { type: 2, size: 0.48, flat: true },
         this.scene
       );
       stoneA.material = this._materials.rockA;
       stoneA.parent = parent;
-      stoneA.scaling = new Vector3(1.38, 0.44, 1.12);
+      stoneA.scaling = new Vector3(1.42, 0.46, 1.15);
       stoneA.rotation.y = (index + i) * 0.9;
       stoneA.position = new Vector3(-sx, 0.12, z + 1.5);
 
       const stoneB = MeshBuilder.CreatePolyhedron(
         `lajedoB_${index}_${i}`,
-        { type: 3, size: 0.28, flat: true },
+        { type: 3, size: 0.30, flat: true },
         this.scene
       );
       stoneB.material = this._materials.rockB;
       stoneB.parent = parent;
-      stoneB.scaling = new Vector3(1.15, 0.52, 0.92);
+      stoneB.scaling = new Vector3(1.18, 0.54, 0.94);
       stoneB.rotation.y = (index + i) * 1.4;
-      stoneB.position = new Vector3(-sx + 0.52, 0.14, z + 1.25);
+      stoneB.position = new Vector3(-sx + 0.54, 0.14, z + 1.25);
     }
   }
 
   _addVillageHouse(parent, index, x, z) {
     const houseColor = this._materials.houseColors[index % this._materials.houseColors.length];
-    this._addGroundShadow(parent, `houseSh_${index}`, x, z, 3.2);
+    this._addGroundShadow(parent, `houseSh_${index}`, x, z, 3.4);
 
     const walls = MeshBuilder.CreateBox(
       `houseWalls_${index}`,
@@ -722,15 +874,35 @@ export class SertaoWorld {
     walls.parent = parent;
     walls.position = new Vector3(x, 1.24, z);
 
+    // Rodapé de pedra / alicerce na base da casa
+    const plinth = MeshBuilder.CreateBox(
+      `housePlinth_${index}`,
+      { width: 4.34, height: 0.34, depth: 4.54 },
+      this.scene
+    );
+    plinth.material = this._materials.rockA;
+    plinth.parent = walls;
+    plinth.position = new Vector3(0, -1.16, 0);
+
     const roof = MeshBuilder.CreateCylinder(
       `houseRoof_${index}`,
-      { diameter: 5.85, height: 1.58, tessellation: 4 },
+      { diameter: 6.1, height: 1.62, tessellation: 4 },
       this.scene
     );
     roof.material = this._materials.roof;
     roof.parent = walls;
-    roof.position = new Vector3(0, 1.98, 0);
+    roof.position = new Vector3(0, 2.0, 0);
     roof.rotation.y = Math.PI / 4;
+
+    // Cumeeira no topo do telhado
+    const ridge = MeshBuilder.CreateBox(
+      `houseRidge_${index}`,
+      { width: 0.24, height: 0.16, depth: 0.24 },
+      this.scene
+    );
+    ridge.material = this._materials.clayPot;
+    ridge.parent = walls;
+    ridge.position = new Vector3(0, 2.82, 0);
 
     // Chaminé rústica em casas alternadas
     if (index % 2 === 0) {
@@ -745,9 +917,23 @@ export class SertaoWorld {
     }
 
     const faceSide = x > 0 ? -2.14 : 2.14;
+    const towardRoad = x > 0 ? -1 : 1;
+
+    // Esteios de madeira da varanda frontal
+    [-1.6, 1.6].forEach((pz, pi) => {
+      const post = MeshBuilder.CreateCylinder(
+        `housePorchPost_${index}_${pi}`,
+        { diameter: 0.14, height: 2.35, tessellation: 6 },
+        this.scene
+      );
+      post.material = this._materials.wood;
+      post.parent = walls;
+      post.position = new Vector3(faceSide + towardRoad * 0.42, -0.14, pz);
+    });
+
     const door = MeshBuilder.CreateBox(
       `houseDoor_${index}`,
-      { width: 0.9, height: 1.55, depth: 0.1 },
+      { width: 0.9, height: 1.55, depth: 0.12 },
       this.scene
     );
     door.material = this._materials.door;
@@ -755,9 +941,19 @@ export class SertaoWorld {
     door.position = new Vector3(faceSide, -0.52, -0.55);
     door.rotation.y = Math.PI / 2;
 
+    const winFrame = MeshBuilder.CreateBox(
+      `houseWinFrame_${index}`,
+      { width: 1.02, height: 1.02, depth: 0.08 },
+      this.scene
+    );
+    winFrame.material = this._materials.woodPale;
+    winFrame.parent = walls;
+    winFrame.position = new Vector3(faceSide - towardRoad * 0.02, 0.15, 0.95);
+    winFrame.rotation.y = Math.PI / 2;
+
     const win = MeshBuilder.CreateBox(
       `houseWin_${index}`,
-      { width: 0.85, height: 0.85, depth: 0.1 },
+      { width: 0.85, height: 0.85, depth: 0.12 },
       this.scene
     );
     win.material = index % 2 === 0 ? this._materials.shutterBlue : this._materials.shutterGreen;
@@ -765,18 +961,18 @@ export class SertaoWorld {
     win.position = new Vector3(faceSide, 0.15, 0.95);
     win.rotation.y = Math.PI / 2;
 
-    const pot = MeshBuilder.CreateSphere(`housePot_${index}`, { diameter: 0.50, segments: 6 }, this.scene);
+    const pot = MeshBuilder.CreateSphere(`housePot_${index}`, { diameter: 0.50, segments: 8 }, this.scene);
     pot.material = this._materials.clayPot;
     pot.parent = walls;
     pot.scaling = new Vector3(1, 1.25, 1);
-    pot.position = new Vector3(faceSide + (x > 0 ? -0.35 : 0.35), -0.95, 0.45);
+    pot.position = new Vector3(faceSide + towardRoad * 0.35, -0.95, 0.45);
   }
 
   _addSerroteHill(parent, index, x, z) {
-    const height = 4.6 + (index % 3) * 1.15;
+    const height = 4.8 + (index % 3) * 1.25;
     const hill = MeshBuilder.CreateCylinder(
       `serrote_${index}`,
-      { diameterTop: 6.4 + (index % 2) * 1.4, diameterBottom: 13.5 + (index % 3) * 1.6, height, tessellation: 7 },
+      { diameterTop: 6.4 + (index % 2) * 1.4, diameterBottom: 14.0 + (index % 3) * 1.6, height, tessellation: 9 },
       this.scene
     );
     hill.material = index % 2 === 0 ? this._materials.hill : this._materials.hillFar;
@@ -784,6 +980,18 @@ export class SertaoWorld {
     hill.position = new Vector3(x, height * 0.42, z);
     hill.rotation.y = index * 0.65;
     hill.scaling = new Vector3(1.0, 1.0, 1.45 + (index % 2) * 0.25);
+
+    // Platô rochoso / chapada superior no serrote
+    const cap = MeshBuilder.CreateCylinder(
+      `serroteCap_${index}`,
+      { diameterTop: 4.8, diameterBottom: 6.8, height: 1.35, tessellation: 8 },
+      this.scene
+    );
+    cap.material = this._materials.rockB;
+    cap.parent = parent;
+    cap.position = new Vector3(x, height * 0.85, z);
+    cap.rotation.y = index * 0.65 + 0.3;
+    cap.scaling = new Vector3(1.0, 1.0, 1.35);
   }
 
   _addPerchingBird(parent, name, x, y, z) {
@@ -944,7 +1152,7 @@ export class SertaoWorld {
   }
 
   _createSertaoSun() {
-    // Sol quente do Nordeste no horizonte para reforçar profundidade atmosférica
+    // Sol/Lua do Sertão no horizonte acompanhando o ciclo de horário
     const sunMat = new StandardMaterial('sertaoSunMat', this.scene);
     sunMat.emissiveColor = new Color3(1.0, 0.94, 0.72);
     sunMat.diffuseColor = Color3.Black();
@@ -971,6 +1179,308 @@ export class SertaoWorld {
     halo.position = new Vector3(-22, 27, 119);
     halo.isPickable = false;
     halo.doNotSyncBoundingInfo = true;
+
+    this._sunMesh = sun;
+    this._sunHaloMesh = halo;
+    this._sunMat = sunMat;
+    this._sunHaloMat = haloMat;
+  }
+
+  _createNightSky() {
+    const starMat = new StandardMaterial('sertaoStarMat', this.scene);
+    starMat.emissiveColor = new Color3(0.95, 0.97, 1.0);
+    starMat.diffuseColor = Color3.Black();
+    starMat.specularColor = Color3.Black();
+    starMat.disableLighting = true;
+    starMat.fogEnabled = false;
+    starMat.alpha = 0;
+    this._starMat = starMat;
+
+    for (let i = 0; i < 60; i++) {
+      const star = MeshBuilder.CreateDisc(`sertaoStar_${i}`, { radius: 0.14 + (i % 4) * 0.06, tessellation: 6 }, this.scene);
+      star.material = starMat;
+      const sx = ((i * 37) % 96) - 48;
+      const sy = 14 + ((i * 23) % 28);
+      const sz = 104 + (i % 12);
+      star.position = new Vector3(sx, sy, sz);
+      star.isPickable = false;
+      star.doNotSyncBoundingInfo = true;
+      star.setEnabled(false);
+      this._stars.push({ mesh: star, baseScale: 0.7 + (i % 3) * 0.35, phase: i * 1.13 });
+    }
+
+    const cometMat = new StandardMaterial('sertaoCometMat', this.scene);
+    cometMat.emissiveColor = new Color3(0.86, 0.96, 1.0);
+    cometMat.diffuseColor = Color3.Black();
+    cometMat.specularColor = Color3.Black();
+    cometMat.disableLighting = true;
+    cometMat.fogEnabled = false;
+    cometMat.alpha = 0.9;
+    this._cometMat = cometMat;
+
+    for (let i = 0; i < 2; i++) {
+      const root = new TransformNode(`sertaoComet_${i}`, this.scene);
+      const head = MeshBuilder.CreateSphere(`cometHead_${i}`, { diameter: 0.45, segments: 6 }, this.scene);
+      head.material = cometMat;
+      head.parent = root;
+      const tail = MeshBuilder.CreateCylinder(`cometTail_${i}`, { diameterTop: 0.02, diameterBottom: 0.28, height: 5.5, tessellation: 6 }, this.scene);
+      tail.material = cometMat;
+      tail.parent = root;
+      tail.rotation.z = Math.PI / 2;
+      tail.position.x = -2.75;
+      root.rotation.z = -0.35;
+      root.setEnabled(false);
+      this._comets.push({ root, active: false, timer: 1.5 + i * 3.0, vx: 28, vy: -11 });
+    }
+  }
+
+  _createRainSystem() {
+    const rainRoot = new TransformNode('sertaoRainRoot', this.scene);
+    const rainMat = new StandardMaterial('sertaoRainMat', this.scene);
+    rainMat.emissiveColor = new Color3(0.74, 0.86, 0.98);
+    rainMat.diffuseColor = Color3.Black();
+    rainMat.specularColor = Color3.Black();
+    rainMat.disableLighting = true;
+    rainMat.alpha = 0.45;
+    this._rainMat = rainMat;
+
+    for (let i = 0; i < 42; i++) {
+      const drop = MeshBuilder.CreateBox(`rainDrop_${i}`, { width: 0.032, height: 1.15, depth: 0.032 }, this.scene);
+      drop.material = rainMat;
+      drop.parent = rainRoot;
+      drop.rotation.z = 0.14;
+      drop.isPickable = false;
+      drop.doNotSyncBoundingInfo = true;
+      drop.position = new Vector3(((i * 19) % 18) - 9, (i % 10) * 1.1 + 1, ((i * 29) % 36) - 4);
+      this._rainDrops.push({ mesh: drop, speedY: 22 + (i % 5) * 3 });
+    }
+    rainRoot.setEnabled(false);
+    this._rainRoot = rainRoot;
+  }
+
+  _createHomeDiorama() {
+    const root = new TransformNode('homeDioramaRoot', this.scene);
+    root.setEnabled(false);
+    this._homeDiorama = root;
+    this._loadHomeGlbAnimals(root);
+  }
+
+  async _loadSceneryGlbs() {
+    const uniqueFiles = [...new Set(this._scenerySlots.map((s) => s.file))];
+    await Promise.all(
+      uniqueFiles.map(async (file) => {
+        try {
+          const container = await LoadAssetContainerAsync(`./models/${file}`, this.scene);
+          this._sceneryContainers.set(file, container);
+          const matching = this._scenerySlots.filter((s) => s.file === file);
+          matching.forEach((slot, idx) => {
+            const inst = container.instantiateModelsToScene(
+              (name) => `${name}_env_${file}_${idx}`,
+              false
+            );
+            const piv = new TransformNode(`envPiv_${file}_${idx}`, this.scene);
+            piv.parent = slot.parent;
+            piv.position.set(slot.x, slot.y, slot.z);
+            piv.rotation.y = slot.rotY || 0;
+            piv.scaling.setAll(slot.scale || 1);
+
+            const gltfRoot = inst.rootNodes[0];
+            gltfRoot.parent = piv;
+            piv.computeWorldMatrix(true);
+            const bounds = gltfRoot.getHierarchyBoundingVectors(true);
+            if (Number.isFinite(bounds.min.y)) {
+              gltfRoot.position.y -= (bounds.min.y - slot.y) / (slot.scale || 1);
+            }
+            for (const m of gltfRoot.getChildMeshes(false)) {
+              m.isPickable = false;
+              m.doNotSyncBoundingInfo = true;
+            }
+          });
+        } catch (err) {
+          console.warn(`Falha ao carregar cenário ${file}:`, err);
+        }
+      })
+    );
+  }
+
+  async _loadHomeGlbAnimals(root) {
+    const specs = [
+      { file: 'boca_preta.glb', x: 1.55, z: 1.5, rotY: Math.PI / 2 - 0.55, scale: 1.05 },
+      { file: 'tatu.glb', x: -1.65, z: 3.6, rotY: Math.PI - 0.45, scale: 0.92 },
+      { file: 'bode.glb', x: -2.75, z: 6.2, rotY: -0.65, scale: 1.45 },
+      { file: 'vaca.glb', x: 2.85, z: 12.0, rotY: -2.25, scale: 2.15 },
+      { file: 'burro.glb', x: -2.85, z: 18.0, rotY: 0.65, scale: 2.05 },
+      { file: 'jumento_branco.glb', x: 2.85, z: 24.0, rotY: -2.35, scale: 1.9 },
+    ];
+    for (const sp of specs) {
+      try {
+        const res = await ImportMeshAsync(sp.file, this.scene, { rootUrl: './models/' });
+        const piv = new TransformNode(`homeGlb_${sp.file}`, this.scene);
+        piv.parent = root;
+        piv.position = new Vector3(sp.x, 0, sp.z);
+        piv.rotation.y = sp.rotY;
+
+        const orient = new TransformNode(`homeGlbOrient_${sp.file}`, this.scene);
+        orient.parent = piv;
+        orient.scaling.setAll(sp.scale);
+        const gltfRoot = res.meshes[0];
+        gltfRoot.parent = orient;
+
+        piv.computeWorldMatrix(true);
+        const bounds = gltfRoot.getHierarchyBoundingVectors(true);
+        if (Number.isFinite(bounds.min.y)) {
+          gltfRoot.position.y -= bounds.min.y / sp.scale;
+        }
+        for (const m of res.meshes) {
+          m.isPickable = false;
+        }
+        for (const g of res.animationGroups || []) {
+          g.stop();
+        }
+        this._homeAnimals.push({ piv, baseY: 0, baseRotY: sp.rotY, phase: sp.x + sp.z });
+      } catch (err) {
+        console.warn(`Falha ao carregar ${sp.file} na Home 3D:`, err);
+      }
+    }
+  }
+
+  setHomeMode(enabled) {
+    this._homeMode = Boolean(enabled);
+    if (this._homeDiorama) {
+      this._homeDiorama.setEnabled(this._homeMode);
+    }
+  }
+
+  setWeather({ cloudiness = 0, rain = 0 } = {}) {
+    this._cloudiness = Math.max(0, Math.min(1, cloudiness));
+    this._rainAmount = Math.max(0, Math.min(1, rain));
+    if (this._rainRoot) {
+      this._rainRoot.setEnabled(this._rainAmount > 0.05);
+    }
+    if (this._rainMat) {
+      this._rainMat.alpha = 0.22 + this._rainAmount * 0.35;
+    }
+  }
+
+  setAtmospherePhase(phase = 0) {
+    const count = SKY_CELESTIAL_STAGES.length;
+    const wrapped = ((phase % count) + count) % count;
+    const i0 = Math.floor(wrapped) % count;
+    const i1 = (i0 + 1) % count;
+    const t = wrapped - Math.floor(wrapped);
+    const smooth = t * t * (3 - 2 * t);
+
+    const a = SKY_CELESTIAL_STAGES[i0];
+    const b = SKY_CELESTIAL_STAGES[i1];
+
+    // Calcula fator noturno (stage 3 = Luar do Sertão) para estrelas e cometas
+    const n0 = i0 === 3 ? 1 : 0;
+    const n1 = i1 === 3 ? 1 : 0;
+    this._nightFactor = n0 + (n1 - n0) * smooth;
+    if (this._starMat) {
+      this._starMat.alpha = Math.max(0, (this._nightFactor - 0.35) / 0.65);
+    }
+    const showStars = this._nightFactor > 0.35;
+    for (const s of this._stars) {
+      if (s.mesh.isEnabled() !== showStars) {
+        s.mesh.setEnabled(showStars);
+      }
+    }
+
+    if (this._sunMesh && this._sunHaloMesh) {
+      Vector3.LerpToRef(a.pos, b.pos, smooth, this._sunMesh.position);
+      this._sunHaloMesh.position.set(
+        this._sunMesh.position.x,
+        this._sunMesh.position.y,
+        this._sunMesh.position.z + 1
+      );
+    }
+    if (this._sunMat) {
+      Color3.LerpToRef(a.sun, b.sun, smooth, this._sunMat.emissiveColor);
+    }
+    if (this._sunHaloMat) {
+      Color3.LerpToRef(a.halo, b.halo, smooth, this._sunHaloMat.emissiveColor);
+      this._sunHaloMat.alpha = a.haloAlpha + (b.haloAlpha - a.haloAlpha) * smooth;
+    }
+    if (this._materials?.cloud) {
+      Color3.LerpToRef(a.cloud, b.cloud, smooth, this._materials.cloud.diffuseColor);
+      if (this._cloudiness > 0 || this._rainAmount > 0) {
+        const stormTint = new Color3(0.66, 0.71, 0.78);
+        const mix = Math.min(0.82, this._cloudiness * 0.45 + this._rainAmount * 0.65);
+        Color3.LerpToRef(this._materials.cloud.diffuseColor, stormTint, mix, this._materials.cloud.diffuseColor);
+      }
+    }
+  }
+
+  _updateWeatherAndSkyFX(deltaTime, scrollSpeed = 0) {
+    // Cintilação das estrelas e cometas riscando o céu noturno
+    if (this._nightFactor > 0.35) {
+      for (const s of this._stars) {
+        const tw = s.baseScale * (0.72 + Math.sin(this._time * 3.1 + s.phase) * 0.28);
+        s.mesh.scaling.setAll(tw);
+      }
+      for (const c of this._comets) {
+        if (!c.active) {
+          c.timer -= deltaTime;
+          if (c.timer <= 0) {
+            c.active = true;
+            c.root.setEnabled(true);
+            c.root.position.set(-42 + Math.random() * 20, 32 + Math.random() * 10, 108);
+          }
+        } else {
+          c.root.position.x += c.vx * deltaTime;
+          c.root.position.y += c.vy * deltaTime;
+          if (c.root.position.x > 46 || c.root.position.y < 8) {
+            c.active = false;
+            c.root.setEnabled(false);
+            c.timer = 3.2 + Math.random() * 4.0;
+          }
+        }
+      }
+    } else {
+      for (const c of this._comets) {
+        if (c.active) {
+          c.active = false;
+          c.root.setEnabled(false);
+        }
+      }
+    }
+
+    // Chuva rara no Sertão
+    if (this._rainAmount > 0.05 && this._rainRoot) {
+      for (const d of this._rainDrops) {
+        d.mesh.position.y -= d.speedY * deltaTime;
+        d.mesh.position.x -= 2.4 * deltaTime;
+        d.mesh.position.z -= scrollSpeed * 0.35 * deltaTime;
+        if (d.mesh.position.y < 0) {
+          d.mesh.position.y = 10 + Math.random() * 3;
+          d.mesh.position.x = (Math.random() - 0.5) * 18;
+          d.mesh.position.z = -2 + Math.random() * 34;
+        }
+      }
+    }
+  }
+
+  updateHome(deltaTime) {
+    this._time += deltaTime;
+    this._updateWeatherAndSkyFX(deltaTime, 1.5);
+    for (const a of this._homeAnimals) {
+      a.piv.position.y = a.baseY + Math.abs(Math.sin(this._time * 3.0 + a.phase)) * 0.04;
+      a.piv.rotation.y = a.baseRotY + Math.sin(this._time * 1.3 + a.phase) * 0.12;
+    }
+    for (const c of this._clouds) {
+      c.root.position.z -= c.speedZ * 0.6 * deltaTime;
+      if (c.root.position.z < -15) {
+        c.root.position.z = 115 + Math.random() * 20;
+      }
+    }
+    for (const b of this._flyingBirds) {
+      b.phase += deltaTime * 7.5;
+      const flap = Math.sin(b.phase) * 0.42;
+      b.leftWing.rotation.z = flap;
+      b.rightWing.rotation.z = -flap;
+      b.root.position.x = b.baseX + Math.sin(this._time * 0.6 + b.phase * 0.1) * 4.5;
+    }
   }
 
   reset() {
@@ -994,6 +1504,7 @@ export class SertaoWorld {
 
   update(deltaTime, sfx = null) {
     this._time += deltaTime;
+    this._updateWeatherAndSkyFX(deltaTime, this.speed);
     const moveZ = this.speed * deltaTime;
     let maxZ = -Infinity;
 
