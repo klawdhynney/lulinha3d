@@ -460,29 +460,28 @@ export class SertaoWorld {
       const edgeBlend = Math.min(1, z / 3.5, (this.segmentLength - z) / 3.5);
       if (isRiver) {
         // Borda irregular orgânica da margem onde a água encontra o terreno seco
-        const shoreRipple = Math.abs(x) > 3.6 || z < 6.4 || z > 17.6
+        const shoreRipple = Math.abs(x) > 4.2 || z < 6.4 || z > 17.6
           ? fbm3(x * 0.28, 0, z * 0.24, idx + 41) * 0.16 * edgeBlend
           : 0;
-        const sideLift = Math.max(0, Math.abs(x) - 5.2) * 0.04 * edgeBlend;
+        const sideLift = Math.max(0, Math.abs(x) - 6.0) * 0.035 * edgeBlend;
         return info.y + shoreRipple + sideLift;
       }
-      const distSide = Math.max(0, Math.abs(x) - 4.4);
-      const organicSlope = distSide > 0.25 ? fbm3(x * 0.22, 0, z * 0.22, idx + 3) * 0.22 : 0;
-      const bankRise = distSide > 0.2
-        ? (Math.min(1.85, distSide * (isNarrow ? 0.16 : 0.065)) + organicSlope) * edgeBlend
+      const distSide = Math.max(0, Math.abs(x) - 5.45);
+      const organicSlope = distSide > 0.30 ? fbm3(x * 0.22, 0, z * 0.22, idx + 3) * 0.22 : 0;
+      const bankRise = distSide > 0.25
+        ? (Math.min(1.85, distSide * (isNarrow ? 0.13 : 0.06)) + organicSlope) * edgeBlend
         : 0;
       return info.y + bankRise;
     };
 
     const roadXFn = (baseX, z) => {
       const info = evaluateSegmentTerrain(archetype, z, baseX, this.segmentLength, [], lanes);
-      const pinch = isNarrow ? 1 - info.narrowFactor * 0.12 : 1;
       const boundaryPin = Math.min(1, z / 2.2, (this.segmentLength - z) / 2.2);
-      // Borda externa da estrada oscila organicamente sem criar frestas com a caatinga ou degrau na emenda
-      const edgeJaggy = Math.abs(baseX) >= 4.1
-        ? fbm3(baseX * 0.5, 0, z * 0.35, idx + 9) * 0.30 * boundaryPin
+      // Borda externa da estrada oscila organicamente apenas para fora, mantendo largura confortável nas 3 trilhas
+      const edgeJaggy = Math.abs(baseX) >= 4.7
+        ? Math.sign(baseX) * (0.04 + Math.abs(fbm3(baseX * 0.5, 0, z * 0.35, idx + 9)) * 0.28) * boundaryPin
         : 0;
-      return baseX * pinch + info.bendX * 0.35 + edgeJaggy;
+      return baseX + info.bendX * 0.18 + edgeJaggy;
     };
 
     const terrainColorAO = (z, x, y, baseX) => {
@@ -496,8 +495,8 @@ export class SertaoWorld {
         const deepDark = y < -0.32 ? 0.42 : 0.24;
         lum *= 1.0 - bankWet * deepDark;
       }
-      if (Math.abs(baseX) >= 4.2 && Math.abs(baseX) <= 5.5) {
-        lum *= 0.88; // Sombra sutil no encontro estrada <-> barranco
+      if (Math.abs(baseX) >= 5.0 && Math.abs(baseX) <= 6.2) {
+        lum *= 0.90; // Sombra sutil no encontro estrada <-> barranco externo
       }
       if (y > 1.1) {
         lum = Math.min(1.08, lum + 0.06); // Destaque solar no topo de morros
@@ -505,15 +504,15 @@ export class SertaoWorld {
       return [lum, lum * 0.99, lum * 0.97];
     };
 
-    // Malha principal da estrada vermelha com relevo orgânico + AO nos vértices e emenda perfeitamente contínua
+    // Malha principal da estrada vermelha larga com relevo orgânico + AO nos vértices e emenda perfeitamente contínua
     this._buildRibbonSurface(
       `redRoadMesh_${idx}`,
-      [-4.6, -3.1, -1.6, 0, 1.6, 3.1, 4.6],
+      [-5.15, -3.45, -1.75, 0, 1.75, 3.45, 5.15],
       zSteps,
       roadXFn,
       (z, x, baseX) => {
         const boundaryPin = Math.min(1, z / 2.2, (this.segmentLength - z) / 2.2);
-        const micro = Math.abs(baseX) < 3.9 ? fbm3(x * 0.4, 0, z * 0.45, idx + 5) * 0.025 * boundaryPin : 0;
+        const micro = Math.abs(baseX) < 4.5 ? fbm3(x * 0.4, 0, z * 0.45, idx + 5) * 0.025 * boundaryPin : 0;
         return terrainY(z, x) + 0.018 + micro;
       },
       1.0,
@@ -523,17 +522,17 @@ export class SertaoWorld {
       terrainColorAO
     );
 
-    // Solo externo da Caatinga avermelhada encaixado nas bordas irregulares da estrada
+    // Solo externo da Caatinga avermelhada encaixado nas bordas irregulares da estrada alargada
     [-1, 1].forEach((sideSign, sIdx) => {
       const outerXStops = sideSign < 0
-        ? [-32, -16, -8.8, -5.8, -4.4]
-        : [4.4, 5.8, 8.8, 16, 32];
+        ? [-34, -18, -10.5, -7.0, -5.05]
+        : [5.05, 7.0, 10.5, 18, 34];
       this._buildRibbonSurface(
         `redGroundMesh_${idx}_${sIdx}`,
         outerXStops,
         zSteps,
         (baseX, z) => {
-          if (Math.abs(baseX) <= 4.7) return roadXFn(sideSign * 4.52, z);
+          if (Math.abs(baseX) <= 5.2) return roadXFn(sideSign * 5.05, z);
           return baseX;
         },
         (z, x) => terrainY(z, x) - 0.008,
@@ -545,14 +544,15 @@ export class SertaoWorld {
       );
     });
 
-    // Cercas rústicas de madeira texturizada interrompendo naturalmente nas margens do córrego
-    [-5.15, 5.15].forEach((baseFenceX, fSide) => {
+    // Cercas rústicas de madeira largas (alinhadas às bordas externas) interrompendo em rios e túneis
+    [-5.45, 5.45].forEach((baseFenceX, fSide) => {
       for (let z = 1.5; z < this.segmentLength; z += 4.5) {
         if (isRiver && z >= 4.2 && z <= 19.8) continue;
-        const xOff = isNarrow ? baseFenceX * 0.86 : baseFenceX;
+        if (isTunnel && z >= 2.5 && z <= 21.5) continue;
+        const xOff = baseFenceX;
         const tInfo = evaluateSegmentTerrain(archetype, z, xOff, this.segmentLength, [], lanes);
-        const jitterX = Math.sin(z * 1.7 + idx) * 0.08;
-        const fx = xOff + tInfo.bendX * 0.35 + jitterX;
+        const jitterX = Math.sin(z * 1.7 + idx) * 0.06;
+        const fx = xOff + tInfo.bendX * 0.18 + jitterX;
         const fy = terrainY(z, fx);
         const post = MeshBuilder.CreateCylinder(
           `sPost_${idx}_${fSide}_${z}`,
@@ -565,8 +565,10 @@ export class SertaoWorld {
         post.rotation.z = (fSide === 0 ? 1 : -1) * (0.04 + Math.sin(z + idx) * 0.03);
 
         const zNext = z + 4.5;
-        if (zNext < this.segmentLength && !(isRiver && zNext >= 4.2 && z <= 19.8)) {
-          const fxNext = xOff + evaluateSegmentTerrain(archetype, zNext, xOff, this.segmentLength, [], lanes).bendX * 0.35 + Math.sin(zNext * 1.7 + idx) * 0.08;
+        const blockedRiver = isRiver && zNext >= 4.2 && z <= 19.8;
+        const blockedTunnel = isTunnel && zNext >= 2.5 && z <= 21.5;
+        if (zNext < this.segmentLength && !blockedRiver && !blockedTunnel) {
+          const fxNext = xOff + evaluateSegmentTerrain(archetype, zNext, xOff, this.segmentLength, [], lanes).bendX * 0.18 + Math.sin(zNext * 1.7 + idx) * 0.06;
           const fyNext = terrainY(zNext, fxNext);
           const midY = (fy + fyNext) * 0.5;
           const railPitch = -Math.atan2(fyNext - fy, 4.5);
@@ -585,14 +587,14 @@ export class SertaoWorld {
       }
     });
 
-    // Vegetação da Caatinga distribuída organicamente fora do leito do rio
+    // Vegetação da Caatinga distribuída organicamente bem fora do leito do rio e da pista alargada
     const sideMain = idx % 2 === 0 ? -1 : 1;
     const plants = [
-      { file: 'env_mandacaru.glb', x: sideMain * (6.6 + (idx % 3) * 0.45), z: isRiver ? 2.6 : 4.3 + (idx % 2) * 0.9, scale: 1.02 + (idx % 3) * 0.08 },
-      { file: 'env_xiquexique.glb', x: -sideMain * (5.9 + (idx % 2) * 0.55), z: isRiver ? 21.4 : 9.8 + (idx % 3) * 0.6, scale: 0.96 + (idx % 2) * 0.12 },
-      { file: 'env_coroa.glb', x: sideMain * (5.8 + (idx % 3) * 0.35), z: 14.5 + (idx % 2) * 0.8, scale: 1.0 },
-      { file: 'env_mandacaru.glb', x: -sideMain * (7.1 + (idx % 2) * 0.6), z: 19.8, scale: 0.94 },
-      { file: 'env_palma.glb', x: sideMain * 6.5, z: 21.2, scale: 1.05 },
+      { file: 'env_mandacaru.glb', x: sideMain * (7.2 + (idx % 3) * 0.45), z: isRiver ? 2.6 : 4.3 + (idx % 2) * 0.9, scale: 1.02 + (idx % 3) * 0.08 },
+      { file: 'env_xiquexique.glb', x: -sideMain * (6.7 + (idx % 2) * 0.55), z: isRiver ? 21.4 : 9.8 + (idx % 3) * 0.6, scale: 0.96 + (idx % 2) * 0.12 },
+      { file: 'env_coroa.glb', x: sideMain * (6.6 + (idx % 3) * 0.35), z: 14.5 + (idx % 2) * 0.8, scale: 1.0 },
+      { file: 'env_mandacaru.glb', x: -sideMain * (7.7 + (idx % 2) * 0.6), z: 19.8, scale: 0.94 },
+      { file: 'env_palma.glb', x: sideMain * 7.1, z: 21.2, scale: 1.05 },
     ];
     for (const plant of plants) {
       if (isRiver && plant.z >= 4.8 && plant.z <= 19.2) continue;
@@ -637,10 +639,10 @@ export class SertaoWorld {
       this._addSerroteHill(root, 100 + idx, 21.5, 12.5);
     }
 
-    // Árvores retorcidas com raízes no chão + pedras estratificadas parciais nas margens + capim seco orgânico
+    // Árvores retorcidas com raízes no chão + pedras estratificadas parciais nas margens externas + capim seco orgânico
     [3.6, 10.6, 17.4, 21.6].forEach((rz, ri) => {
       if (isRiver && rz >= 4.8 && rz <= 19.2) return;
-      const rx = (ri % 2 === 0 ? 1 : -1) * (5.9 + ((ri + idx) % 3) * 0.85);
+      const rx = (ri % 2 === 0 ? 1 : -1) * (6.85 + ((ri + idx) % 3) * 0.85);
       const ry = terrainY(rz, rx);
       buildNaturalCrookedTree(
         root,
@@ -660,8 +662,9 @@ export class SertaoWorld {
     for (let si = 0; si < 7; si++) {
       const sz = 2.4 + si * 3.1 + Math.sin(si * 2.1 + idx) * 0.65;
       if (isRiver && sz >= 5.2 && sz <= 18.8) continue;
+      if (isTunnel && sz >= 2.8 && sz <= 21.2) continue;
       const side = (si + idx) % 2 === 0 ? -1 : 1;
-      const sx = side * (4.35 + (si % 2) * 0.32);
+      const sx = side * (5.25 + (si % 2) * 0.36);
       const sy = terrainY(sz, sx);
       const stone = createOrganicRockMesh(`sEdgeRock_${idx}_${si}`, this.scene, {
         rx: 0.34 + (si % 3) * 0.14,
@@ -680,7 +683,7 @@ export class SertaoWorld {
       tuft.material = this._materials.dryGrass;
       tuft.parent = root;
       tuft.scaling = new Vector3(1.15, 0.38, 0.95);
-      tuft.position = new Vector3(sx + side * 0.48, sy + 0.03, sz + 0.62);
+      tuft.position = new Vector3(sx + side * 0.52, sy + 0.03, sz + 0.62);
     }
 
     // Elementos específicos de cada módulo natural do Sertão
@@ -832,24 +835,24 @@ export class SertaoWorld {
         hazardRocks.push(hGroup);
       }
     } else if (isTunnel) {
-      // Túnel natural escavado na rocha arenito com abóbada orgânica contínua, maciços integrados sem frestas e vigas internas
+      // Túnel natural amplo escavado no arenito mantendo folga larga nas 3 trilhas (-2.2, 0, +2.2)
       const vault = createTunnelVaultSectionMesh(`tunnelVault_${idx}`, this.scene, {
         zCenter: 12.0,
         depth: 18.8,
-        halfSpan: 4.55,
-        archHeight: 5.55,
+        halfSpan: 5.85,
+        archHeight: 6.05,
         seed: 5 + idx,
       });
       vault.material = this._materials.sandstone;
       vault.parent = root;
 
-      // Maciços laterais largos fincados firmemente no solo e barrancos em entrada, meio e saída
+      // Maciços laterais largos recuados para fora da pista (x=±7.85 => face interna em ±4.4m, livre das trilhas)
       [4.2, 11.8, 19.6].forEach((mz, mi) => {
         const fy = terrainY(mz, 0);
-        [-5.15, 5.15].forEach((mx, mSide) => {
+        [-7.85, 7.85].forEach((mx, mSide) => {
           const cliffMass = createOrganicRockMesh(`tunCliff_${idx}_${mi}_${mSide}`, this.scene, {
-            rx: 2.85,
-            ry: 3.95 + (mi % 2) * 0.40,
+            rx: 2.75,
+            ry: 4.35 + (mi % 2) * 0.40,
             rz: 3.85,
             seed: idx * 19 + mi * 5 + mSide,
             latSteps: 6,
@@ -861,12 +864,12 @@ export class SertaoWorld {
         });
       });
 
-      // Cornija rochosa espessa e ombreiras nos portais fechando totalmente contra frestas de céu
+      // Cornija rochosa espessa e ombreiras altas fechando o portal sem apertar as laterais
       [3.4, 20.6].forEach((pz, pi) => {
         const fy = terrainY(pz, 0);
         const brow = createOrganicRockMesh(`tunBrow_${idx}_${pi}`, this.scene, {
-          rx: 6.2,
-          ry: 1.85,
+          rx: 7.9,
+          ry: 1.95,
           rz: 2.45,
           seed: idx * 23 + pi * 9,
           latSteps: 5,
@@ -875,13 +878,13 @@ export class SertaoWorld {
         });
         brow.material = this._materials.sandstone;
         brow.parent = root;
-        brow.position = new Vector3(0, fy + 5.10, pz);
+        brow.position = new Vector3(0, fy + 5.75, pz);
 
-        [-3.75, 3.75].forEach((hx, hi) => {
+        [-5.85, 5.85].forEach((hx, hi) => {
           const haunch = createOrganicRockMesh(`tunHaunch_${idx}_${pi}_${hi}`, this.scene, {
-            rx: 2.15,
-            ry: 1.75,
-            rz: 2.10,
+            rx: 2.25,
+            ry: 1.85,
+            rz: 2.15,
             seed: idx * 29 + pi * 7 + hi,
             latSteps: 5,
             lonSteps: 8,
@@ -889,30 +892,30 @@ export class SertaoWorld {
           });
           haunch.material = hi === 0 ? this._materials.sandstone : this._materials.sandstoneDark;
           haunch.parent = root;
-          haunch.position = new Vector3(hx, fy + 4.30, pz);
+          haunch.position = new Vector3(hx, fy + 4.85, pz);
         });
       });
 
-      // Vigas rústicas de escora recuadas dentro da passagem rochosa sombreada
+      // Vigas rústicas de escora altas dentro da passagem rochosa larga
       [6.8, 17.2].forEach((tz, ti) => {
         const fy = terrainY(tz, 0);
         const crossBeam = MeshBuilder.CreateCylinder(
           `tunWoodCross_${idx}_${ti}`,
-          { diameter: 0.24, height: 8.6, tessellation: 7 },
+          { diameter: 0.24, height: 11.4, tessellation: 7 },
           this.scene
         );
         crossBeam.material = this._materials.wood;
         crossBeam.parent = root;
         crossBeam.rotation.z = Math.PI / 2;
-        crossBeam.position = new Vector3(0, fy + 4.25, tz);
+        crossBeam.position = new Vector3(0, fy + 4.65, tz);
       });
     } else if (isNarrow) {
-      // Paredões orgânicos estratificados estreitando a passagem + poças brilhantes de lama
+      // Paredões orgânicos estratificados na margem externa sem encostar nas trilhas (-2.2 / +2.2) + poças de lama
       for (let nz = 3.2; nz < 21.2; nz += 3.6) {
         const ny = terrainY(nz, 0);
-        [-4.25, 4.25].forEach((nx, nSide) => {
+        [-5.75, 5.75].forEach((nx, nSide) => {
           const gorgeRock = createOrganicRockMesh(`gorgeWall_${idx}_${nz}_${nSide}`, this.scene, {
-            rx: 1.25,
+            rx: 1.15,
             ry: 1.65 + (Math.round(nz) % 2) * 0.35,
             rz: 2.15,
             seed: Math.round(nz * 7 + nSide * 13 + idx),
@@ -941,7 +944,7 @@ export class SertaoWorld {
     } else if (archetype === 'sertao_morro' || archetype === 'sertao_desnivel') {
       // Afloramentos rochosos estratificados encaixados nos barrancos externos sem cobrir as cercas
       for (let bz = 3.8; bz < 20.5; bz += 4.6) {
-        [-6.55, 6.55].forEach((bx, bi) => {
+        [-7.15, 7.15].forEach((bx, bi) => {
           const by = terrainY(bz, bx);
           const stone = createOrganicRockMesh(`reliefBoulder_${idx}_${bz}_${bi}`, this.scene, {
             rx: 1.15,
