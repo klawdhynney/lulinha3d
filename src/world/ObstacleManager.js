@@ -182,12 +182,9 @@ const GLB_ANIMAL_SPECS = {
     rotY: -Math.PI / 2,
     baseY: 0,
     usePresetAnim: false,
-    // Alto contraste verde-oliva/amarelo para combinar com jararaca_enrolada.glb e destacar da terra marrom
-    tint: [0.58, 0.96, 0.36],
-    emissive: [0.05, 0.12, 0.02],
-    coiledFileName: 'jararaca_enrolada.glb',
-    coiledScale: 1.15,
-    coiledRotY: -Math.PI / 4,
+    // Alto contraste verde-oliva/amarelo destacando a jararaca da terra vermelha
+    tint: [0.64, 0.98, 0.40],
+    emissive: [0.06, 0.14, 0.02],
     boneRig: {
       seg0: 'tripo::Head_0',
       seg1: 'tripo::Tail_0',
@@ -237,17 +234,17 @@ const GLB_STATIC_OBSTACLE_SPECS = {
 };
 
 const GLB_POWERUP_SPECS = {
-  shield: { fileName: 'pu_shield.glb', scale: 1.0 },
-  magnet: { fileName: 'pu_magnet.glb', scale: 1.0 },
-  milk: { fileName: 'pu_milk.glb', scale: 1.0 },
-  mount: { fileName: 'pu_mount.glb', scale: 1.0 },
-  dende: { fileName: 'pu_dende.glb', scale: 1.0 },
-  turbo: { fileName: 'pu_turbo.glb', scale: 1.0 },
+  shield: { fileName: 'pu_shield.glb', scale: 1.08 },
+  magnet: { fileName: 'pu_magnet.glb', scale: 1.08 },
+  milk: { fileName: 'pu_milk.glb', scale: 1.12 },
+  mount: { fileName: 'pu_mount.glb', scale: 1.12 },
+  dende: { fileName: 'pu_dende.glb', scale: 1.14 },
+  turbo: { fileName: 'pu_turbo.glb', scale: 1.10 },
   fruit: { fileName: 'pu_fruit.glb', scale: 1.24 },
   doubleJump: { fileName: 'pu_doubleJump.glb', scale: 1.22 },
-  dog: { fileName: 'pu_dog.glb', scale: 1.0 },
-  acaraje: { fileName: 'pu_acaraje.glb', scale: 1.15 },
-  water: { fileName: 'pu_water.glb', scale: 1.18 },
+  dog: { fileName: 'pu_dog.glb', scale: 1.10 },
+  acaraje: { fileName: 'pu_acaraje.glb', scale: 1.16 },
+  water: { fileName: 'pu_water.glb', scale: 1.20 },
 };
 
 /**
@@ -646,8 +643,13 @@ export class ObstacleManager {
         }
 
         let walkAnim = null;
+        const anims = {};
         for (const group of inst.animationGroups || []) {
           group.stop();
+          const gKey = (group.name || '').trim().toLowerCase();
+          if (gKey) {
+            anims[gKey] = group;
+          }
           if (spec.usePresetAnim !== false && (!walkAnim || /walk|run|fly|flap/i.test(group.name || ''))) {
             walkAnim = group;
           }
@@ -682,6 +684,7 @@ export class ObstacleManager {
           orientPivot,
           gltfRoot,
           walkAnim,
+          anims,
           bones,
           spec,
         };
@@ -766,12 +769,37 @@ export class ObstacleManager {
     if (anim && anim.isPlaying) {
       anim.stop();
     }
+    if (obs?.glb?.anims) {
+      for (const g of Object.values(obs.glb.anims)) {
+        if (g?.isPlaying) g.stop();
+      }
+      obs.activeAnimKey = null;
+    }
     if (obs?.asaBranca) {
       const ab = obs.asaBranca;
       if (ab.perchAnim?.isPlaying) ab.perchAnim.stop();
       if (ab.flyAnim?.isPlaying) ab.flyAnim.stop();
       ab.root.setEnabled(false);
     }
+  }
+
+  _playGlbAnimClip(obs, key, loop = true, speedRatio = 1.0) {
+    const anims = obs?.glb?.anims;
+    if (!anims) return false;
+    const target = anims[key];
+    if (!target) return false;
+    if (obs.activeAnimKey === key && target.isPlaying) {
+      target.speedRatio = speedRatio;
+      return true;
+    }
+    for (const [k, g] of Object.entries(anims)) {
+      if (k !== key && g?.isPlaying) g.stop();
+    }
+    obs.activeAnimKey = key;
+    if (!this._isPaused) {
+      target.start(loop, speedRatio);
+    }
+    return true;
   }
 
   _syncGlbAnimalMotion(obs, { yaw = 0, pitch = 0, roll = 0, bobY = 0, animSpeed = 1.2, playAnim = true }) {
@@ -1213,11 +1241,11 @@ export class ObstacleManager {
           cruiseY: 2.45,
           bankSign: 1,
           pawDustDone: false,
-          chasing: false,
-          chaseTimer: 0,
-          chaseYaw: 0,
-          chaseLungeTimer: 0,
-          chaseDustTimer: 0,
+          snakeState: 'repouso',
+          snakeStateTimer: 0,
+          snakeAttackCooldown: 0,
+          snakeWanderPhase: Math.random() * Math.PI * 2,
+          activeAnimKey: null,
         });
       }
     }
@@ -3328,8 +3356,9 @@ export class ObstacleManager {
 
   _spawnCoinTrail(laneIdx, startZ, arcHeight = 0.85, count = 4, gapZ = 2.4, distanceMeters = 0, options = null) {
     const forceFull = Boolean(options?.forceFull);
-    if (!forceFull && Math.random() < 0.22) return;
-    const actualCount = forceFull ? count : Math.max(2, Math.min(3, Math.round(count * 0.60)));
+    if (!forceFull && Math.random() < 0.28) return;
+    const actualCount = forceFull ? count : Math.max(2, Math.min(3, Math.round(count * 0.48)));
+    const spacedGapZ = forceFull ? gapZ : Math.max(2.65, gapZ * 1.35);
     const forcedTier = options?.tier || null;
     let coloredCount = 0;
     for (let i = 0; i < actualCount; i++) {
@@ -3340,16 +3369,16 @@ export class ObstacleManager {
       freeCoin.bagFlightT = 0;
       freeCoin.bagTrailTimer = 0;
       let tierKey = forcedTier || this._pickCoinTier(distanceMeters);
-      // Garante ao menos 1 moeda colorida por sequência de 3+ moedas para a pista ficar bem viva!
-      if (!forcedTier && i === Math.floor(count / 2) && coloredCount === 0 && count >= 3) {
+      // Reduz quantidade na pista mantendo recompensas claras com gemas coloridas nítidas
+      if (!forcedTier && coloredCount === 0 && (i === Math.floor(actualCount / 2) || Math.random() < 0.35)) {
         const colors = ['blue', 'green', 'purple', 'red'];
         tierKey = colors[Math.floor(Math.random() * colors.length)];
       }
       if (tierKey !== 'gold') coloredCount++;
       this._setCoinTier(freeCoin, tierKey);
-      const yPos = Array.isArray(arcHeight) ? (arcHeight[i] ?? arcHeight[arcHeight.length - 1] ?? 0.85) : arcHeight;
+      const yPos = Array.isArray(arcHeight) ? (arcHeight[Math.min(i, arcHeight.length - 1)] ?? 0.85) : arcHeight;
       freeCoin.baseY = yPos;
-      freeCoin.node.position.set(this.lanes[laneIdx], yPos, startZ + i * gapZ);
+      freeCoin.node.position.set(this.lanes[laneIdx], yPos, startZ + i * spacedGapZ);
       freeCoin.node.rotation.setAll(0);
       freeCoin.node.setEnabled(true);
     }
@@ -3495,7 +3524,7 @@ export class ObstacleManager {
     chosen.node.setEnabled(true);
     this._lastPowerupType = chosen.type;
     this._distSincePowerup = 0;
-    this._nextPowerupGap = 240 + Math.random() * 140;
+    this._nextPowerupGap = 300 + Math.random() * 140;
     return true;
   }
 
@@ -3635,11 +3664,11 @@ export class ObstacleManager {
     freeObs.cruiseY = 2.36 + Math.random() * 0.24;
     freeObs.bankSign = Math.random() < 0.5 ? 1 : -1;
     freeObs.pawDustDone = false;
-    freeObs.chasing = false;
-    freeObs.chaseTimer = 0;
-    freeObs.chaseYaw = 0;
-    freeObs.chaseLungeTimer = 0;
-    freeObs.chaseDustTimer = 0;
+    freeObs.snakeState = Math.random() < 0.45 ? 'locomocao' : 'repouso';
+    freeObs.snakeStateTimer = 0;
+    freeObs.snakeAttackCooldown = 0;
+    freeObs.snakeWanderPhase = Math.random() * Math.PI * 2;
+    freeObs.activeAnimKey = null;
     freeObs.node.position.set(this.lanes[laneIdx], 0, zPos);
     freeObs.lateralTargetX = this.lanes[laneIdx];
     freeObs.lateralSpeed = 0;
@@ -4919,80 +4948,99 @@ export class ObstacleManager {
     }
   }
 
-  _updateJararacaBehavior(obs, deltaTime, sfx, playerX, isChasing = false) {
+  _updateJararacaBehavior(obs, deltaTime, sfx, playerX) {
     const z = obs.node.position.z;
-    if (!obs.soundPlayed && z < 34 && z > 2) {
+    obs.snakeStateTimer = Math.max(0, (obs.snakeStateTimer || 0) - deltaTime);
+    obs.snakeAttackCooldown = Math.max(0, (obs.snakeAttackCooldown || 0) - deltaTime);
+    obs.tailPhase += deltaTime * 8.5;
+
+    if (!obs.soundPlayed && z < 26 && z > 2) {
       obs.soundPlayed = true;
       sfx?.playSnakeHiss();
     }
 
-    const waveFreq = isChasing ? 16.5 : 8.5;
-    const waveAmp = isChasing ? 0.30 : 0.22;
-    obs.tailPhase += deltaTime * waveFreq;
-
-    if (obs.coiledGlb && obs.glb) {
-      // Alterna suavemente: parada = enrolada pronta pro bote | perseguindo = esticada serpenteando atrás!
-      if (obs.coiledGlb.root.isEnabled() === isChasing) {
-        obs.coiledGlb.root.setEnabled(!isChasing);
+    // Máquina de estados anatômica local (sem perseguir o jogador)
+    if (obs.snakeState === 'ataque') {
+      if (obs.snakeStateTimer <= 0) {
+        obs.snakeState = 'recuperacao';
+        obs.snakeStateTimer = 0.85;
       }
-      if (obs.glb.root.isEnabled() !== isChasing) {
-        obs.glb.root.setEnabled(isChasing);
+    } else if (obs.snakeState === 'recuperacao') {
+      if (obs.snakeStateTimer <= 0) {
+        obs.snakeState = 'repouso';
+        obs.snakeStateTimer = 1.5;
+      }
+    } else if (z > 1.2 && z <= 8.0) {
+      if (obs.snakeAttackCooldown <= 0 && Math.abs(playerX - obs.node.position.x) < 2.2) {
+        obs.snakeState = 'ataque';
+        obs.snakeStateTimer = 0.78;
+        obs.snakeAttackCooldown = 2.6;
+        sfx?.playSnakeHiss();
+      } else if (obs.snakeState !== 'alerta') {
+        obs.snakeState = 'alerta';
+      }
+    } else if (z > 8.0 && z <= 21.0) {
+      obs.snakeState = 'alerta';
+    } else if (z > 21.0) {
+      if (obs.snakeStateTimer <= 0) {
+        obs.snakeState = obs.snakeState === 'locomocao' ? 'repouso' : 'locomocao';
+        obs.snakeStateTimer = 1.6 + Math.random() * 1.4;
+      }
+    } else if (z <= 1.2) {
+      // Ao ser ultrapassada pelo Pedrinho, permanece recolhida na sua posição sem perseguir
+      if (obs.snakeState === 'alerta') {
+        obs.snakeState = 'recuperacao';
+        obs.snakeStateTimer = 0.75;
       }
     }
+
     if (obs.dangerRing) {
-      const showRing = !isChasing && !obs.smashed;
+      const showRing = !obs.smashed && z > 0 && obs.snakeState !== 'recuperacao';
       if (obs.dangerRing.isEnabled() !== showRing) {
         obs.dangerRing.setEnabled(showRing);
       }
       if (showRing) {
-        const alertBoost = z < 16 ? 1.0 : 0.45;
-        const pulse = 0.96 + Math.sin(obs.tailPhase * (z < 16 ? 1.5 : 0.7)) * 0.08 * alertBoost;
+        const isAlert = obs.snakeState === 'alerta' || obs.snakeState === 'ataque';
+        const pulse = 0.96 + Math.sin(obs.tailPhase * (isAlert ? 1.6 : 0.7)) * (isAlert ? 0.09 : 0.04);
         obs.dangerRing.scaling.set(pulse, 1, pulse);
       }
     }
 
-    if (!isChasing && obs.coiledGlb) {
-      // Enrolada parada: balanço tenso + vibração quando o Lulinha se aproxima + bote curto
-      const tense = z > 0 && z < 20 ? 1 - z / 20 : 0;
-      const sway = Math.sin(obs.tailPhase * 0.55) * (0.06 + tense * 0.12);
-      const jitter = tense > 0.25 ? Math.sin(this._time * 48) * 0.03 * tense : 0;
-      const strikeZ = z > 0 && z < 7.5 ? -Math.sin((1 - z / 7.5) * Math.PI) * 0.38 : 0;
-      const coilSquash = 1 + Math.sin(obs.tailPhase * 0.9) * (0.025 + tense * 0.04);
-      obs.coiledGlb.motionPivot.position.set(jitter, 0, strikeZ);
-      obs.coiledGlb.motionPivot.rotation.set(strikeZ * 0.45, sway, -sway * 0.3);
-      obs.coiledGlb.motionPivot.scaling.set(coilSquash, 2 - coilSquash, coilSquash);
-    } else if (obs.glb) {
-      const { motionPivot, bones } = obs.glb;
-      const targetYaw = isChasing ? Math.PI : 0;
-      const yawLerp = 1 - Math.exp(-deltaTime * 11);
-      obs.chaseYaw += (targetYaw - obs.chaseYaw) * yawLerp;
-      motionPivot.rotation.set(0, obs.chaseYaw, 0);
+    const aimYaw = z > 1.0 && z < 21.0
+      ? Math.max(-0.42, Math.min(0.42, (playerX - obs.node.position.x) * 0.16))
+      : 0;
 
-      // Pequeno bote/avanço vertical quando aproxima ou persegue o Lulinha
-      const lungePulse = isChasing && obs.chaseLungeTimer > 0
-        ? Math.sin(obs.chaseLungeTimer * Math.PI * 2.5) * 0.24
-        : 0;
-      if (bones) {
-        // Em jararaca.glb: eixo X ondula horizontalmente (Z local), eixo Z ergue cabeça no bote (Y)
+    if (obs.glb) {
+      const { motionPivot, bones } = obs.glb;
+      const isAttack = obs.snakeState === 'ataque';
+      const isAlert = obs.snakeState === 'alerta';
+      const isCrawl = obs.snakeState === 'locomocao';
+      const crawlOffset = isCrawl ? Math.sin(this._time * 2.4 + obs.snakeWanderPhase) * 0.16 : 0;
+      const lungeZ = isAttack ? -Math.sin((1 - obs.snakeStateTimer / 0.78) * Math.PI) * 0.34 : 0;
+
+      motionPivot.position.set(crawlOffset, 0, lungeZ);
+      motionPivot.rotation.set(0, aimYaw, 0);
+
+      const played = this._playGlbAnimClip(
+        obs,
+        obs.snakeState,
+        obs.snakeState !== 'ataque' && obs.snakeState !== 'recuperacao',
+        isAttack ? 1.25 : 1.0
+      );
+
+      if (!played && bones) {
+        const waveAmp = isCrawl ? 0.24 : isAlert ? 0.10 : 0.05;
         for (let i = 0; i < 8; i++) {
           const entry = bones[`seg${i}`];
           if (!entry) continue;
           const phase = obs.tailPhase - i * 0.78;
-          const slither = Math.sin(phase) * (waveAmp * (0.72 + i * 0.06));
-          const rearUp = i === 0 ? (isChasing ? 0.14 + lungePulse : 0.05) : i === 1 ? lungePulse * 0.45 : 0;
+          const slither = Math.sin(phase) * (waveAmp * (0.7 + i * 0.05));
+          const rearUp = i === 0 ? (isAttack ? 0.35 : isAlert ? 0.22 : 0.04) : 0;
           this._applyGlbBoneOffset(entry, slither, 0, rearUp);
         }
       }
     } else if (obs.bodyPivot) {
-      obs.bodyPivot.rotation.y = (isChasing ? Math.PI : 0) + Math.sin(obs.tailPhase) * 0.20;
-    }
-
-    if (isChasing) {
-      obs.chaseDustTimer -= deltaTime;
-      if (obs.chaseDustTimer <= 0) {
-        obs.chaseDustTimer = 0.14;
-        this.emitSlideDust(obs.node.position.x + (Math.random() - 0.5) * 0.28, obs.node.position.z - 0.45);
-      }
+      obs.bodyPivot.rotation.y = aimYaw + Math.sin(obs.tailPhase) * 0.16;
     }
   }
 
@@ -5152,7 +5200,7 @@ export class ObstacleManager {
     }
 
     if (obs.type === 'jararaca') {
-      this._updateJararacaBehavior(obs, deltaTime, sfx, playerX, obs.chasing);
+      this._updateJararacaBehavior(obs, deltaTime, sfx, playerX);
       return;
     }
 
@@ -5281,11 +5329,10 @@ export class ObstacleManager {
       obs.landBounceTimer = 0;
       obs.brayTimer = 0;
       obs.pawDustDone = false;
-      obs.chasing = false;
-      obs.chaseTimer = 0;
-      obs.chaseYaw = 0;
-      obs.chaseLungeTimer = 0;
-      obs.chaseDustTimer = 0;
+      obs.snakeState = 'repouso';
+      obs.snakeStateTimer = 0;
+      obs.snakeAttackCooldown = 0;
+      obs.activeAnimKey = null;
       obs.node.rotation.setAll(0);
       this._stopGlbAnim(obs);
       this._resetGlbBones(obs);
@@ -5651,82 +5698,6 @@ export class ObstacleManager {
         continue;
       }
 
-      // Perseguição ativa da Jararaca-da-seca logo atrás do Lulinha por alguns metros!
-      if (obs.chasing) {
-        obs.chaseTimer -= deltaTime;
-        if (obs.chaseLungeTimer > 0) {
-          obs.chaseLungeTimer = Math.max(0, obs.chaseLungeTimer - deltaTime);
-        }
-
-        // Se o jogador ativar Leite, Dendê, Montaria ou Boca-preta durante a perseguição, espanta/arremessa a cobra
-        if (canSmash || isMounted || hasDog) {
-          obs.chasing = false;
-          this._launchSmashedObstacle(obs, playerX);
-          if (hasDog && !canSmash && !isMounted) {
-            sfx?.playDogBark();
-            sfx?.playAnimalStartled('jararaca');
-            onAnimalScared?.('jararaca');
-          } else {
-            onObstacleSmashed?.('jararaca');
-          }
-          continue;
-        }
-
-        if (obs.chaseTimer > 0) {
-          const chaseSpeedX = 3.8;
-          const diffX = playerX - obs.node.position.x;
-          const maxStep = chaseSpeedX * deltaTime;
-          obs.node.position.x += Math.max(-maxStep, Math.min(maxStep, diffX));
-
-          // Dispara bote periódico quando alinha atrás do Lulinha
-          if (obs.chaseLungeTimer <= 0 && Math.abs(diffX) < 0.72) {
-            obs.chaseLungeTimer = 0.75;
-            sfx?.playSnakeHiss();
-          }
-          const lungeOffset = obs.chaseLungeTimer > 0.35
-            ? Math.sin(((obs.chaseLungeTimer - 0.35) / 0.40) * Math.PI) * 1.45
-            : 0;
-          const targetZ = -2.75 + lungeOffset;
-          obs.node.position.z += (targetZ - obs.node.position.z) * Math.min(1, deltaTime * 8);
-          this._updateJararacaBehavior(obs, deltaTime, sfx, playerX, true);
-
-          // Se a Jararaca alcançar exatamente o calcanhar do Lulinha no bote baixo (sem pular/escudo) -> PICADA!
-          if (
-            obs.node.position.z > -1.45 &&
-            Math.abs(obs.node.position.x - playerX) < 0.56 &&
-            playerY < 0.48 &&
-            !invulnerable
-          ) {
-            obs.chasing = false;
-            if (hasShield) {
-              this.emitShieldBurst(lulinha.root.position);
-              obs.active = false;
-              obs.node.setEnabled(false);
-              onShieldAbsorb?.('jararaca');
-              continue;
-            }
-            onCollision?.('jararaca');
-            return;
-          }
-        } else {
-          // Cansou e ficou para trás — jogador despistou!
-          obs.node.position.z -= speed * 0.72 * deltaTime;
-          this._updateJararacaBehavior(obs, deltaTime, sfx, playerX, true);
-          if (obs.node.position.z < -12) {
-            obs.chasing = false;
-            obs.active = false;
-            obs.nearMissed = false;
-            obs.animalReactedNear = false;
-            obs.soundPlayed = false;
-            obs.reacted = false;
-            this._resetGlbBones(obs);
-            obs.node.setEnabled(false);
-            onSnakeChaseEnd?.();
-          }
-        }
-        continue;
-      }
-
       obs.node.position.z -= (speed + obs.moveSpeed) * deltaTime;
       const obsGroundInfo = getGroundInfo ? getGroundInfo(obs.node.position.z, obs.node.position.x) : null;
       const obsGroundY = obsGroundInfo ? obsGroundInfo.y : 0;
@@ -5929,32 +5900,6 @@ export class ObstacleManager {
           this.emitNearMissBurst(playerX, obs.node.position.x);
           onNearMiss?.(nearDir);
         }
-      }
-
-      // A partir da Fase 3, se o Pedrinho desviou ou pulou por cima da Jararaca-da-seca, ela vira e corre atrás por alguns metros!
-      if (
-        (this._currentPhaseIndex >= 2 || aggression >= 0.70) &&
-        obs.type === 'jararaca' &&
-        !obs.chasing &&
-        !obs.reacted &&
-        zObs <= -0.35 &&
-        zObs > -3.2 &&
-        !canSmash &&
-        !isMounted &&
-        !invulnerable &&
-        !this.obstacles.some((o) => o.chasing)
-      ) {
-        obs.reacted = true;
-        obs.chasing = true;
-        obs.chaseTimer = 3.2;
-        obs.chaseLungeTimer = 0.25;
-        obs.node.position.z = Math.max(-2.6, zObs);
-        if (obs.coiledGlb) obs.coiledGlb.root.setEnabled(false);
-        if (obs.glb) obs.glb.root.setEnabled(true);
-        if (obs.dangerRing) obs.dangerRing.setEnabled(false);
-        sfx?.playSnakeHiss();
-        onSnakeChaseStart?.();
-        continue;
       }
 
       if (obs.node.position.z < -12) {

@@ -119,12 +119,23 @@ assert.equal(obsMgr.powerups.length > 0, true);
 
 for (const f of [
   'obs_cactus_low.glb',
+  'obs_rock.glb',
+  'obs_hole.glb',
+  'env_house.glb',
   'tatu.glb',
   'lulinha.glb',
   'vaca.glb',
   'asa_branca.glb',
   'cascavel.glb',
+  'jararaca.glb',
+  'pu_shield.glb',
+  'pu_magnet.glb',
+  'pu_milk.glb',
+  'pu_mount.glb',
+  'pu_dende.glb',
+  'pu_turbo.glb',
   'pu_doubleJump.glb',
+  'pu_dog.glb',
   'pu_acaraje.glb',
   'pu_water.glb',
   'pu_fruit.glb',
@@ -132,6 +143,12 @@ for (const f of [
   const data = fs.readFileSync(path.join('public/models', f));
   const res = await SceneLoader.ImportMeshAsync('', '', 'data:;base64,' + data.toString('base64'), scene, undefined, '.glb');
   assert.ok(res.meshes.length >= 2, `${f} failed to decode meshes`);
+  if (f === 'jararaca.glb') {
+    const jClips = new Set(res.animationGroups.map((g) => g.name.toLowerCase()));
+    for (const clip of ['repouso', 'locomocao', 'alerta', 'ataque', 'recuperacao']) {
+      assert.ok(jClips.has(clip), `jararaca.glb missing Blender animation clip '${clip}'`);
+    }
+  }
   if (f === 'lulinha.glb') {
     assert.equal(res.animationGroups.length, 5, 'lulinha.glb should keep 5 animation clips');
     const mt = res.meshes.find((m) => m.morphTargetManager)?.morphTargetManager?.numTargets || 0;
@@ -748,6 +765,24 @@ for (const newObsType of ['tronco_caido', 'erosao_buraco', 'carroca_velha']) {
   );
   assert.equal(hitRes, newObsType, `Expected fair collision on ${newObsType} at ground height`);
 }
+
+// Verifica comportamento não-perseguidor da Jararaca (Repouso/Locomoção -> Alerta -> Ataque -> Recuperação, sem perseguir)
+obsMgr.reset();
+const jObs = obsMgr.obstacles.find((o) => o.type === 'jararaca');
+assert.ok(jObs, 'Missing jararaca in obstacle pool');
+jObs.active = true;
+jObs.node.position.set(2.2, 0, 15.0);
+jObs.node.setEnabled(true);
+dummyPlayer.root.position.set(0, 0, 0);
+obsMgr.update(0.05, 18, 200, dummyPlayer, dummySfx, () => {}, () => {}, () => {}, { phaseIndex: 2, aggressionLevel: 0.9, invulnerable: true });
+assert.equal(jObs.snakeState, 'alerta', `Jararaca at z=15m should enter alerta, got ${jObs.snakeState}`);
+jObs.node.position.set(0, 0, 5.5);
+obsMgr.update(0.05, 18, 200, dummyPlayer, dummySfx, () => {}, () => {}, () => {}, { phaseIndex: 2, aggressionLevel: 0.9, invulnerable: true });
+assert.equal(jObs.snakeState, 'ataque', `Jararaca in strike zone should enter ataque, got ${jObs.snakeState}`);
+jObs.node.position.set(0, 0, -2.0);
+obsMgr.update(0.9, 18, 200, dummyPlayer, dummySfx, () => {}, () => {}, () => {}, { phaseIndex: 2, aggressionLevel: 0.9, invulnerable: true });
+assert.ok(jObs.node.position.z < -2.0, 'Jararaca must NEVER chase behind player after passing');
+assert.ok(jObs.snakeState === 'recuperacao' || jObs.snakeState === 'repouso', `Jararaca after passing should recover/rest, got ${jObs.snakeState}`);
 
 console.log(`   OK: Both biomes (${SERTAO_TOTAL_TARGET_METERS}m Sertão, 5 regions, ${SERTAO_ARCHETYPES.length} archetypes), bridges, tunnels & new obstacles verified.`);
 
