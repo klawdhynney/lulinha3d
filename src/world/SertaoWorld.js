@@ -624,7 +624,7 @@ export class SertaoWorld {
         const b = a + 1;
         const c = a + cols;
         const d = c + 1;
-        indices.push(a, c, b, b, c, d);
+        indices.push(a, b, c, b, d, c);
       }
     }
 
@@ -672,7 +672,10 @@ export class SertaoWorld {
       const info = evaluateSegmentTerrain(archetype, z, x, this.segmentLength, [], lanes);
       if (isRiver) return info.y;
       const distSide = Math.max(0, Math.abs(x) - 4.4);
-      const bankRise = distSide > 0.2 ? Math.min(1.6, distSide * (isNarrow ? 0.14 : 0.055)) : 0;
+      const edgeBlend = Math.min(1, z / 3.5, (this.segmentLength - z) / 3.5);
+      const bankRise = distSide > 0.2
+        ? Math.min(1.6, distSide * (isNarrow ? 0.14 : 0.055)) * edgeBlend
+        : 0;
       return info.y + bankRise;
     };
 

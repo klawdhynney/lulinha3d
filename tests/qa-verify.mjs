@@ -515,6 +515,19 @@ assert.equal(riverSafe.inWaterHazard, false, 'Bridge lane must be safe');
 assert.ok(riverSafe.y >= 0.20, `Bridge deck should stay elevated above water, got ${riverSafe.y}`);
 assert.equal(riverHazard.inWaterHazard, true, 'Unbridged lane must flag inWaterHazard=true');
 
+// Garante que as malhas de estrada/chão do Sertão tenham normais apontando para cima (+Y, sem back-face culling)
+for (const mod of world._sertaoPool) {
+  const roadMeshes = mod.root.getChildMeshes(false).filter((m) => m.name.startsWith('redRoadMesh_'));
+  assert.ok(roadMeshes.length >= 1, `Missing redRoadMesh on ${mod.archetype}`);
+  for (const rm of roadMeshes) {
+    const norms = rm.getVerticesData('normal');
+    assert.ok(norms && norms.length >= 3, `Missing normals on ${rm.name}`);
+    for (let k = 1; k < norms.length; k += 3) {
+      assert.ok(norms[k] > 0.2, `Inverted winding/normal on ${rm.name}: ny=${norms[k]}`);
+    }
+  }
+}
+
 // Alternância de pistas no SertaoWorld
 world.reset({ mode: 'alternating', startBiome: 'classic', classicSpanChunks: 3, sertaoSpanChunks: 3 });
 assert.equal(world.getActiveBiome().id, 'classic', 'Alternating mode should start on classic biome');

@@ -728,15 +728,16 @@ body {
 }
 
 .dev-test-bar {
-  position: fixed;
-  top: max(12px, env(safe-area-inset-top, 12px));
-  right: 58px;
-  z-index: 60;
+  position: relative;
+  margin-top: 6px;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
   gap: 5px;
-  padding: 6px 8px;
-  border-radius: 12px;
+  padding: 5px 8px;
+  border-radius: 10px;
   background: rgba(15, 23, 42, 0.84);
   border: 1px solid rgba(251, 191, 36, 0.55);
   color: #fef3c7;
@@ -744,7 +745,8 @@ body {
   line-height: 1.35;
   backdrop-filter: blur(8px);
   pointer-events: auto;
-  max-width: 245px;
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .dev-test-status {
@@ -766,7 +768,7 @@ body {
   background: rgba(30, 41, 59, 0.9);
   color: #f8fafc;
   border-radius: 7px;
-  padding: 4px 7px;
+  padding: 3px 6px;
   font-size: 11px;
   line-height: 1.35;
   font-weight: 600;
