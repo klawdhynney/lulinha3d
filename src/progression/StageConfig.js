@@ -13,8 +13,8 @@ export const PHASES = [
     subtitle: 'Estrada da Caatinga',
     badge: '☀️ Manhã',
     aggressionBase: 0.0,
-    baseSpeedStart: 15.5,
-    speedPerLevel: 0.22,
+    baseSpeedStart: 15.0,
+    speedPerLevel: 0.16,
   },
   {
     index: 1,
@@ -24,8 +24,8 @@ export const PHASES = [
     subtitle: 'Vale dos Mandacarus',
     badge: '🔥 Sol Forte',
     aggressionBase: 0.35,
-    baseSpeedStart: 18.2,
-    speedPerLevel: 0.24,
+    baseSpeedStart: 17.2,
+    speedPerLevel: 0.16,
   },
   {
     index: 2,
@@ -35,8 +35,8 @@ export const PHASES = [
     subtitle: 'Serra da Seca',
     badge: '🌅 Entardecer',
     aggressionBase: 0.70,
-    baseSpeedStart: 20.8,
-    speedPerLevel: 0.25,
+    baseSpeedStart: 19.2,
+    speedPerLevel: 0.16,
   },
   {
     index: 3,
@@ -46,8 +46,8 @@ export const PHASES = [
     subtitle: 'Sertão Brabo',
     badge: '🌙 Luar',
     aggressionBase: 1.0,
-    baseSpeedStart: 23.2,
-    speedPerLevel: 0.26,
+    baseSpeedStart: 21.0,
+    speedPerLevel: 0.17,
   },
 ];
 
@@ -118,7 +118,7 @@ export function getPhaseInfo(phaseIndex) {
 export function getRewardItemLabel(itemKey) {
   if (itemKey === 'dog') return '+1 🐕 Boca-preta';
   if (itemKey === 'dende') return '+1 🍶 Dendê Raro';
-  if (itemKey === 'doubleJump') return '+1 🦘 Pulo Duplo';
+  if (itemKey === 'doubleJump') return '+1 🚀 Pulo Duplo';
   if (itemKey === 'milk') return '+1 🥛 Leite Forte';
   if (itemKey === 'mount') return '+1 🐴 Montaria';
   if (itemKey === 'shield') return '+1 👒 Escudo';

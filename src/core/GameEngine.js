@@ -106,8 +106,8 @@ export class GameEngine {
     this.scene.clearColor = new Color4(0.45, 0.76, 0.96, 1.0);
     this.scene.fogMode = Scene.FOGMODE_LINEAR;
     this.scene.fogColor = new Color3(0.75, 0.85, 0.94);
-    this.scene.fogStart = 60;
-    this.scene.fogEnd = 116;
+    this.scene.fogStart = 76;
+    this.scene.fogEnd = 128;
 
     this._hemiLight = null;
     this._sunLight = null;

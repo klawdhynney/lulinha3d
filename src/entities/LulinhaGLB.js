@@ -97,6 +97,10 @@ export class LulinhaGLB {
     this._mountGlb = null;
     this._mountGallopPhase = 0;
     this._dogGlb = null;
+    this._heightAboveGround = 0;
+    this._groundY = 0;
+    this._slopePitch = 0;
+    this._dogGroundY = 0;
     this._backpack = null;
     this._backpackAnchor = null;
     this._backpackPop = 0;
@@ -558,6 +562,13 @@ export class LulinhaGLB {
     this._powerupVisuals.dendeTimer = state?.dendeTimer || 0;
     this._powerupVisuals.dogTimer = state?.dogTimer || 0;
     this._powerupVisuals.invulnTimer = state?.invulnTimer || 0;
+  }
+
+  setGroundContext(heightAboveGround = 0, groundY = 0, slopePitch = 0, dogGroundY = groundY) {
+    this._heightAboveGround = Math.max(0, heightAboveGround);
+    this._groundY = Number(groundY) || 0;
+    this._slopePitch = Number(slopePitch) || 0;
+    this._dogGroundY = Number(dogGroundY) || this._groundY;
   }
 
   _createContactShadow() {
@@ -1200,7 +1211,7 @@ export class LulinhaGLB {
 
   _applyMountedRiderPose() {
     const p = this._mount ? this._mount.gallopPhase : (this._mountGallopPhase || this._headTime * 10);
-    const inAir = this.root.position.y > 0.12;
+    const inAir = this._heightAboveGround > 0.12;
     const sway = Math.sin(p) * 0.06;
 
     if (this.variant === 'v2' && this._v2RestPose) {
@@ -1384,12 +1395,18 @@ export class LulinhaGLB {
       const useGlbMount = Boolean(this._mountGlb?.loaded);
       const gallopPhase = this._mount ? this._mount.gallopPhase : this._mountGallopPhase;
       const gallopBob = isMounted
-        ? (this.root.position.y > 0.12 ? 0 : Math.abs(Math.cos(gallopPhase)) * (useGlbMount ? 0.055 : 0.065))
+        ? (this._heightAboveGround > 0.12 ? 0 : Math.abs(Math.cos(gallopPhase)) * (useGlbMount ? 0.055 : 0.065))
         : 0;
       const targetRiderY = isMounted ? (useGlbMount ? 0.54 : 0.56) + gallopBob : isSlideFallback ? -0.18 : 0;
       const targetRiderZ = isMounted ? (useGlbMount ? 0.05 : -0.02) : 0;
       this._motionPivot.position.y += (targetRiderY - this._motionPivot.position.y) * Math.min(1, deltaTime * 22);
       this._motionPivot.position.z += (targetRiderZ - this._motionPivot.position.z) * blend;
+      if (this.state !== 'fall') {
+        const targetPitch = -this._slopePitch * 0.42;
+        this._motionPivot.rotation.x += (targetPitch - this._motionPivot.rotation.x) * Math.min(1, deltaTime * 12);
+      } else {
+        this._motionPivot.rotation.x *= Math.max(0, 1 - deltaTime * 10);
+      }
     }
 
     // Atualiza acoplagem compacta da mochilinha amarela nas costas do osso chest + bounce de coleta
@@ -1464,7 +1481,7 @@ export class LulinhaGLB {
       const walkAnim = this._mountGlb.walkAnim;
       if (showGlb) {
         const p = this._mountGallopPhase;
-        const inAir = this.root.position.y > 0.12;
+        const inAir = this._heightAboveGround > 0.12;
         const speedNorm = Math.max(0, Math.min(1, (this._runSpeed - 16) / 18));
 
         this._mountGlb.motionPivot.rotation.z = -this._leanZ * 0.72;
@@ -1506,9 +1523,9 @@ export class LulinhaGLB {
         const posLerp = 1 - Math.exp(-deltaTime * 9);
         this._dogGlb.root.position.x += (targetX - this._dogGlb.root.position.x) * posLerp;
         this._dogGlb.root.position.z += (targetZ - this._dogGlb.root.position.z) * posLerp;
-        this._dogGlb.root.position.y = -this.root.position.y;
+        this._dogGlb.root.position.y = this._dogGroundY - this.root.position.y;
         this._dogGlb.motionPivot.position.y = Math.abs(Math.sin(p)) * 0.15;
-        this._dogGlb.motionPivot.rotation.x = Math.cos(p) * 0.11;
+        this._dogGlb.motionPivot.rotation.x = Math.cos(p) * 0.11 - this._slopePitch * 0.45;
         this._dogGlb.motionPivot.rotation.y = Math.cos(p * 0.22) * 0.12 + this._leanZ * 0.22;
         this._dogGlb.motionPivot.rotation.z = -this._leanZ * 0.45 + Math.sin(p * 0.5) * 0.05;
       }
@@ -1516,7 +1533,7 @@ export class LulinhaGLB {
 
     if (this._mount && mountActive && !useGlbMount) {
       const p = this._mount.gallopPhase;
-      const inAir = this.root.position.y > 0.12;
+      const inAir = this._heightAboveGround > 0.12;
 
       this._mount.bodyPivot.rotation.z = -this._leanZ * 0.85;
       this._mount.bodyPivot.rotation.y = this._leanZ * 0.45;
@@ -1580,12 +1597,13 @@ export class LulinhaGLB {
     Quaternion.FromEulerAnglesToRef(headPitch, headYaw, headRoll, this._headAdditiveQuat);
 
     if (this._shadowMesh && this._shadowMat) {
-      const hScale = Math.max(0.45, 1.0 - this.root.position.y * 0.28);
+      const hScale = Math.max(0.45, 1.0 - this._heightAboveGround * 0.28);
       const slideStretch = this.state === 'slide' ? 1.42 : 1.0;
       this._shadowMesh.position.x = this.root.position.x;
+      this._shadowMesh.position.y = this._groundY + 0.018;
       this._shadowMesh.position.z = this.root.position.z;
       this._shadowMesh.scaling.set(hScale, hScale * slideStretch, 1);
-      this._shadowMat.alpha = Math.max(0.28, 1.0 - this.root.position.y * 0.34);
+      this._shadowMat.alpha = Math.max(0.28, 1.0 - this._heightAboveGround * 0.34);
     }
 
     if (this._shieldAura && this._shieldAuraMat && this._powerupVisuals) {

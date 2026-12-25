@@ -45,6 +45,7 @@ export class SoundFX {
     this._lastRattleAt = 0;
     this._lastHoofAt = 0;
     this._lastBirdAt = 0;
+    this._lastAsaBrancaAt = 0;
     this._coinComboCount = 0;
     this._lastCoinAt = 0;
 
@@ -513,6 +514,8 @@ export class SoundFX {
     if (type === 'mount') return this.playMountRide();
     if (type === 'dende') return this.playDendeRare();
     if (type === 'fruit') return this.playFruitEat();
+    if (type === 'water') return this.playWaterDrink();
+    if (type === 'doubleJump') return this.playRocketBoost(true);
 
     this.duckMusic(0.40, 0.38);
     const t = ctx.currentTime;
@@ -633,6 +636,56 @@ export class SoundFX {
       osc.start(s);
       osc.stop(s + 0.18);
     });
+  }
+
+  playWaterDrink() {
+    const ctx = this._ensureContext();
+    if (!ctx) return;
+    this.duckMusic(0.45, 0.35);
+    const t = ctx.currentTime;
+    // Bolhas cristalinas ascendentes + acorde refrescante 2× Energia
+    [420, 560, 740, 1110, 1480].forEach((freq, i) => {
+      const s = t + i * 0.048;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = i < 3 ? 'sine' : 'triangle';
+      osc.frequency.setValueAtTime(freq * 0.9, s);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.18, s + 0.09);
+      gain.gain.setValueAtTime(0.0001, s);
+      gain.gain.linearRampToValueAtTime(0.12, s + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, s + 0.22);
+      osc.connect(gain);
+      gain.connect(this.master);
+      osc.start(s);
+      osc.stop(s + 0.24);
+    });
+  }
+
+  playRocketBoost(isPickup = false) {
+    const ctx = this._ensureContext();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    // Propulsão limpa de foguete + brilho agudo
+    this._playNoise({
+      duration: isPickup ? 0.22 : 0.16,
+      filterType: 'bandpass',
+      freqStart: 420,
+      freqEnd: 2400,
+      q: 1.4,
+      volume: isPickup ? 0.11 : 0.13,
+    });
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(isPickup ? 320 : 410, t);
+    osc.frequency.exponentialRampToValueAtTime(isPickup ? 980 : 1240, t + 0.18);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(0.09, t + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.20);
+    osc.connect(gain);
+    gain.connect(this.master);
+    osc.start(t);
+    osc.stop(t + 0.22);
   }
 
   playDendeRare() {
@@ -808,16 +861,6 @@ export class SoundFX {
 
     if (obsType === 'escorpiao') {
       this.playScorpionClick(true, true);
-      return;
-    }
-
-    if (obsType === 'enxame_abelhas') {
-      this.playBeeSwarm(true, true);
-      return;
-    }
-
-    if (obsType === 'aranha_armadeira') {
-      this.playSpiderHiss(true, true);
       return;
     }
 
@@ -1184,29 +1227,7 @@ export class SoundFX {
     }
 
     if (chosen === 'asa_branca') {
-      // Arrulho suave e nostálgico da Asa-Branca sertaneja
-      const seq = [
-        { f: 620, off: 0.0, dur: 0.18 },
-        { f: 740, off: 0.17, dur: 0.20 },
-        { f: 640, off: 0.36, dur: 0.24 },
-        { f: 520, off: 0.59, dur: 0.30 },
-      ];
-      for (const n of seq) {
-        const s = t + n.off;
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(n.f * 0.96, s);
-        osc.frequency.linearRampToValueAtTime(n.f, s + n.dur * 0.45);
-        osc.frequency.linearRampToValueAtTime(n.f * 0.94, s + n.dur);
-        gain.gain.setValueAtTime(0.0001, s);
-        gain.gain.linearRampToValueAtTime(0.055, s + 0.04);
-        gain.gain.exponentialRampToValueAtTime(0.0001, s + n.dur);
-        osc.connect(gain);
-        gain.connect(this.master);
-        osc.start(s);
-        osc.stop(s + n.dur + 0.02);
-      }
+      this.playAsaBrancaCall(false);
       return;
     }
 
@@ -1230,6 +1251,111 @@ export class SoundFX {
       gain.connect(this.master);
       osc.start(s);
       osc.stop(s + n.dur + 0.02);
+    }
+  }
+
+  playAsaBrancaCall(strong = true) {
+    const now = performance.now();
+    const cooldown = strong ? 1500 : 2200;
+    if (now - this._lastAsaBrancaAt < cooldown) return false;
+    const ctx = this._ensureContext();
+    if (!ctx) return false;
+    this._lastAsaBrancaAt = now;
+    if (strong) {
+      this.duckMusic(0.32, 0.95);
+    }
+
+    // Canto característico forte e ressonante da Pomba Asa-Branca (Patagioenas picazuro):
+    // "CÚÚ... cu-cú... cúúú-cú!" com timbre encorpado de peito (400–575 Hz) + vibrato gutural
+    const t = ctx.currentTime;
+    const volScale = strong ? 1.0 : 0.65;
+    const phrases = [
+      { off: 0.00, dur: 0.23, fStart: 390, fPeak: 525, fEnd: 445, amp: 0.28 * volScale },
+      { off: 0.25, dur: 0.14, fStart: 415, fPeak: 475, fEnd: 410, amp: 0.21 * volScale },
+      { off: 0.41, dur: 0.19, fStart: 430, fPeak: 560, fEnd: 465, amp: 0.27 * volScale },
+      { off: 0.62, dur: 0.36, fStart: 470, fPeak: 545, fEnd: 355, amp: 0.30 * volScale },
+    ];
+
+    for (const p of phrases) {
+      const s = t + p.off;
+      const mid = s + p.dur * 0.42;
+
+      const oscMain = ctx.createOscillator();
+      const oscSub = ctx.createOscillator();
+      const vib = ctx.createOscillator();
+      const vibGain = ctx.createGain();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+
+      oscMain.type = 'triangle';
+      oscSub.type = 'sine';
+      oscMain.frequency.setValueAtTime(p.fStart, s);
+      oscMain.frequency.exponentialRampToValueAtTime(p.fPeak, mid);
+      oscMain.frequency.exponentialRampToValueAtTime(p.fEnd, s + p.dur);
+
+      oscSub.frequency.setValueAtTime(p.fStart * 0.5, s);
+      oscSub.frequency.exponentialRampToValueAtTime(p.fPeak * 0.5, mid);
+      oscSub.frequency.exponentialRampToValueAtTime(p.fEnd * 0.5, s + p.dur);
+
+      // Vibrato gutural sutil típico do arrulho da pomba
+      vib.type = 'sine';
+      vib.frequency.setValueAtTime(22, s);
+      vibGain.gain.setValueAtTime(14, s);
+      vib.connect(vibGain);
+      vibGain.connect(oscMain.frequency);
+
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(640, s);
+      filter.frequency.exponentialRampToValueAtTime(480, s + p.dur);
+      filter.Q.setValueAtTime(1.4, s);
+
+      gain.gain.setValueAtTime(0.0001, s);
+      gain.gain.linearRampToValueAtTime(p.amp, s + 0.028);
+      gain.gain.setValueAtTime(p.amp * 0.92, s + p.dur * 0.65);
+      gain.gain.exponentialRampToValueAtTime(0.0001, s + p.dur);
+
+      oscMain.connect(filter);
+      oscSub.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.master);
+
+      oscMain.start(s);
+      oscSub.start(s);
+      vib.start(s);
+      oscMain.stop(s + p.dur + 0.02);
+      oscSub.stop(s + p.dur + 0.02);
+      vib.stop(s + p.dur + 0.02);
+
+      // Leve sopro de ressonância aérea no ataque do arrulho
+      this._playNoise({
+        startOffset: p.off,
+        duration: Math.min(0.11, p.dur * 0.6),
+        filterType: 'bandpass',
+        freqStart: 880,
+        freqEnd: 620,
+        q: 2.2,
+        volume: 0.045 * volScale,
+      });
+    }
+    return true;
+  }
+
+  playAsaBrancaTakeoff() {
+    const ctx = this._ensureContext();
+    if (!ctx) return;
+
+    // Estalo forte e apressado das asas batendo ao levantar voo da travessa/porteira + canto forte
+    this.playAsaBrancaCall(true);
+    for (let i = 0; i < 5; i++) {
+      this._playNoise({
+        startOffset: i * 0.062,
+        duration: 0.065,
+        filterType: 'bandpass',
+        freqStart: 780 + i * 85,
+        freqEnd: 320,
+        q: 1.35,
+        volume: 0.145 * (1 - i * 0.13),
+      });
     }
   }
 
@@ -1325,10 +1451,6 @@ export class SoundFX {
       this.playSnakeHiss();
     } else if (obsType === 'escorpiao') {
       this.playScorpionClick(true);
-    } else if (obsType === 'enxame_abelhas') {
-      this.playBeeSwarm(true);
-    } else if (obsType === 'aranha_armadeira') {
-      this.playSpiderHiss(true);
     } else if (obsType === 'cascavel') {
       this.playRattlesnake(true);
     }
@@ -1434,19 +1556,19 @@ export class SoundFX {
     this._lastBeeAt = now;
 
     const t = ctx.currentTime;
-    const dur = startled ? 0.72 : 1.10;
-    this.duckMusic(0.62, dur);
+    const dur = startled ? 0.50 : 0.72;
+    this.duckMusic(0.90, dur);
 
-    // Zumbido realista de abelhas-africanas em volume equilibrado (cluster ~235 Hz + leve FM + asas)
+    // Zumbido realista de abelhas-africanas em volume bem suave e equilibrado
     const wingFreqs = startled
       ? [236, 244, 251, 260, 272]
       : [218, 226, 234, 241, 249];
 
     const bus = ctx.createGain();
-    const vol = startled ? 0.20 : 0.14;
+    const vol = startled ? 0.048 : 0.024;
     bus.gain.setValueAtTime(0.0001, t);
     bus.gain.linearRampToValueAtTime(vol, t + 0.08);
-    bus.gain.setValueAtTime(vol * 0.92, t + dur * 0.68);
+    bus.gain.setValueAtTime(vol * 0.90, t + dur * 0.68);
     bus.gain.exponentialRampToValueAtTime(0.0001, t + dur);
 
     // Formante nasal/zumbido típico de enxame (destaca harmônicos de 450–1800 Hz sem soar como órgão)
@@ -1493,7 +1615,7 @@ export class SoundFX {
       freqStart: startled ? 2200 : 1750,
       freqEnd: startled ? 1450 : 1200,
       q: 1.4,
-      volume: startled ? 0.08 : 0.055,
+      volume: startled ? 0.018 : 0.010,
     });
   }
 

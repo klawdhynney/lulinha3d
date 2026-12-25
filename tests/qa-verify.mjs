@@ -7,6 +7,14 @@ import {
   STAGE_LEVELS,
   TOTAL_LEVELS,
 } from '../src/progression/StageConfig.js';
+import {
+  TUTORIAL_TARGET_DIST,
+  TUTORIAL_BASE_SPEED,
+  TUTORIAL_SPAWN_Z,
+  TUTORIAL_SCRIPT,
+  getTutorialGestureState,
+  getTutorialHitDirection,
+} from '../src/progression/TutorialConfig.js';
 
 globalThis.self = globalThis;
 globalThis.OffscreenCanvas = class {
@@ -46,7 +54,9 @@ MeshoptCompression._Default = {
 };
 
 const { ObstacleManager } = await import('../src/world/ObstacleManager.js');
+const { SERTAO_FRUITS } = await import('../src/world/SertaoFruits.js');
 const { SertaoWorld } = await import('../src/world/SertaoWorld.js');
+const { SERTAO_ARCHETYPES, evaluateSegmentTerrain, BiomeDirector } = await import('../src/world/TrackBiomes.js');
 const { LulinhaGLB } = await import('../src/entities/LulinhaGLB.js');
 const { PEDRINHO_STORY, LORE_CATEGORIES, LORE_ENTRIES } = await import('../src/lore/SertaoLoreData.js');
 
@@ -65,15 +75,19 @@ const srcFiles = [
   'src/entities/LulinhaGLB.js',
   'src/world/ObstacleManager.js',
   'src/world/SertaoWorld.js',
+  'src/world/TrackBiomes.js',
   'src/progression/StageConfig.js',
 ];
 for (const file of srcFiles) {
   const txt = fs.readFileSync(file, 'utf8');
   assert.ok(!txt.includes('alwaysSelectAsActiveMesh'), `${file} still contains alwaysSelectAsActiveMesh`);
   assert.ok(!txt.includes('lulinha_antigo'), `${file} still references lulinha_antigo`);
+  assert.ok(!txt.includes('🦘'), `${file} still contains deprecated 🦘 emoji (must be 🚀)`);
 }
+assert.ok(!fs.readFileSync('index.html', 'utf8').includes('🦘'), 'index.html still contains deprecated 🦘 emoji');
+assert.ok(!fs.readFileSync('src/lore/SertaoLoreData.js', 'utf8').includes('🦘'), 'SertaoLoreData.js still contains deprecated 🦘 emoji');
 assert.ok(!fs.readFileSync('src/main.js', 'utf8').includes('casinha'), 'src/main.js still contains stale "casinha"');
-console.log(`   OK: ${glbFiles.length} GLBs = ${totalModelMB.toFixed(2)} MB, 0 alwaysSelectAsActiveMesh.`);
+console.log(`   OK: ${glbFiles.length} GLBs = ${totalModelMB.toFixed(2)} MB, 0 alwaysSelectAsActiveMesh, 🚀 UI clean.`);
 
 console.log('2) Checking 80 campaign levels...');
 assert.equal(TOTAL_LEVELS, 80);
@@ -95,7 +109,18 @@ assert.equal(world.segments.length, 6);
 assert.equal(obsMgr.obstacles.length > 0, true);
 assert.equal(obsMgr.powerups.length > 0, true);
 
-for (const f of ['obs_cactus_low.glb', 'tatu.glb', 'lulinha.glb', 'vaca.glb']) {
+for (const f of [
+  'obs_cactus_low.glb',
+  'tatu.glb',
+  'lulinha.glb',
+  'vaca.glb',
+  'asa_branca.glb',
+  'cascavel.glb',
+  'pu_doubleJump.glb',
+  'pu_acaraje.glb',
+  'pu_water.glb',
+  'pu_fruit.glb',
+]) {
   const data = fs.readFileSync(path.join('public/models', f));
   const res = await SceneLoader.ImportMeshAsync('', '', 'data:;base64,' + data.toString('base64'), scene, undefined, '.glb');
   assert.ok(res.meshes.length >= 2, `${f} failed to decode meshes`);
@@ -103,6 +128,27 @@ for (const f of ['obs_cactus_low.glb', 'tatu.glb', 'lulinha.glb', 'vaca.glb']) {
     assert.equal(res.animationGroups.length, 5, 'lulinha.glb should keep 5 animation clips');
     const mt = res.meshes.find((m) => m.morphTargetManager)?.morphTargetManager?.numTargets || 0;
     assert.equal(mt, 6, 'lulinha.glb should preserve all 6 facial morph targets');
+  }
+  if (f === 'asa_branca.glb') {
+    const clipNames = res.animationGroups.map((g) => g.name.toLowerCase());
+    assert.ok(clipNames.some((n) => n.includes('perch')), 'asa_branca.glb missing Perched animation');
+    assert.ok(clipNames.some((n) => n.includes('fly')), 'asa_branca.glb missing Fly animation');
+  }
+  if (f === 'cascavel.glb') {
+    const tnNames = new Set(res.transformNodes.map((t) => t.name));
+    for (const bone of ['Root', 'HeadNeck', 'TailBase', 'RattleTip']) {
+      assert.ok(tnNames.has(bone), `cascavel.glb missing bone ${bone}`);
+    }
+  }
+  if (f === 'pu_fruit.glb') {
+    assert.equal(SERTAO_FRUITS.length, 15, 'Expected all 15 Sertão fruit definitions');
+    const allNames = new Set([
+      ...res.transformNodes.map((t) => t.name),
+      ...res.meshes.map((m) => m.name),
+    ]);
+    for (const fruitDef of SERTAO_FRUITS) {
+      assert.ok(allNames.has(fruitDef.nodeName), `pu_fruit.glb missing node ${fruitDef.nodeName}`);
+    }
   }
 }
 
@@ -149,7 +195,10 @@ const dummyPlayer = {
   triggerCelebration() {},
 };
 const dummySfx = new Proxy({}, { get: () => () => {} });
-const VENOM = new Set(['jararaca', 'escorpiao', 'cascavel', 'enxame_abelhas', 'aranha_armadeira']);
+const VENOM = new Set(['jararaca', 'escorpiao', 'cascavel']);
+
+let phase1FruitSpawns = 0;
+let phase1Lvl1FruitRuns = 0;
 
 for (const gLvl of [1, 10, 20, 21, 40, 41, 60, 61, 80]) {
   const cfg = STAGE_LEVELS[gLvl - 1];
@@ -157,6 +206,7 @@ for (const gLvl of [1, 10, 20, 21, 40, 41, 60, 61, 80]) {
   let passRuns = 0;
   let sumSpawnedCoins = 0;
   let sumHoles = 0;
+  let minWaveGapSeen = Infinity;
   const venomSeen = new Set();
 
   for (let r = 0; r < runs; r++) {
@@ -164,8 +214,13 @@ for (const gLvl of [1, 10, 20, 21, 40, 41, 60, 61, 80]) {
     let dist = 0;
     const prevActiveCoins = new Set();
     const prevActiveHoles = new Set();
+    const prevActivePowerups = new Set();
+    const seenObs = new Set();
+    let lastWaveSpawnDist = null;
     let holesCount = 0;
     let coinValueSpawned = 0;
+    let waterCountInRun = 0;
+    let fruitCountInRun = 0;
     const dt = 0.05;
 
     while (dist < cfg.targetDist) {
@@ -193,6 +248,7 @@ for (const gLvl of [1, 10, 20, 21, 40, 41, 60, 61, 80]) {
         }
       );
 
+      let newWaveSpawnedHere = false;
       for (const c of obsMgr.coins) {
         if (c.active) {
           if (!prevActiveCoins.has(c)) {
@@ -203,18 +259,51 @@ for (const gLvl of [1, 10, 20, 21, 40, 41, 60, 61, 80]) {
           prevActiveCoins.delete(c);
         }
       }
+      for (const p of obsMgr.powerups) {
+        if (p.active) {
+          if (!prevActivePowerups.has(p)) {
+            prevActivePowerups.add(p);
+            if (p.type === 'water') waterCountInRun++;
+            if (p.type === 'fruit') fruitCountInRun++;
+          }
+        } else {
+          prevActivePowerups.delete(p);
+        }
+      }
       for (const o of obsMgr.obstacles) {
         if (o.active) {
+          assert.notEqual(o.type, 'aranha_armadeira', 'aranha_armadeira must be removed');
+          assert.notEqual(o.type, 'enxame_abelhas', 'enxame_abelhas must be removed');
+          assert.ok(!o.hasWebSpider && !o.hasBeeSwarm, 'Overhead spider/bee traps must be removed');
+          if (!seenObs.has(o)) {
+            seenObs.add(o);
+            newWaveSpawnedHere = true;
+          }
           if (VENOM.has(o.type)) venomSeen.add(o.type);
-          if (o.hasWebSpider) venomSeen.add('aranha_armadeira');
           if (o.type === 'hole' && !prevActiveHoles.has(o)) {
             prevActiveHoles.add(o);
             holesCount++;
           }
         } else {
+          seenObs.delete(o);
           prevActiveHoles.delete(o);
         }
       }
+      if (newWaveSpawnedHere) {
+        if (lastWaveSpawnDist !== null) {
+          minWaveGapSeen = Math.min(minWaveGapSeen, dist - lastWaveSpawnDist);
+        }
+        lastWaveSpawnDist = dist;
+      }
+    }
+
+    assert.ok(
+      waterCountInRun <= 1,
+      `Level ${gLvl} run #${r} spawned ${waterCountInRun} water bottles (max 1 allowed)`
+    );
+    if (cfg.phaseIndex === 0) {
+      phase1FruitSpawns += fruitCountInRun;
+      if (gLvl === 1 && fruitCountInRun > 0) phase1Lvl1FruitRuns++;
     }
 
     sumSpawnedCoins += coinValueSpawned;
@@ -225,8 +314,14 @@ for (const gLvl of [1, 10, 20, 21, 40, 41, 60, 61, 80]) {
   if (cfg.phaseIndex === 0) {
     assert.equal(venomSeen.size, 0, `Phase 1 leaked venomous animals: ${[...venomSeen].join(', ')}`);
   } else if (cfg.phaseIndex >= 2) {
-    assert.ok(venomSeen.size >= 2, `Phase ${cfg.phaseIndex + 1} should include venomous obstacles`);
+    assert.ok(venomSeen.size >= 3, `Phase ${cfg.phaseIndex + 1} should include all 3 venomous obstacles`);
   }
+
+  const minTimeGap = minWaveGapSeen / cfg.baseSpeed;
+  assert.ok(
+    minWaveGapSeen >= 26.5 && minTimeGap >= 1.35,
+    `P${cfg.phaseIndex + 1} L${cfg.levelInPhase} wave spacing too tight: ${minWaveGapSeen.toFixed(1)}m (${minTimeGap.toFixed(2)}s at ${cfg.baseSpeed}m/s)`
+  );
 
   const avgCoins = sumSpawnedCoins / runs;
   const passPct = Math.round((passRuns * 100) / runs);
@@ -235,11 +330,73 @@ for (const gLvl of [1, 10, 20, 21, 40, 41, 60, 61, 80]) {
     `P${cfg.phaseIndex + 1} L${cfg.levelInPhase} insufficient coin margin: avg ${avgCoins.toFixed(1)} vs target ${cfg.targetCoins} (${passPct}%)`
   );
   console.log(
-    `   P${cfg.phaseIndex + 1} L${String(cfg.levelInPhase).padEnd(2)} | ${cfg.targetDist}m/${cfg.targetCoins}🪙 | avg spawned: ${avgCoins.toFixed(1)}🪙 | holes: ${(sumHoles / runs).toFixed(1)} | pass: ${passPct}% | venom: ${venomSeen.size}`
+    `   P${cfg.phaseIndex + 1} L${String(cfg.levelInPhase).padEnd(2)} | ${cfg.targetDist}m/${cfg.targetCoins}🪙 | avg: ${avgCoins.toFixed(1)}🪙 | minGap: ${minWaveGapSeen.toFixed(1)}m (${minTimeGap.toFixed(2)}s) | holes: ${(sumHoles / runs).toFixed(1)} | pass: ${passPct}% | venom: ${venomSeen.size}`
   );
 }
 
-console.log('5) Checking Sertão Lore Encyclopedia & UI wiring...');
+console.log('5) Verifying Phase 1 rare fruit spawn, Water <=1 cap, & Auto Rocket Double-Jump...');
+assert.ok(phase1FruitSpawns >= 1, `Expected rare Sertão fruits to be possible in Phase 1, got ${phase1FruitSpawns}`);
+assert.ok(phase1Lvl1FruitRuns < 40, `Expected Level 1 fruits to stay rare (not every run), got ${phase1Lvl1FruitRuns}/40`);
+
+// Verify automatic Rocket Double-Jump (ground trigger + mid-air 2nd rocket boost over tall cow)
+obsMgr.reset();
+dummyPlayer.root.position.set(0, 0, 0);
+const cowObs = obsMgr.obstacles.find((o) => o.type === 'cow');
+assert.ok(cowObs, 'Cow obstacle pool missing');
+cowObs.active = true;
+cowObs.node.position.set(0, 0, 7.0);
+cowObs.node.setEnabled(true);
+let groundAutoTriggered = false;
+obsMgr.update(
+  0.016,
+  18,
+  50,
+  dummyPlayer,
+  dummySfx,
+  () => {},
+  () => {},
+  () => {},
+  { hasDoubleJump: true, phaseIndex: 0, aggressionLevel: 0, targetLaneX: 0, invulnerable: true },
+  null,
+  null,
+  null,
+  (isRocketBoost) => {
+    groundAutoTriggered = !isRocketBoost;
+  }
+);
+assert.ok(groundAutoTriggered, 'hasDoubleJump must auto-trigger Stage 1 ground jump before tall cow');
+
+// Advance simulation past cooldown (0.20s) while airborne approaching cow -> must trigger Stage 2 rocket boost
+dummyPlayer.root.position.set(0, 1.35, 0);
+cowObs.node.position.set(0, 0, 4.2);
+let midAirRocketTriggered = false;
+for (let step = 0; step < 15 && !midAirRocketTriggered; step++) {
+  obsMgr.update(
+    0.02,
+    18,
+    55,
+    dummyPlayer,
+    dummySfx,
+    () => {},
+    () => {},
+    () => {},
+    { hasDoubleJump: true, phaseIndex: 0, aggressionLevel: 0, targetLaneX: 0, invulnerable: true },
+    null,
+    null,
+    null,
+    (isRocketBoost) => {
+      if (isRocketBoost) midAirRocketTriggered = true;
+    }
+  );
+  cowObs.node.position.z = Math.max(2.0, cowObs.node.position.z - 0.15);
+}
+assert.ok(midAirRocketTriggered, 'hasDoubleJump must auto-trigger Stage 2 mid-air rocket boost over cow');
+console.log(`   OK: Phase 1 fruits=${phase1FruitSpawns} (L1: ${phase1Lvl1FruitRuns}/40), Water<=1 cap & Auto-Rocket Double-Jump verified.`);
+
+console.log('6) Checking Sertão Lore Encyclopedia & UI wiring...');
+assert.ok(LORE_ENTRIES.some((e) => e.id === 'agua-pura'), 'SertaoLoreData missing agua-pura entry');
+assert.ok(LORE_ENTRIES.some((e) => e.id === 'frutas-jambo-araca'), 'SertaoLoreData missing frutas-jambo-araca entry');
+assert.ok(LORE_ENTRIES.some((e) => e.id === 'pulo-duplo' && e.badge.includes('🚀')), 'pulo-duplo lore badge should use 🚀');
 assert.ok(PEDRINHO_STORY.paragraphs.length >= 3, 'Pedrinho story missing paragraphs');
 assert.ok(PEDRINHO_STORY.paragraphs.join(' ').includes('Bahia'), 'Pedrinho story must mention Sertão da Bahia');
 assert.ok(PEDRINHO_STORY.paragraphs.join(' ').includes('8 anos'), 'Pedrinho story must mention age 8');
@@ -254,10 +411,222 @@ for (const entry of LORE_ENTRIES) {
   }
 }
 const htmlText = fs.readFileSync('index.html', 'utf8');
+const mainJsText = fs.readFileSync('src/main.js', 'utf8');
 assert.ok(htmlText.includes('id="homeLoreBtn"'), 'Missing homeLoreBtn in index.html');
 assert.ok(htmlText.includes('id="lorePageOverlay"'), 'Missing lorePageOverlay in index.html');
-assert.ok(!fs.readFileSync('src/main.js', 'utf8').includes('setActiveTab('), 'Stale setActiveTab() call still present');
+assert.ok(htmlText.includes('id="playEndlessBtn"'), 'Missing playEndlessBtn (Modo História) in index.html');
+assert.ok(htmlText.includes('id="openPhasesBtn"'), 'Missing openPhasesBtn (Modo Fases) in index.html');
+assert.ok(!htmlText.includes('id="playTutorialBtn"'), 'Home should not have playTutorialBtn');
+assert.ok(htmlText.includes('id="storyModeModal"'), 'Missing storyModeModal in index.html');
+assert.ok(htmlText.includes('id="storyTutorialBtn"'), 'Missing storyTutorialBtn in index.html');
+assert.ok(htmlText.includes('id="phaseTutorialBtn"'), 'Missing phaseTutorialBtn in index.html');
+assert.ok(htmlText.includes('id="tutorialGestureLayer"'), 'Missing tutorialGestureLayer in index.html');
+assert.ok(htmlText.includes('id="playStoryFromWinBtn"'), 'Missing playStoryFromWinBtn in index.html');
+assert.ok(!mainJsText.includes('setActiveTab('), 'Stale setActiveTab() call still present');
+assert.ok(mainJsText.includes('TUTORIAL_DONE_KEY'), 'Missing TUTORIAL_DONE_KEY gating in src/main.js');
+assert.ok(htmlText.includes('id="devTestBar"'), 'Missing devTestBar in index.html');
+assert.ok(mainJsText.includes("urlParams.get('testMode')"), 'Missing testMode URL param parser in src/main.js');
+assert.ok(mainJsText.includes('if (isTestMode) return;'), 'Missing storage write protection in Test Mode');
 console.log(`   OK: Pedrinho story + ${LORE_ENTRIES.length} encyclopedic entries & UI bindings verified.`);
+
+console.log('7) Simulating 500m Tutorial course & validating config...');
+assert.equal(TUTORIAL_TARGET_DIST, 500);
+assert.equal(getTutorialGestureState({ distanceMeters: 10, laneIndex: 0 }).dir, 'right');
+assert.equal(getTutorialGestureState({ distanceMeters: 60, laneIndex: 2 }).dir, 'left');
+assert.equal(getTutorialGestureState({ distanceMeters: 105, laneIndex: 1 }).dir, 'up');
+assert.equal(getTutorialGestureState({ distanceMeters: 200, laneIndex: 1 }).dir, 'down');
+assert.equal(getTutorialGestureState({ distanceMeters: 356, laneIndex: 1, hasDoubleJump: true }).dir, 'double-up');
+assert.equal(getTutorialHitDirection('porteira', 1), 'down');
+assert.equal(getTutorialHitDirection('rock', 1), 'up');
+
+obsMgr.reset();
+let tutDist = 0;
+let tutCoinsSpawned = 0;
+const tutPowerupsSeen = new Set();
+const tutVenomSeen = new Set();
+const tutSeenCoins = new Set();
+const tutDt = 0.05;
+while (tutDist < TUTORIAL_TARGET_DIST) {
+  tutDist += TUTORIAL_BASE_SPEED * tutDt;
+  obsMgr.update(
+    tutDt,
+    TUTORIAL_BASE_SPEED,
+    tutDist,
+    dummyPlayer,
+    dummySfx,
+    () => {},
+    () => {},
+    () => {},
+    {
+      isTutorial: true,
+      tutorialScript: TUTORIAL_SCRIPT,
+      tutorialHorizon: TUTORIAL_SPAWN_Z,
+      phaseIndex: 0,
+      aggressionLevel: 0,
+      targetLaneX: 0,
+      invulnerable: true,
+    }
+  );
+  for (const c of obsMgr.coins) {
+    if (c.active) {
+      if (!tutSeenCoins.has(c)) {
+        tutSeenCoins.add(c);
+        tutCoinsSpawned += c.value || 1;
+      }
+    } else {
+      tutSeenCoins.delete(c);
+    }
+  }
+  for (const p of obsMgr.powerups) {
+    if (p.active) tutPowerupsSeen.add(p.type);
+  }
+  for (const o of obsMgr.obstacles) {
+    if (o.active && (VENOM.has(o.type) || o.hasWebSpider || o.hasBeeSwarm)) {
+      tutVenomSeen.add(o.type);
+    }
+  }
+}
+assert.equal(tutVenomSeen.size, 0, 'Tutorial should not spawn venomous traps');
+assert.ok(tutPowerupsSeen.has('shield'), 'Tutorial must spawn shield powerup');
+assert.ok(tutPowerupsSeen.has('doubleJump'), 'Tutorial must spawn doubleJump powerup');
+assert.ok(tutPowerupsSeen.has('acaraje'), 'Tutorial must spawn acaraje powerup');
+assert.ok(tutCoinsSpawned >= 40 && tutCoinsSpawned <= 100, `Unexpected tutorial coin sum: ${tutCoinsSpawned}`);
+console.log(`   OK: 500m Tutorial simulated cleanly (${tutCoinsSpawned}🪙 spawned, ${TUTORIAL_SCRIPT.length} scripted beats).`);
+
+console.log('8) Testing New Sertão Track, terrain relief, rivers/pinguelas, tunnels & biome alternation...');
+for (const arch of SERTAO_ARCHETYPES) {
+  const startEval = evaluateSegmentTerrain(arch.id, 0, 0, 24, [0, 1]);
+  const endEval = evaluateSegmentTerrain(arch.id, 24, 0, 24, [0, 1]);
+  assert.ok(Math.abs(startEval.y) < 0.001, `${arch.id} boundary start Y=${startEval.y} must match 0`);
+  assert.ok(Math.abs(endEval.y) < 0.001, `${arch.id} boundary end Y=${endEval.y} must match 0`);
+}
+const morroPeak = evaluateSegmentTerrain('sertao_morro', 13.9, 0, 24, [0, 1]);
+assert.ok(morroPeak.y >= 2.0, `Expected morro hill peak >= 2.0m, got ${morroPeak.y}`);
+const valleyDip = evaluateSegmentTerrain('sertao_desnivel', 9.0, 0, 24, [0, 1]);
+assert.ok(valleyDip.y <= -1.2, `Expected desnivel valley <= -1.2m, got ${valleyDip.y}`);
+const tunnelEval = evaluateSegmentTerrain('sertao_tunel_pedra', 12.0, 0, 24, [0, 1]);
+assert.equal(tunnelEval.inTunnel, true, 'Tunnel mid-section must activate camera inTunnel');
+
+// Rio + Pinguela: faixas com ponte são transitáveis (onBridge=true), faixa sem ponte é córrego fundo
+const riverSafe = evaluateSegmentTerrain('sertao_rio_pinguela', 12.0, -2.2, 24, [0, 1]);
+const riverHazard = evaluateSegmentTerrain('sertao_rio_pinguela', 12.0, 2.2, 24, [0, 1]);
+assert.equal(riverSafe.onBridge, true, 'Bridge lane must return onBridge=true');
+assert.equal(riverSafe.inWaterHazard, false, 'Bridge lane must be safe');
+assert.ok(riverSafe.y >= 0.20, `Bridge deck should stay elevated above water, got ${riverSafe.y}`);
+assert.equal(riverHazard.inWaterHazard, true, 'Unbridged lane must flag inWaterHazard=true');
+
+// Alternância de pistas no SertaoWorld
+world.reset({ mode: 'alternating', startBiome: 'classic', classicSpanChunks: 3, sertaoSpanChunks: 3 });
+assert.equal(world.getActiveBiome().id, 'classic', 'Alternating mode should start on classic biome');
+assert.equal(world.segments.length, 6, 'Classic segment pool must stay intact with length 6');
+const seenBiomes = new Set([world.getActiveBiome().id]);
+world.speed = 24;
+for (let s = 0; s < 220; s++) {
+  world.update(0.1, dummySfx);
+  seenBiomes.add(world.getActiveBiome().id);
+}
+assert.ok(seenBiomes.has('classic') && seenBiomes.has('sertao_brabo'), `Expected seamless alternation across both biomes, saw ${[...seenBiomes].join(', ')}`);
+
+// Início imediato no Sertão (?testMode=sertao) + jumpToSertaoFeature + obstáculos naturais + colisão rio
+world.reset({ mode: 'sertao_only', startBiome: 'sertao_brabo' });
+assert.equal(world.getActiveBiome().id, 'sertao_brabo', 'sertao_only mode must start immediately on sertao_brabo');
+assert.equal(world.jumpToSertaoFeature('sertao_tunel_pedra'), true, 'jumpToSertaoFeature tunnel must succeed');
+assert.equal(world.jumpToSertaoFeature('sertao_rio_pinguela'), true, 'jumpToSertaoFeature river must succeed');
+
+obsMgr.reset();
+const newObsTypesSeen = new Set();
+let maxObsYSeen = 0;
+world.speed = 20;
+for (let step = 0; step < 480; step++) {
+  world.update(0.05, dummySfx);
+  const pInfo = world.getGroundHeightAt(0, 0);
+  dummyPlayer.root.position.y = pInfo.y;
+  obsMgr.update(
+    0.05,
+    20,
+    step,
+    dummyPlayer,
+    dummySfx,
+    () => {},
+    () => {},
+    () => {},
+    {
+      phaseIndex: 2,
+      aggressionLevel: 0.72,
+      targetLaneX: 0,
+      invulnerable: true,
+      getGroundInfo: (zW, xW) => world.getGroundHeightAt(zW, xW),
+      getSegmentInfo: (zW) => world.getSegmentInfoAtWorldZ(zW),
+      playerGroundY: pInfo.y,
+      playerGroundInfo: pInfo,
+    }
+  );
+  for (const o of obsMgr.obstacles) {
+    if (o.active) {
+      newObsTypesSeen.add(o.type);
+      if (o.node.position.y > maxObsYSeen) maxObsYSeen = o.node.position.y;
+    }
+  }
+}
+assert.ok(
+  newObsTypesSeen.has('raiz_retorcida') ||
+    newObsTypesSeen.has('lama_atolada') ||
+    newObsTypesSeen.has('passagem_rochosa') ||
+    newObsTypesSeen.has('rocha_sertao'),
+  `Expected natural Sertão obstacles to spawn on sertao_brabo, got ${[...newObsTypesSeen].join(', ')}`
+);
+
+// Deterministically verify obstacle height rides elevated Sertão hill (sertao_morro)
+world.reset({ mode: 'sertao_only', startBiome: 'sertao_brabo' });
+world.jumpToSertaoFeature('sertao_morro');
+const morroSlot = world._activeSlots.find((s) => s.archetype === 'sertao_morro' && s.z >= 14);
+assert.ok(morroSlot, 'Expected active sertao_morro slot ahead');
+obsMgr.reset();
+const hillObs = obsMgr.obstacles.find((o) => o.type === 'rocha_sertao');
+assert.ok(hillObs, 'Expected rocha_sertao obstacle in pool');
+hillObs.active = true;
+hillObs.node.position.set(0, 0, morroSlot.z + 14.5);
+hillObs.node.setEnabled(true);
+obsMgr.update(
+  0.016,
+  20,
+  10,
+  dummyPlayer,
+  dummySfx,
+  () => {},
+  () => {},
+  () => {},
+  {
+    invulnerable: true,
+    getGroundInfo: (zW, xW) => world.getGroundHeightAt(zW, xW),
+    getSegmentInfo: (zW) => world.getSegmentInfoAtWorldZ(zW),
+    playerGroundY: 0,
+  }
+);
+maxObsYSeen = Math.max(maxObsYSeen, hillObs.node.position.y);
+assert.ok(maxObsYSeen >= 1.9, `Expected Sertão obstacles to ride elevated hill (maxY=${maxObsYSeen.toFixed(2)})`);
+
+let riverHitType = null;
+dummyPlayer.root.position.set(2.2, riverHazard.y, 0);
+obsMgr.update(
+  0.016,
+  18,
+  10,
+  dummyPlayer,
+  dummySfx,
+  () => {},
+  (hitType) => {
+    riverHitType = hitType;
+  },
+  () => {},
+  {
+    invulnerable: false,
+    playerGroundY: riverHazard.y,
+    playerGroundInfo: riverHazard,
+  }
+);
+assert.equal(riverHitType, 'rio_fundo', 'Deep creek lane without bridge must trigger rio_fundo collision');
+console.log(`   OK: Both biomes, terrain relief (peak=${morroPeak.y.toFixed(2)}m), bridges, tunnels & natural obstacles verified.`);
 
 eng.dispose();
 console.log('ALL QA CHECKS PASSED!');

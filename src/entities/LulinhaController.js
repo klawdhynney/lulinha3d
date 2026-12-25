@@ -11,6 +11,7 @@ export class LulinhaController {
     this._currentX = 0;
 
     this._y = 0;
+    this._groundY = 0;
     this._velocityY = 0;
     this._gravity = -36;
     this._jumpForce = 11.6;
@@ -123,10 +124,15 @@ export class LulinhaController {
     return true;
   }
 
-  resetPosition() {
+  getHeightAboveGround() {
+    return Math.max(0, this._y - this._groundY);
+  }
+
+  resetPosition(groundY = 0) {
     this.laneIndex = 0;
     this._currentX = 0;
-    this._y = 0;
+    this._groundY = groundY;
+    this._y = groundY;
     this._velocityY = 0;
     this._isGrounded = true;
     this._slideTimer = 0;
@@ -137,15 +143,16 @@ export class LulinhaController {
     this._pendingAirSlide = false;
     this._mounted = false;
     this.lulinha.root.position.x = 0;
-    this.lulinha.root.position.y = 0;
+    this.lulinha.root.position.y = groundY;
     this.lulinha.resetExpressionState?.();
     this.lulinha.setState('run');
   }
 
-  update(deltaTime, callbacks = null) {
+  update(deltaTime, callbacks = null, groundY = 0) {
     const onLand = typeof callbacks === 'function' ? callbacks : callbacks?.onLand;
     const onJump = typeof callbacks === 'object' ? callbacks?.onJump : null;
     const onSlide = typeof callbacks === 'object' ? callbacks?.onSlide : null;
+    this._groundY = groundY;
 
     if (this._jumpBufferTimer > 0) {
       this._jumpBufferTimer = Math.max(0, this._jumpBufferTimer - deltaTime);
@@ -162,15 +169,15 @@ export class LulinhaController {
     this.lulinha.root.position.x = this._currentX;
     this.lulinha.setLean(diffX * 0.16);
 
-    // Física vertical do pulo (mantendo gravidade e altura calibradas)
+    // Física vertical do pulo (acompanha subidas, descidas, pinguelas e relevo contínuo)
     if (!this._isGrounded) {
       const prevVy = this._velocityY;
       this._velocityY += this._gravity * deltaTime;
       this._y += this._velocityY * deltaTime;
       this.lulinha.setVerticalVelocity?.(this._velocityY);
 
-      if (this._y <= 0) {
-        this._y = 0;
+      if (this._y <= this._groundY) {
+        this._y = this._groundY;
         this._velocityY = 0;
         this._isGrounded = true;
         this._airJumpsUsed = 0;
@@ -191,6 +198,7 @@ export class LulinhaController {
         }
       }
     } else {
+      this._y = this._groundY;
       this.lulinha.setVerticalVelocity?.(0);
     }
     this.lulinha.root.position.y = this._y;

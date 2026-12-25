@@ -23,6 +23,7 @@ export class FollowCamera {
     this._shakeTime = 0;
     this._fovPulse = 0;
     this._speedFovOffset = 0;
+    this._tunnelOffsetY = 0;
     this._reducedMotion = Boolean(
       typeof window !== 'undefined' &&
       window.matchMedia &&
@@ -53,6 +54,7 @@ export class FollowCamera {
     this._trauma = 0;
     this._fovPulse = 0;
     this._speedFovOffset = 0;
+    this._tunnelOffsetY = 0;
   }
 
   _updateAdaptiveFov(deltaTime, inViewer) {
@@ -68,7 +70,7 @@ export class FollowCamera {
     this.camera.fov += (targetFov - this.camera.fov) * lerpFov;
   }
 
-  update(deltaTime, lulinha, inViewer = false, realDeltaTime = deltaTime) {
+  update(deltaTime, lulinha, inViewer = false, realDeltaTime = deltaTime, camContext = null) {
     const realDt = Math.max(0, Math.min(0.05, realDeltaTime));
     if (this._fovPulse > 0) {
       this._fovPulse = Math.max(0, this._fovPulse - realDt * 0.14);
@@ -97,19 +99,25 @@ export class FollowCamera {
     const playerX = lulinha.root.position.x;
     const playerY = lulinha.root.position.y;
     const isSliding = lulinha.state === 'slide';
+    const inTunnel = Boolean(camContext?.inTunnel);
+    const slopePitch = Number(camContext?.slopePitch) || 0;
 
-    // Ponto central do corpo (mais baixo no deslize, sem aproximar a câmera)
+    // Em túneis rochosos, desce levemente a altura da câmera para visão limpa sob os arcos
+    const targetTunnelOff = inTunnel ? -0.98 : 0;
+    this._tunnelOffsetY += (targetTunnelOff - this._tunnelOffsetY) * (1 - Math.exp(-deltaTime * 6.5));
+
+    // Ponto central do corpo (mais baixo no deslize, acompanhando suavemente o relevo)
     const bodyCenterY = playerY + (isSliding ? 0.65 : 0.95);
 
     this._desiredPos.set(
       playerX * 0.58,
-      3.5 + playerY * 0.45,
+      3.5 + playerY * 0.45 + this._tunnelOffsetY,
       -7.8
     );
 
     this._desiredTarget.set(
       playerX * 0.42,
-      bodyCenterY + 0.15,
+      bodyCenterY + 0.15 + slopePitch * 1.15 + this._tunnelOffsetY * 0.25,
       7.5
     );
 
