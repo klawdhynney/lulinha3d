@@ -8,7 +8,12 @@ import { TouchControls } from './input/TouchControls.js';
 import { SoundFX } from './audio/SoundFX.js';
 import { PointerEventTypes } from '@babylonjs/core/Events/pointerEvents.js';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.pure.js';
-import { SERTAO_ARCHETYPES } from './world/TrackBiomes.js';
+import {
+  SERTAO_ARCHETYPES,
+  SERTAO_DEFAULT_SPAN_CHUNKS,
+  SERTAO_REGIONS,
+  SERTAO_TOTAL_TARGET_METERS,
+} from './world/TrackBiomes.js';
 import {
   PHASES,
   LEVELS_PER_PHASE,
@@ -77,7 +82,10 @@ let testTrackMode =
     : testModeParam === 'classic'
       ? 'classic_only'
       : 'sertao_only';
+const testInitialDistParam = Math.max(0, Number(urlParams.get('dist') || 0) || 0);
+const testRegionParam = Math.max(0, Math.floor(Number(urlParams.get('region') || urlParams.get('stage') || 0) || 0));
 let testFeatureIdx = 0;
+let testStageJumpIdx = 0;
 let lastActiveBiomeId = 'classic';
 
 const SHIELD_DURATION = 12.0;
@@ -312,6 +320,7 @@ const devTestBar = document.getElementById('devTestBar');
 const devTestBiomeLabel = document.getElementById('devTestBiomeLabel');
 const devBtnSertao = document.getElementById('devBtnSertao');
 const devBtnAlt = document.getElementById('devBtnAlt');
+const devBtnStage = document.getElementById('devBtnStage');
 const devBtnNextFeat = document.getElementById('devBtnNextFeat');
 const devBtnRestart = document.getElementById('devBtnRestart');
 const inventoryBar = document.getElementById('inventoryBar');
@@ -1285,24 +1294,52 @@ function refreshDevTestBar() {
   if (devTestBiomeLabel) {
     const bio = world.getActiveBiome();
     const feat = world.getCurrentArchetypeLabel();
-    devTestBiomeLabel.textContent = `🧪 TESTE • ${bio.id === 'sertao_brabo' ? '🏜️' : '🛤️'} ${feat}`;
+    if (bio.id === 'sertao_brabo') {
+      const reg = world.getCurrentRegionInfo();
+      devTestBiomeLabel.textContent = `🧪 TESTE • 🏜️ ${reg.regionBadge} • ${feat}`;
+    } else {
+      devTestBiomeLabel.textContent = `🧪 TESTE • 🛤️ ${feat}`;
+    }
   }
   devBtnSertao?.classList.toggle('is-active', testTrackMode === 'sertao_only');
   devBtnAlt?.classList.toggle('is-active', testTrackMode === 'alternating');
 }
 
+const SERTAO_STAGE_MILESTONES = [0, 240, 480, 696, 912];
+
 devBtnSertao?.addEventListener('click', () => {
   if (!isTestMode) return;
   testTrackMode = 'sertao_only';
+  testStageJumpIdx = 0;
   startNewRun('endless');
-  showBonusToast('🏜️ Modo Teste: Nova Pista do Sertão!', 1.5);
+  showBonusToast(`🏜️ Pista do Sertão (${SERTAO_TOTAL_TARGET_METERS}m)!`, 1.6);
 });
 
 devBtnAlt?.addEventListener('click', () => {
   if (!isTestMode) return;
   testTrackMode = 'alternating';
   startNewRun('endless');
-  showBonusToast('🔁 Modo Teste: Alternância entre pistas (96m)!', 1.6);
+  showBonusToast('🔁 Alternância: Estrada da Vila <-> Sertão!', 1.6);
+});
+
+devBtnStage?.addEventListener('click', () => {
+  if (!isTestMode) return;
+  testStageJumpIdx = (testStageJumpIdx + 1) % SERTAO_STAGE_MILESTONES.length;
+  const targetDist = SERTAO_STAGE_MILESTONES[testStageJumpIdx];
+  if (gameState !== 'playing') {
+    testTrackMode = 'sertao_only';
+    startNewRun('endless');
+  }
+  obstacles.reset();
+  const reg = world.jumpToSertaoRegionMeters(targetDist);
+  distance = targetDist;
+  lastHudDist = targetDist;
+  if (scoreBadge) {
+    const t = Math.floor(distance / 500) + 1;
+    scoreBadge.textContent = `Distância: ${Math.floor(distance)}m • Nv ${t} • Moedas: ${coinsCount}`;
+  }
+  showBonusToast(`⏭️ ${reg.badge} (${targetDist}m / ${SERTAO_TOTAL_TARGET_METERS}m)`, 1.8);
+  refreshDevTestBar();
 });
 
 devBtnNextFeat?.addEventListener('click', () => {
@@ -1321,6 +1358,8 @@ devBtnNextFeat?.addEventListener('click', () => {
 
 devBtnRestart?.addEventListener('click', () => {
   if (!isTestMode) return;
+  testFeatureIdx = 0;
+  testStageJumpIdx = 0;
   startNewRun('endless');
 });
 
@@ -1350,7 +1389,7 @@ function goToMenu() {
   setDisplay(milestoneToast, 'none');
   game.setAtmosphereImmediate(0);
   world.setAtmospherePhase(0);
-  world.reset({ mode: 'alternating', startBiome: 'classic', classicSpanChunks: 7, sertaoSpanChunks: 7 });
+  world.reset({ mode: 'alternating', startBiome: 'classic', classicSpanChunks: 7, sertaoSpanChunks: SERTAO_DEFAULT_SPAN_CHUNKS });
   obstacles.reset();
   controller.resetPosition(0);
   lulinha.root.rotation.y = Math.PI;
@@ -1453,18 +1492,29 @@ function startNewRun(modeOverride = null) {
   followCamera.resetEffects();
 
   const trackProfile = isTutorialRun
-    ? { mode: 'classic_only', startBiome: 'classic', classicSpanChunks: 7, sertaoSpanChunks: 7 }
+    ? { mode: 'classic_only', startBiome: 'classic', classicSpanChunks: 7, sertaoSpanChunks: SERTAO_DEFAULT_SPAN_CHUNKS }
     : isTestMode
       ? {
           mode: testTrackMode,
           startBiome: testTrackMode === 'classic_only' ? 'classic' : 'sertao_brabo',
           classicSpanChunks: 4,
-          sertaoSpanChunks: testTrackMode === 'alternating' ? 4 : 6,
+          sertaoSpanChunks: testTrackMode === 'alternating' ? 10 : SERTAO_DEFAULT_SPAN_CHUNKS,
         }
-      : { mode: 'alternating', startBiome: 'classic', classicSpanChunks: 7, sertaoSpanChunks: 7 };
+      : { mode: 'alternating', startBiome: 'classic', classicSpanChunks: 7, sertaoSpanChunks: SERTAO_DEFAULT_SPAN_CHUNKS };
 
   game.setBiomeWarmth(trackProfile.startBiome === 'sertao_brabo', true);
   world.reset(trackProfile);
+  if (isTestMode && trackProfile.startBiome === 'sertao_brabo') {
+    let initDist = testInitialDistParam;
+    if (!initDist && testRegionParam >= 1) {
+      const targetReg = SERTAO_REGIONS[Math.min(SERTAO_REGIONS.length - 1, testRegionParam - 1)];
+      initDist = targetReg.startMeters;
+    }
+    if (initDist > 0) {
+      world.jumpToSertaoRegionMeters(initDist);
+      distance = initDist;
+    }
+  }
   lastActiveBiomeId = world.getActiveBiome().id;
   lulinha.setLoopPreview(false);
   lulinha.setRunSpeed(world.speed);
@@ -2233,6 +2283,9 @@ game.start((deltaTime) => {
           lama_atolada: '🟤 Você escorregou na lama do caminho! ',
           passagem_rochosa: '🪨 Você bateu na passagem rochosa baixa! ',
           rocha_sertao: '🪨 Uma formação rochosa fechou o caminho! ',
+          tronco_caido: '🪵 Você tropeçou no tronco caído na estrada! ',
+          erosao_buraco: '🕳️ Você caiu na erosão do caminho! ',
+          carroca_velha: '🛒 Você bateu na carroça parada na estrada! ',
           rio_fundo: '🌊 Você caiu no córrego fundo — passe pela pinguela! ',
         };
         const hitPrefix = hitPrefixMap[obsType] || '💥 Você bateu em um obstáculo! ';

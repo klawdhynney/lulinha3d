@@ -56,7 +56,14 @@ MeshoptCompression._Default = {
 const { ObstacleManager } = await import('../src/world/ObstacleManager.js');
 const { SERTAO_FRUITS } = await import('../src/world/SertaoFruits.js');
 const { SertaoWorld } = await import('../src/world/SertaoWorld.js');
-const { SERTAO_ARCHETYPES, evaluateSegmentTerrain, BiomeDirector } = await import('../src/world/TrackBiomes.js');
+const {
+  SERTAO_ARCHETYPES,
+  SERTAO_DEFAULT_SPAN_CHUNKS,
+  SERTAO_REGIONS,
+  SERTAO_TOTAL_TARGET_METERS,
+  evaluateSegmentTerrain,
+  BiomeDirector,
+} = await import('../src/world/TrackBiomes.js');
 const { LulinhaGLB } = await import('../src/entities/LulinhaGLB.js');
 const { PEDRINHO_STORY, LORE_CATEGORIES, LORE_ENTRIES } = await import('../src/lore/SertaoLoreData.js');
 
@@ -640,7 +647,109 @@ obsMgr.update(
   }
 );
 assert.equal(riverHitType, 'rio_fundo', 'Deep creek lane without bridge must trigger rio_fundo collision');
-console.log(`   OK: Both biomes, terrain relief (peak=${morroPeak.y.toFixed(2)}m), bridges, tunnels & natural obstacles verified.`);
+
+// Expansão >= 1.000m da Estrada do Sertão: 5 regiões, 9 arquétipos, novos obstáculos, sem paredes impossíveis
+assert.ok(
+  SERTAO_DEFAULT_SPAN_CHUNKS * 24 >= 1000 && SERTAO_TOTAL_TARGET_METERS >= 1000,
+  `Expected Sertão track length >= 1000m, got ${SERTAO_TOTAL_TARGET_METERS}m`
+);
+assert.equal(SERTAO_ARCHETYPES.length, 9, 'Expected 9 modular Sertão archetypes');
+assert.equal(SERTAO_REGIONS.length, 5, 'Expected 5 progressive Sertão regions');
+
+world.reset({ mode: 'sertao_only', startBiome: 'sertao_brabo', sertaoSpanChunks: SERTAO_DEFAULT_SPAN_CHUNKS });
+obsMgr.reset();
+world.speed = 22;
+let runMeters = 0;
+const seenRegions = new Set();
+const seenArchs = new Set();
+const seenSertaoObs = new Set();
+const TALL_SOLID_DODGE = new Set(['cow', 'donkey', 'jumento_branco', 'mandacaru', 'rocha_sertao', 'carroca_velha']);
+
+while (runMeters < 1120) {
+  const dt = 0.05;
+  runMeters += world.speed * dt;
+  world.update(dt, dummySfx);
+  const segHere = world.getSegmentInfoAtWorldZ(0);
+  if (segHere?.regionId) seenRegions.add(segHere.regionId);
+  if (segHere?.archetype) seenArchs.add(segHere.archetype);
+
+  const pInfo = world.getGroundHeightAt(0, 0);
+  dummyPlayer.root.position.set(0, pInfo.y, 0);
+  obsMgr.update(
+    dt,
+    world.speed,
+    runMeters,
+    dummyPlayer,
+    dummySfx,
+    () => {},
+    () => {},
+    () => {},
+    {
+      phaseIndex: 2,
+      aggressionLevel: 0.72,
+      targetLaneX: 0,
+      invulnerable: true,
+      getGroundInfo: (zW, xW) => world.getGroundHeightAt(zW, xW),
+      getSegmentInfo: (zW) => world.getSegmentInfoAtWorldZ(zW),
+      playerGroundY: pInfo.y,
+      playerGroundInfo: pInfo,
+    }
+  );
+
+  // Valida que nunca existem 3 obstáculos sólidos não-transponíveis bloqueando as 3 trilhas no mesmo Z
+  const activeSlice = obsMgr.obstacles.filter((o) => o.active && o.node.position.z > 20 && o.node.position.z < 106);
+  for (const a of activeSlice) {
+    seenSertaoObs.add(a.type);
+    const sameBand = activeSlice.filter((b) => Math.abs(b.node.position.z - a.node.position.z) < 4.5);
+    const tallBlockedLanes = new Set();
+    for (const b of sameBand) {
+      if (TALL_SOLID_DODGE.has(b.type)) {
+        const laneIdx = Math.round((b.node.position.x + 2.2) / 2.2);
+        tallBlockedLanes.add(laneIdx);
+      }
+    }
+    assert.ok(tallBlockedLanes.size < 3, `Impossible 3-lane solid wall spawned near z=${a.node.position.z.toFixed(1)}`);
+  }
+}
+
+assert.equal(seenRegions.size, 5, `Expected traversal of all 5 Sertão regions across 1.120m, saw ${[...seenRegions].join(', ')}`);
+assert.ok(seenArchs.size >= 7, `Expected rich variety of Sertão archetypes across 1.120m, saw ${seenArchs.size}`);
+for (const expectedNew of ['tronco_caido', 'erosao_buraco', 'carroca_velha']) {
+  assert.ok(seenSertaoObs.has(expectedNew), `Expected new obstacle type '${expectedNew}' to spawn across 1.080m track`);
+}
+
+// Verifica saltos de etapa no Modo de Teste e colisões nos 3 novos obstáculos
+for (const jumpDist of [240, 480, 696, 912]) {
+  const jumpedReg = world.jumpToSertaoRegionMeters(jumpDist);
+  assert.ok(jumpedReg && jumpedReg.id, `Expected valid region for test jump ${jumpDist}m`);
+}
+
+for (const newObsType of ['tronco_caido', 'erosao_buraco', 'carroca_velha']) {
+  obsMgr.reset();
+  const item = obsMgr.obstacles.find((o) => o.type === newObsType);
+  assert.ok(item, `Missing ${newObsType} in obstacle pool`);
+  item.active = true;
+  item.node.position.set(0, 0, 0.1);
+  item.node.setEnabled(true);
+  let hitRes = null;
+  dummyPlayer.root.position.set(0, 0.05, 0);
+  obsMgr.update(
+    0.016,
+    18,
+    50,
+    dummyPlayer,
+    dummySfx,
+    () => {},
+    (ht) => {
+      hitRes = ht;
+    },
+    () => {},
+    { invulnerable: false, playerGroundY: 0 }
+  );
+  assert.equal(hitRes, newObsType, `Expected fair collision on ${newObsType} at ground height`);
+}
+
+console.log(`   OK: Both biomes (${SERTAO_TOTAL_TARGET_METERS}m Sertão, 5 regions, ${SERTAO_ARCHETYPES.length} archetypes), bridges, tunnels & new obstacles verified.`);
 
 eng.dispose();
 console.log('ALL QA CHECKS PASSED!');

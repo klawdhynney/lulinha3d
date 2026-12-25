@@ -15,7 +15,11 @@ import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTextur
 import { Color3 } from '@babylonjs/core/Maths/math.color.pure.js';
 import { Vector3, Quaternion, Matrix } from '@babylonjs/core/Maths/math.vector.pure.js';
 import { SERTAO_FRUITS, pickRandomSertaoFruit } from './SertaoFruits.js';
-import { createOrganicRockMesh, createDetailedRockTextures } from './SertaoVisualBuilders.js';
+import {
+  createOrganicRockMesh,
+  createDetailedRockTextures,
+  createDetailedWoodTextures,
+} from './SertaoVisualBuilders.js';
 
 export { SERTAO_FRUITS };
 
@@ -48,6 +52,9 @@ const OBS_TYPES = [
   'lama_atolada',
   'passagem_rochosa',
   'rocha_sertao',
+  'tronco_caido',
+  'erosao_buraco',
+  'carroca_velha',
 ];
 
 const POWERUP_POOL_SPEC = [
@@ -259,6 +266,7 @@ export class ObstacleManager {
     this.dustPuffs = [];
 
     this._distSinceLastWave = 0;
+    this._sertaoRecentQueue = [];
     this._nextWaveGap = 16;
     this._distSincePowerup = 0;
     this._nextPowerupGap = 195;
@@ -271,6 +279,7 @@ export class ObstacleManager {
     this._autoRocketTimer = 0;
     this._lastPowerupType = '';
     this._lastWaveSig = '';
+    this._sertaoRecentQueue = [];
     this._tutorialIndex = 0;
     this._time = 0;
     this._cascadeSeq = 0;
@@ -1104,6 +1113,19 @@ export class ObstacleManager {
         return m;
       })(),
       sertaoRoot: makeMat('obsSertaoRoot', 0.38, 0.22, 0.11, 0, 0.14),
+      sertaoWood: (() => {
+        const texPair = createDetailedWoodTextures(this.scene);
+        const m = new StandardMaterial('obsSertaoWoodMat', this.scene);
+        m.diffuseColor = new Color3(0.86, 0.76, 0.62);
+        m.diffuseTexture = texPair.diffuseTex;
+        m.bumpTexture = texPair.bumpTex;
+        m.bumpTexture.level = 0.62;
+        m.specularColor = new Color3(0.06, 0.04, 0.02);
+        return m;
+      })(),
+      sertaoWoodPale: makeMat('obsSertaoWoodPale', 0.78, 0.64, 0.44, 0, 0.06),
+      sertaoErosionPit: makeMat('obsSertaoErosionPit', 0.10, 0.05, 0.03, 0, 0.02),
+      sertaoStraw: makeMat('obsSertaoStraw', 0.84, 0.68, 0.26, 0, 0.05),
       sertaoSandstone: (() => {
         const texPair = createDetailedRockTextures(this.scene);
         const m = new StandardMaterial('obsSertaoSandstoneMat', this.scene);
@@ -1651,6 +1673,12 @@ export class ObstacleManager {
         return this._buildPassagemRochosa(idx);
       case 'rocha_sertao':
         return this._buildRochaSertao(idx);
+      case 'tronco_caido':
+        return this._buildTroncoCaido(idx);
+      case 'erosao_buraco':
+        return this._buildErosaoBuraco(idx);
+      case 'carroca_velha':
+        return this._buildCarrocaVelha(idx);
       default:
         return this._buildRock(idx);
     }
@@ -1811,6 +1839,150 @@ export class ObstacleManager {
     crown.material = this._materials.sertaoSandstone;
     crown.parent = root;
     crown.position = new Vector3(0.08, 1.42, -0.05);
+
+    this._optimizeAnimalMeshes(root);
+    return { node: root };
+  }
+
+  _buildTroncoCaido(idx) {
+    const root = new TransformNode(`troncoObs_${idx}`, this.scene);
+    this._addShadow(root, `trcSh_${idx}`, 1.02, 0.44);
+
+    // Tronco grosso caído atravessado na faixa + galho quebrado e lascas nas pontas
+    const log = MeshBuilder.CreateCylinder(
+      `trcLog_${idx}`,
+      { diameterTop: 0.44, diameterBottom: 0.50, height: 1.82, tessellation: 9 },
+      this.scene
+    );
+    log.material = this._materials.sertaoWood;
+    log.parent = root;
+    log.rotation.z = Math.PI / 2;
+    log.rotation.y = (idx % 2 === 0 ? 1 : -1) * 0.08;
+    log.position = new Vector3(0, 0.24, 0);
+
+    const stub = MeshBuilder.CreateCylinder(
+      `trcStub_${idx}`,
+      { diameterTop: 0.14, diameterBottom: 0.24, height: 0.62, tessellation: 7 },
+      this.scene
+    );
+    stub.material = this._materials.sertaoRoot;
+    stub.parent = root;
+    stub.position = new Vector3(-0.42, 0.46, 0.08);
+    stub.rotation.z = 0.72;
+    stub.rotation.x = 0.22;
+
+    const clod = createOrganicRockMesh(`trcBark_${idx}`, this.scene, {
+      rx: 0.30,
+      ry: 0.18,
+      rz: 0.28,
+      seed: 150 + idx,
+      latSteps: 4,
+      lonSteps: 6,
+    });
+    clod.material = this._materials.sertaoSandstone;
+    clod.parent = root;
+    clod.position = new Vector3(0.55, 0.06, -0.14);
+
+    this._optimizeAnimalMeshes(root);
+    return { node: root };
+  }
+
+  _buildErosaoBuraco(idx) {
+    const root = new TransformNode(`erosaoObs_${idx}`, this.scene);
+
+    // Cratera funda de enxurrada + bordas de cascalho desmoronado
+    const pit = MeshBuilder.CreateDisc(
+      `erPit_${idx}`,
+      { radius: 0.86, tessellation: 18 },
+      this.scene
+    );
+    pit.material = this._materials.sertaoErosionPit;
+    pit.parent = root;
+    pit.rotation.x = Math.PI / 2;
+    pit.scaling = new Vector3(1.12, 1.34, 1);
+    pit.position = new Vector3(0, 0.028, 0);
+
+    for (let i = 0; i < 6; i++) {
+      const ang = (i / 6) * Math.PI * 2 + 0.3;
+      const rim = createOrganicRockMesh(`erRim_${idx}_${i}`, this.scene, {
+        rx: 0.28 + (i % 2) * 0.08,
+        ry: 0.15 + (i % 3) * 0.05,
+        rz: 0.30,
+        seed: 180 + idx * 7 + i,
+        latSteps: 4,
+        lonSteps: 6,
+      });
+      rim.material = this._materials.sertaoSandstone;
+      rim.parent = root;
+      rim.position = new Vector3(Math.cos(ang) * 0.82, 0.05, Math.sin(ang) * 0.96);
+    }
+
+    this._optimizeAnimalMeshes(root);
+    return { node: root };
+  }
+
+  _buildCarrocaVelha(idx) {
+    const root = new TransformNode(`carrocaObs_${idx}`, this.scene);
+    this._addShadow(root, `carSh_${idx}`, 1.10, 1.25);
+
+    // Carroça rústica nordestina parada na estrada com duas rodas e carga de feno
+    const bed = MeshBuilder.CreateBox(
+      `carBed_${idx}`,
+      { width: 1.48, height: 0.48, depth: 1.68 },
+      this.scene
+    );
+    bed.material = this._materials.sertaoWood;
+    bed.parent = root;
+    bed.position = new Vector3(0, 0.78, 0);
+
+    const hay = createOrganicRockMesh(`carHay_${idx}`, this.scene, {
+      rx: 0.66,
+      ry: 0.56,
+      rz: 0.74,
+      seed: 210 + idx,
+      latSteps: 5,
+      lonSteps: 8,
+      baseColor: [0.68, 0.54, 0.22],
+      topColor: [0.98, 0.84, 0.38],
+      strataColor: [0.84, 0.68, 0.28],
+    });
+    hay.material = this._materials.sertaoStraw;
+    hay.parent = root;
+    hay.position = new Vector3(0, 1.25, -0.05);
+
+    [-0.84, 0.84].forEach((wx, wi) => {
+      const wheel = MeshBuilder.CreateCylinder(
+        `carWheel_${idx}_${wi}`,
+        { diameter: 0.96, height: 0.14, tessellation: 12 },
+        this.scene
+      );
+      wheel.material = this._materials.sertaoRoot;
+      wheel.parent = root;
+      wheel.rotation.z = Math.PI / 2;
+      wheel.position = new Vector3(wx, 0.48, 0);
+
+      const hub = MeshBuilder.CreateCylinder(
+        `carHub_${idx}_${wi}`,
+        { diameter: 0.28, height: 0.22, tessellation: 8 },
+        this.scene
+      );
+      hub.material = this._materials.sertaoWoodPale;
+      hub.parent = root;
+      hub.rotation.z = Math.PI / 2;
+      hub.position = new Vector3(wx, 0.48, 0);
+    });
+
+    [-0.44, 0.44].forEach((sx, si) => {
+      const shaft = MeshBuilder.CreateBox(
+        `carShaft_${idx}_${si}`,
+        { width: 0.10, height: 0.10, depth: 1.05 },
+        this.scene
+      );
+      shaft.material = this._materials.sertaoWoodPale;
+      shaft.parent = root;
+      shaft.position = new Vector3(sx, 0.42, -1.15);
+      shaft.rotation.x = 0.24;
+    });
 
     this._optimizeAnimalMeshes(root);
     return { node: root };
@@ -3672,9 +3844,14 @@ export class ObstacleManager {
     const allowVenomHeavy = phaseIdx >= 2;
     const inNewSertao = segInfo?.biome === 'sertao_brabo';
     const segArch = segInfo?.archetype || 'classic';
+    const regionId = segInfo?.regionId || 'caatinga_aberta';
+    const regionDiff = Number(segInfo?.difficulty) || 0.2;
+    const sertaoTier = inNewSertao
+      ? Math.max(tier, Math.min(4, 1 + Math.round(regionDiff * 2.5)))
+      : tier;
 
-    // Em trecho de rio/córrego com pinguelas, o próprio rio + pinguelas são o desafio natural!
-    if (inNewSertao && segArch === 'sertao_rio_pinguela' && segInfo.zLocal >= 3.2 && segInfo.zLocal <= 20.8) {
+    // Em trecho de rio/córrego com pinguelas, garante margem limpa na entrada e saída das pontes
+    if (inNewSertao && segArch === 'sertao_rio_pinguela' && segInfo.zLocal >= 1.5 && segInfo.zLocal <= 22.5) {
       const bLanes = Array.isArray(segInfo.bridgeLanes) && segInfo.bridgeLanes.length > 0 ? segInfo.bridgeLanes : [1];
       const safeBridgeLane = bLanes[Math.floor(Math.random() * bLanes.length)];
       if (this._distSincePowerup >= this._nextPowerupGap) {
@@ -3687,46 +3864,82 @@ export class ObstacleManager {
       return 0;
     }
 
-    const lowTypes = inNewSertao
-      ? ['raiz_retorcida', 'lama_atolada', 'rock', 'cactus_low', 'goat']
-      : ['rock', 'hole', 'cactus_low', 'goat'];
-    if (inNewSertao && segArch === 'sertao_estreito_lama') {
-      lowTypes.push('lama_atolada', 'raiz_retorcida');
+    let lowTypes = ['rock', 'hole', 'cactus_low', 'goat'];
+    let slideTypes = ['porteira', 'branch', 'carcara_swoop'];
+    let dodgeTypes = ['cow', 'donkey', 'jumento_branco', 'mandacaru'];
+
+    if (inNewSertao) {
+      if (regionId === 'caatinga_aberta') {
+        lowTypes = ['rock', 'raiz_retorcida', 'tronco_caido', 'cactus_low', 'goat'];
+        slideTypes = ['porteira', 'branch'];
+        dodgeTypes = ['mandacaru', 'rocha_sertao', 'jumento_branco', 'carroca_velha'];
+      } else if (regionId === 'lajedo_pedras') {
+        lowTypes = ['rock', 'erosao_buraco', 'tronco_caido', 'raiz_retorcida'];
+        slideTypes = ['passagem_rochosa', 'passagem_rochosa', 'branch'];
+        dodgeTypes = ['rocha_sertao', 'rocha_sertao', 'mandacaru', 'goat'];
+      } else if (regionId === 'fazenda_varzea') {
+        lowTypes = ['tronco_caido', 'lama_atolada', 'erosao_buraco', 'goat'];
+        slideTypes = ['porteira', 'porteira', 'branch', 'passagem_rochosa'];
+        dodgeTypes = ['carroca_velha', 'carroca_velha', 'carroca_velha', 'cow', 'jumento_branco', 'donkey'];
+      } else if (regionId === 'mata_densa_lama') {
+        lowTypes = ['raiz_retorcida', 'tronco_caido', 'lama_atolada', 'erosao_buraco', 'goat'];
+        slideTypes = ['branch', 'passagem_rochosa', 'carcara_swoop'];
+        dodgeTypes = ['mandacaru', 'rocha_sertao', 'carroca_velha', 'cow'];
+      } else {
+        // 5/5 Boqueirão Final: variedade completa e sequências desafiadoras justas
+        lowTypes = ['tronco_caido', 'erosao_buraco', 'raiz_retorcida', 'lama_atolada', 'rock'];
+        slideTypes = ['passagem_rochosa', 'carcara_swoop', 'porteira', 'branch'];
+        dodgeTypes = ['rocha_sertao', 'carroca_velha', 'carroca_velha', 'cow', 'jumento_branco', 'mandacaru'];
+      }
+
+      if (segArch === 'sertao_estreito_lama') {
+        lowTypes.push('lama_atolada', 'raiz_retorcida', 'erosao_buraco');
+      } else if (segArch === 'sertao_tunel_pedra') {
+        slideTypes = ['passagem_rochosa', 'passagem_rochosa', 'branch'];
+      } else if (segArch === 'sertao_fazenda_roca') {
+        dodgeTypes.push('carroca_velha', 'carroca_velha', 'carroca_velha', 'cow');
+      }
     }
+
     if (allowVenomBasic) lowTypes.push('jararaca', 'escorpiao');
-    if (allowVenomHeavy || inNewSertao) {
-      if (allowVenomHeavy) lowTypes.push('cascavel');
-    }
+    if (allowVenomHeavy) lowTypes.push('cascavel');
 
-    const slideTypes = inNewSertao
-      ? segArch === 'sertao_tunel_pedra'
-        ? ['passagem_rochosa', 'passagem_rochosa', 'branch']
-        : ['passagem_rochosa', 'porteira', 'branch', 'carcara_swoop']
-      : ['porteira', 'branch', 'carcara_swoop'];
-
-    const dodgeTypes = inNewSertao
-      ? ['rocha_sertao', 'mandacaru', 'jumento_branco', 'goat', 'cow']
-      : ['cow', 'donkey', 'jumento_branco', 'mandacaru'];
     const allTypes = [...lowTypes, ...slideTypes, ...dodgeTypes];
 
     const r = Math.random();
     let laneCount = 1;
-    if (inNewSertao && segArch === 'sertao_estreito_lama') {
-      laneCount = r < 0.55 ? 1 : 2;
-    } else if (tier === 1) {
+    if (inNewSertao && regionId === 'caatinga_aberta') {
+      laneCount = r < 0.78 ? 1 : 2;
+    } else if (inNewSertao && segArch === 'sertao_estreito_lama') {
+      laneCount = r < 0.48 ? 1 : 2;
+    } else if (sertaoTier === 1) {
       laneCount = r < 0.62 ? 1 : 2;
-    } else if (tier === 2) {
+    } else if (sertaoTier === 2) {
       laneCount = r < 0.42 ? 1 : r < 0.88 ? 2 : 3;
-    } else if (tier === 3) {
+    } else if (sertaoTier === 3) {
       laneCount = r < 0.28 ? 1 : r < 0.80 ? 2 : 3;
     } else {
       laneCount = r < 0.20 ? 1 : r < 0.72 ? 2 : 3;
     }
 
     const pickSafeType = (pool, laneIdx, prevType = null) => {
-      let chosen = this._pickFrom(pool, prevType);
+      let sourcePool = pool;
+      if (inNewSertao && Array.isArray(this._sertaoRecentQueue)) {
+        const recentSet = new Set(this._sertaoRecentQueue);
+        const freshPool = pool.filter((item) => !recentSet.has(item));
+        if (freshPool.length > 0) {
+          sourcePool = freshPool;
+        }
+      }
+      let chosen = this._pickFrom(sourcePool, prevType);
       if (chosen === 'carcara_swoop' && this._hasUnsafeFastOverlap(laneIdx, zBase, 56)) {
-        chosen = this._pickFrom(pool.filter((t) => t !== 'carcara_swoop'), prevType);
+        chosen = this._pickFrom(sourcePool.filter((t) => t !== 'carcara_swoop'), prevType);
+      }
+      if (inNewSertao && chosen) {
+        this._sertaoRecentQueue.push(chosen);
+        if (this._sertaoRecentQueue.length > 8) {
+          this._sertaoRecentQueue.shift();
+        }
       }
       return chosen;
     };
@@ -5038,6 +5251,7 @@ export class ObstacleManager {
 
   reset() {
     this._distSinceLastWave = 0;
+    this._sertaoRecentQueue = [];
     this._nextWaveGap = 16;
     this._distSincePowerup = 0;
     this._nextPowerupGap = 185 + Math.random() * 85;
@@ -5049,6 +5263,7 @@ export class ObstacleManager {
     this._autoRocketTimer = 0;
     this._lastPowerupType = '';
     this._lastWaveSig = '';
+    this._sertaoRecentQueue = [];
     this._tutorialIndex = 0;
     for (const obs of this.obstacles) {
       obs.active = false;
@@ -5176,8 +5391,10 @@ export class ObstacleManager {
         const targetWaveTimeSec = Math.max(1.42, 2.05 - aggression * 0.48 - Math.max(0, tier - 1) * 0.08);
         const baseGap = Math.max(27.0, speed * targetWaveTimeSec);
         const spawnSegInfo = getSegmentInfo ? getSegmentInfo(104) : null;
+        const earlySertaoBreather =
+          spawnSegInfo?.biome === 'sertao_brabo' && spawnSegInfo?.regionId === 'caatinga_aberta' ? 4.5 : 0;
         const extraGap = this._spawnWave(tier, distanceMeters, spawnSegInfo) || 0;
-        this._nextWaveGap = baseGap + extraGap + Math.random() * 5.0;
+        this._nextWaveGap = baseGap + earlySertaoBreather + extraGap + Math.random() * 5.0;
       }
     }
 
@@ -5550,7 +5767,8 @@ export class ObstacleManager {
         obs.type === 'donkey' ||
         obs.type === 'jumento_branco' ||
         obs.type === 'mandacaru' ||
-        obs.type === 'rocha_sertao';
+        obs.type === 'rocha_sertao' ||
+        obs.type === 'carroca_velha';
       const isOverheadObs =
         obs.type === 'porteira' ||
         obs.type === 'branch' ||
@@ -5583,7 +5801,13 @@ export class ObstacleManager {
             shouldAutoDoubleBoost = true;
           }
         }
-      } else if (canSmash && (obs.type === 'hole' || obs.type === 'lama_atolada') && zObs > 1.2 && zObs < 9.5 && dx < 1.05) {
+      } else if (
+        canSmash &&
+        (obs.type === 'hole' || obs.type === 'lama_atolada' || obs.type === 'erosao_buraco') &&
+        zObs > 1.2 &&
+        zObs < 9.5 &&
+        dx < 1.05
+      ) {
         shouldAutoJump = true;
       }
 
@@ -5595,11 +5819,12 @@ export class ObstacleManager {
         }
       }
 
-      const zHitWindow = obs.type === 'hole' || obs.type === 'lama_atolada' ? 0.78 : 0.85;
+      const isGroundHazard = obs.type === 'hole' || obs.type === 'lama_atolada' || obs.type === 'erosao_buraco';
+      const zHitWindow = isGroundHazard ? 0.78 : 0.85;
       if (dz < zHitWindow && dx < 0.88) {
         let hit = false;
-        if (obs.type === 'rock' || obs.type === 'raiz_retorcida') {
-          hit = playerAboveObs < 0.76;
+        if (obs.type === 'rock' || obs.type === 'raiz_retorcida' || obs.type === 'tronco_caido') {
+          hit = playerAboveObs < 0.78;
         } else if (obs.type === 'jararaca') {
           hit = playerAboveObs < 0.88;
         } else if (obs.type === 'escorpiao') {
@@ -5608,12 +5833,18 @@ export class ObstacleManager {
           hit = playerAboveObs < 0.84;
         } else if (obs.type === 'cactus_low') {
           hit = playerAboveObs < 0.80;
-        } else if (obs.type === 'hole' || obs.type === 'lama_atolada') {
-          hit = playerAboveObs < 0.42;
+        } else if (isGroundHazard) {
+          hit = playerAboveObs < 0.43;
         } else if (obs.type === 'goat') {
           const bodyTop = Math.min(1.12, (obs.bodyPivot?.position?.y || 0.56) + 0.38);
           hit = playerAboveObs < bodyTop;
-        } else if (obs.type === 'cow' || obs.type === 'donkey' || obs.type === 'jumento_branco' || obs.type === 'rocha_sertao') {
+        } else if (
+          obs.type === 'cow' ||
+          obs.type === 'donkey' ||
+          obs.type === 'jumento_branco' ||
+          obs.type === 'rocha_sertao' ||
+          obs.type === 'carroca_velha'
+        ) {
           hit = playerAboveObs < 1.92;
         } else if (obs.type === 'mandacaru') {
           hit = playerAboveObs < 1.95;
@@ -5623,7 +5854,7 @@ export class ObstacleManager {
 
         if (hit) {
           if (canSmash) {
-            if (obs.type === 'hole' || obs.type === 'lama_atolada') {
+            if (isGroundHazard) {
               shouldAutoJump = true;
             } else {
               this._launchSmashedObstacle(obs, playerX);
@@ -5638,7 +5869,7 @@ export class ObstacleManager {
             }
             // Proteção extra caso encontre dois obstáculos seguidos no pouso: salta novamente e repele com segurança
             shouldAutoJump = true;
-            if (obs.type !== 'hole' && obs.type !== 'lama_atolada') {
+            if (!isGroundHazard) {
               this._launchSmashedObstacle(obs, playerX);
               onObstacleSmashed?.(obs.type);
             }

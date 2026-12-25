@@ -16,7 +16,11 @@ import { Color3 } from '@babylonjs/core/Maths/math.color.pure.js';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.pure.js';
 import {
   BiomeDirector,
+  SERTAO_DEFAULT_SPAN_CHUNKS,
+  SERTAO_REGIONS,
+  SERTAO_TOTAL_TARGET_METERS,
   evaluateSegmentTerrain,
+  getSertaoRegionByMeters,
   getTrackBiome,
 } from './TrackBiomes.js';
 import {
@@ -121,7 +125,7 @@ export class SertaoWorld {
       mode: 'alternating',
       startBiome: 'classic',
       classicSpanChunks: 7,
-      sertaoSpanChunks: 7,
+      sertaoSpanChunks: SERTAO_DEFAULT_SPAN_CHUNKS,
     };
 
     this._materials = this._createMaterials();
@@ -437,6 +441,9 @@ export class SertaoWorld {
       'sertao_tunel_pedra',
       'sertao_estreito_lama',
       'sertao_desnivel',
+      'sertao_lajedo',
+      'sertao_fazenda_roca',
+      'sertao_mata_fechada',
       'sertao_morro',
       'sertao_plano_curva',
     ];
@@ -454,6 +461,9 @@ export class SertaoWorld {
     const isNarrow = archetype === 'sertao_estreito_lama';
     const isRiver = archetype === 'sertao_rio_pinguela';
     const isTunnel = archetype === 'sertao_tunel_pedra';
+    const isLajedo = archetype === 'sertao_lajedo';
+    const isFazenda = archetype === 'sertao_fazenda_roca';
+    const isMata = archetype === 'sertao_mata_fechada';
 
     const terrainY = (z, x = 0) => {
       const info = evaluateSegmentTerrain(archetype, z, x, this.segmentLength, [], lanes);
@@ -494,6 +504,13 @@ export class SertaoWorld {
         const bankWet = Math.sin(((z - 4.2) / 15.6) * Math.PI);
         const deepDark = y < -0.32 ? 0.42 : 0.24;
         lum *= 1.0 - bankWet * deepDark;
+      }
+      if (isMata && z >= 2.0 && z <= 22.0) {
+        const shade = Math.sin(((z - 2.0) / 20.0) * Math.PI);
+        lum *= 1.0 - shade * 0.14; // Sombra fresca das copas na Caatinga densa
+      }
+      if (isLajedo && y > 0.45 && Math.abs(baseX) < 4.5) {
+        lum = Math.min(1.09, lum + 0.05);
       }
       if (Math.abs(baseX) >= 5.0 && Math.abs(baseX) <= 6.2) {
         lum *= 0.90; // Sombra sutil no encontro estrada <-> barranco externo
@@ -611,19 +628,34 @@ export class SertaoWorld {
       this._addGroundShadow(root, `sPlantSh_${idx}_${plant.z}`, plant.x, plant.z, 1.15);
     }
 
-    if (idx % 2 === 0 && !isRiver) {
-      const hy = terrainY(12.2, 13.0);
+    if ((idx % 2 === 0 || isFazenda) && !isRiver && !isLajedo) {
+      const houseSide = isFazenda ? -1 : 1;
+      const hx = houseSide * 12.6;
+      const hy = terrainY(12.2, hx);
       this._scenerySlots.push({
         file: 'env_house.glb',
         parent: root,
-        x: 13.0,
+        x: hx,
         y: hy - 0.08,
         z: 12.2,
-        rotY: -0.22,
+        rotY: houseSide > 0 ? -0.22 : Math.PI + 0.22,
         scale: 0.98,
       });
-      this._addGroundShadow(root, `sHouseSh_${idx}`, 13.0, 12.2, 3.3);
-      this._addSerroteHill(root, 100 + idx, -21.0, 13.5);
+      this._addGroundShadow(root, `sHouseSh_${idx}`, hx, 12.2, 3.3);
+      if (isFazenda) {
+        const h2y = terrainY(15.6, 13.4);
+        this._scenerySlots.push({
+          file: 'env_house.glb',
+          parent: root,
+          x: 13.4,
+          y: h2y - 0.08,
+          z: 15.6,
+          rotY: -0.35,
+          scale: 0.92,
+        });
+        this._addGroundShadow(root, `sHouseSh2_${idx}`, 13.4, 15.6, 3.1);
+      }
+      this._addSerroteHill(root, 100 + idx, -houseSide * 21.0, 13.5);
     } else if (!isRiver) {
       const ty = terrainY(15.2, -9.4);
       this._scenerySlots.push({
@@ -633,14 +665,25 @@ export class SertaoWorld {
         y: ty - 0.08,
         z: 15.2,
         rotY: idx * 0.85,
-        scale: 1.10,
+        scale: isMata ? 1.24 : 1.10,
       });
       this._addGroundShadow(root, `sTreeSh_${idx}`, -9.4, 15.2, 2.7);
       this._addSerroteHill(root, 100 + idx, 21.5, 12.5);
     }
 
+    if (isMata) {
+      const my2 = terrainY(8.4, 9.2);
+      this._scenerySlots.push(
+        { file: 'env_juazeiro.glb', parent: root, x: 9.2, y: my2 - 0.08, z: 8.4, rotY: idx + 1.2, scale: 1.20 },
+        { file: 'env_palma.glb', parent: root, x: -7.6, y: terrainY(18.6, -7.6) - 0.08, z: 18.6, rotY: 0.6, scale: 1.14 },
+        { file: 'env_mandacaru.glb', parent: root, x: 7.4, y: terrainY(17.2, 7.4) - 0.08, z: 17.2, rotY: 1.7, scale: 1.15 }
+      );
+      this._addGroundShadow(root, `sMataSh_${idx}`, 9.2, 8.4, 2.8);
+    }
+
     // Árvores retorcidas com raízes no chão + pedras estratificadas parciais nas margens externas + capim seco orgânico
-    [3.6, 10.6, 17.4, 21.6].forEach((rz, ri) => {
+    const treeZList = isMata ? [2.8, 7.4, 12.2, 16.8, 21.4] : [3.6, 10.6, 17.4, 21.6];
+    treeZList.forEach((rz, ri) => {
       if (isRiver && rz >= 4.8 && rz <= 19.2) return;
       const rx = (ri % 2 === 0 ? 1 : -1) * (6.85 + ((ri + idx) % 3) * 0.85);
       const ry = terrainY(rz, rx);
@@ -654,7 +697,7 @@ export class SertaoWorld {
         ry - 0.04,
         rz,
         idx * 7 + ri,
-        ri % 2 === 0
+        isMata ? false : ri % 2 === 0
       );
       this._addGroundShadow(root, `sCrkSh_${idx}_${ri}`, rx, rz, 1.45);
     });
@@ -941,6 +984,86 @@ export class SertaoWorld {
         mudDisc.scaling = new Vector3(1.12, 1.50, 1);
         mudDisc.position = new Vector3(mx, my + 0.025, mz);
       });
+    } else if (isLajedo) {
+      // Região de lajedos: grandes formações e lajes estratificadas de arenito nos dois lados da pista
+      for (let lz = 3.2; lz < 21.6; lz += 3.8) {
+        [-7.25, 7.25].forEach((lx, li) => {
+          const ly = terrainY(lz, lx);
+          const slab = createOrganicRockMesh(`lajedoSlab_${idx}_${lz}_${li}`, this.scene, {
+            rx: 1.65 + (li % 2) * 0.45,
+            ry: 1.05 + (Math.round(lz) % 3) * 0.35,
+            rz: 2.15,
+            seed: Math.round(lz * 9 + li * 13 + idx),
+            latSteps: 5,
+            lonSteps: 8,
+          });
+          slab.material = li % 2 === 0 ? this._materials.sandstone : this._materials.sandstoneDark;
+          slab.parent = root;
+          slab.position = new Vector3(lx, ly + 0.42, lz);
+        });
+      }
+      // Monólitos maiores no fundo compondo paisagem pedregosa
+      [-10.8, 11.2].forEach((mx, mi) => {
+        const monolith = createOrganicRockMesh(`lajedoMono_${idx}_${mi}`, this.scene, {
+          rx: 2.4,
+          ry: 2.8,
+          rz: 2.8,
+          seed: idx * 29 + mi * 7,
+          latSteps: 5,
+          lonSteps: 8,
+        });
+        monolith.material = this._materials.sandstoneDark;
+        monolith.parent = root;
+        monolith.position = new Vector3(mx, 0.9, 9.5 + mi * 4.5);
+      });
+    } else if (isFazenda) {
+      // Pequenas propriedades rurais: currais laterais em madeira, fardos e potes de barro rurais
+      [-8.4, 8.4].forEach((cx, ci) => {
+        const cz = ci === 0 ? 7.6 : 15.6;
+        const cy = terrainY(cz, cx);
+        for (let pi = 0; pi < 3; pi++) {
+          const pz = cz - 2.2 + pi * 2.2;
+          const post = MeshBuilder.CreateCylinder(
+            `curralPost_${idx}_${ci}_${pi}`,
+            { diameterTop: 0.14, diameterBottom: 0.19, height: 1.25, tessellation: 6 },
+            this.scene
+          );
+          post.material = this._materials.wood;
+          post.parent = root;
+          post.position = new Vector3(cx, cy + 0.54, pz);
+        }
+        const rail = MeshBuilder.CreateBox(
+          `curralRail_${idx}_${ci}`,
+          { width: 0.08, height: 0.10, depth: 4.5 },
+          this.scene
+        );
+        rail.material = this._materials.woodPale;
+        rail.parent = root;
+        rail.position = new Vector3(cx, cy + 0.78, cz);
+      });
+      const potY = terrainY(9.2, -6.4);
+      const jug = MeshBuilder.CreateSphere(`ruralJug_${idx}`, { diameter: 0.72, segments: 6 }, this.scene);
+      jug.material = this._materials.clayPot;
+      jug.parent = root;
+      jug.scaling = new Vector3(1, 1.25, 1);
+      jug.position = new Vector3(-6.4, potY + 0.30, 9.2);
+    } else if (isMata) {
+      // Caatinga fechada: afloramentos discretos e galhos/raízes saindo dos barrancos externos
+      for (let mz = 4.2; mz < 20.5; mz += 4.2) {
+        [-5.85, 5.85].forEach((mx, mi) => {
+          const my = terrainY(mz, mx);
+          const rootLog = MeshBuilder.CreateCylinder(
+            `mataRoot_${idx}_${mz}_${mi}`,
+            { diameterTop: 0.14, diameterBottom: 0.24, height: 1.85, tessellation: 6 },
+            this.scene
+          );
+          rootLog.material = this._materials.wood;
+          rootLog.parent = root;
+          rootLog.position = new Vector3(mx, my + 0.12, mz);
+          rootLog.rotation.z = (mi === 0 ? -1 : 1) * 1.18;
+          rootLog.rotation.y = (mi === 0 ? 0.3 : -0.3);
+        });
+      }
     } else if (archetype === 'sertao_morro' || archetype === 'sertao_desnivel') {
       // Afloramentos rochosos estratificados encaixados nos barrancos externos sem cobrir as cercas
       for (let bz = 3.8; bz < 20.5; bz += 4.6) {
@@ -1876,6 +1999,9 @@ export class SertaoWorld {
             for (const m of gltfRoot.getChildMeshes(false)) {
               m.isPickable = false;
               m.doNotSyncBoundingInfo = true;
+              if (typeof m.addLODLevel === 'function' && file !== 'env_house.glb' && file !== 'env_juazeiro.glb') {
+                m.addLODLevel(84, null);
+              }
             }
           });
         } catch (err) {
@@ -1995,9 +2121,36 @@ export class SertaoWorld {
       sertao_tunel_pedra: 'Túnel Rochoso',
       sertao_desnivel: 'Vale / Desnível',
       sertao_estreito_lama: 'Estreito & Lama',
-      sertao_plano_curva: 'Estrada Vermelha',
+      sertao_lajedo: 'Lajedo & Pedras',
+      sertao_fazenda_roca: 'Propriedades Rurais',
+      sertao_mata_fechada: 'Caatinga Densa',
+      sertao_plano_curva: 'Caatinga Aberta',
     };
     return labels[slot.archetype] || 'Sertão Nordestino';
+  }
+
+  getCurrentRegionInfo() {
+    const slot = this.getSegmentInfoAtWorldZ(0);
+    if (!slot || slot.biome === 'classic') {
+      return {
+        regionId: 'classic',
+        regionName: 'Estrada da Vila',
+        regionBadge: 'Estrada da Vila',
+        sertaoMeters: 0,
+        sertaoSpanMeters: SERTAO_TOTAL_TARGET_METERS,
+        sertaoProgress: 0,
+        difficulty: 0.2,
+      };
+    }
+    return {
+      regionId: slot.regionId || SERTAO_REGIONS[0].id,
+      regionName: slot.regionName || SERTAO_REGIONS[0].name,
+      regionBadge: slot.regionBadge || SERTAO_REGIONS[0].badge,
+      sertaoMeters: Number(slot.sertaoMeters) || 0,
+      sertaoSpanMeters: SERTAO_TOTAL_TARGET_METERS,
+      sertaoProgress: Number(slot.sertaoProgress) || 0,
+      difficulty: Number(slot.difficulty) || 0.25,
+    };
   }
 
   getSegmentInfoAtWorldZ(zWorld) {
@@ -2042,6 +2195,58 @@ export class SertaoWorld {
       biome: info.biome,
       archetype: info.archetype,
     };
+  }
+
+  jumpToSertaoRegionMeters(targetMeters = 0) {
+    this.biomeDirector.configure({
+      mode: this._trackProfile.mode === 'classic_only' ? 'sertao_only' : this._trackProfile.mode,
+      startBiome: 'sertao_brabo',
+      classicSpanChunks: this._trackProfile.classicSpanChunks,
+      sertaoSpanChunks: Math.max(45, this._trackProfile.sertaoSpanChunks || 45),
+    });
+    const region = this.biomeDirector.jumpToSertaoMeters(targetMeters);
+    // Atualiza metadados da região sob o jogador mantendo a malha plana e preenche todos os próximos na nova região
+    for (let i = 0; i < this._activeSlots.length; i++) {
+      const slot = this._activeSlots[i];
+      if (slot.z < 14) {
+        slot.regionId = region.id;
+        slot.regionName = region.name;
+        slot.regionBadge = region.badge;
+        slot.sertaoMeters = targetMeters;
+        slot.sertaoProgress = Math.min(1, targetMeters / SERTAO_TOTAL_TARGET_METERS);
+        slot.difficulty = region.difficulty;
+        continue;
+      }
+      const spec = this.biomeDirector.nextSegmentSpec();
+      slot.root.setEnabled(false);
+      const zKeep = slot.z;
+      const activeUsed = new Set(
+        this._activeSlots.filter((_, idx) => idx !== i).map((s) => s.root)
+      );
+      const exact = this._sertaoPool.find((m) => m.archetype === spec.archetype && !activeUsed.has(m.root));
+      const fallback = this._sertaoPool.find((m) => !activeUsed.has(m.root)) || this._sertaoPool[0];
+      const mod = exact || fallback;
+      mod.root.position.z = zKeep;
+      mod.root.setEnabled(true);
+      const nextSlot = {
+        z: zKeep,
+        root: mod.root,
+        biome: 'sertao_brabo',
+        archetype: mod.archetype,
+        regionId: spec.regionId,
+        regionName: spec.regionName,
+        regionBadge: spec.regionBadge,
+        sertaoMeters: spec.sertaoMeters,
+        sertaoProgress: spec.sertaoProgress,
+        difficulty: spec.difficulty,
+        bridgeMeshes: mod.bridgeMeshes,
+        hazardRocks: mod.hazardRocks,
+        bridgeLanes: [0, 1],
+      };
+      this._configureSlotBridge(nextSlot);
+      this._activeSlots[i] = nextSlot;
+    }
+    return region;
   }
 
   jumpToSertaoFeature(archetypeId) {
@@ -2250,6 +2455,12 @@ export class SertaoWorld {
         root: mod.root,
         biome: mod.biome,
         archetype: mod.archetype,
+        regionId: spec.regionId,
+        regionName: spec.regionName,
+        regionBadge: spec.regionBadge,
+        sertaoMeters: spec.sertaoMeters,
+        sertaoProgress: spec.sertaoProgress,
+        difficulty: spec.difficulty,
         bridgeMeshes: mod.bridgeMeshes,
         hazardRocks: mod.hazardRocks,
         bridgeLanes: [0, 1],
@@ -2318,6 +2529,12 @@ export class SertaoWorld {
           root: mod.root,
           biome: mod.biome,
           archetype: mod.archetype,
+          regionId: nextSpec.regionId,
+          regionName: nextSpec.regionName,
+          regionBadge: nextSpec.regionBadge,
+          sertaoMeters: nextSpec.sertaoMeters,
+          sertaoProgress: nextSpec.sertaoProgress,
+          difficulty: nextSpec.difficulty,
           bridgeMeshes: mod.bridgeMeshes,
           hazardRocks: mod.hazardRocks,
           bridgeLanes: [0, 1],

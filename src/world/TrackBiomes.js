@@ -40,7 +40,126 @@ export const SERTAO_ARCHETYPES = [
     weight: 0.85,
     minSpeedFactor: 1.0,
   },
+  {
+    id: 'sertao_lajedo',
+    label: 'Região de Lajedo e Pedras',
+    weight: 1.0,
+    minSpeedFactor: 1.0,
+  },
+  {
+    id: 'sertao_fazenda_roca',
+    label: 'Pequenas Propriedades Rurais',
+    weight: 0.95,
+    minSpeedFactor: 1.0,
+  },
+  {
+    id: 'sertao_mata_fechada',
+    label: 'Caatinga Densa e Sombreada',
+    weight: 1.0,
+    minSpeedFactor: 1.0,
+  },
 ];
+
+export const SERTAO_SEGMENT_METERS = 24;
+export const SERTAO_DEFAULT_SPAN_CHUNKS = 45; // 45 x 24m = 1.080m reais jogáveis (>= 1.000m)
+export const SERTAO_TOTAL_TARGET_METERS = SERTAO_DEFAULT_SPAN_CHUNKS * SERTAO_SEGMENT_METERS;
+
+/**
+ * 5 regiões progressivas distribuídas ao longo dos 1.080m da Estrada do Sertão Nordestino.
+ */
+export const SERTAO_REGIONS = [
+  {
+    id: 'caatinga_aberta',
+    name: 'Caatinga Aberta',
+    badge: '1/5 • Caatinga Aberta',
+    startMeters: 0,
+    endMeters: 216,
+    difficulty: 0.16,
+    archetypes: [
+      'sertao_plano_curva',
+      'sertao_plano_curva',
+      'sertao_morro',
+      'sertao_fazenda_roca',
+      'sertao_desnivel',
+      'sertao_rio_pinguela',
+    ],
+  },
+  {
+    id: 'lajedo_pedras',
+    name: 'Lajedo e Pedras',
+    badge: '2/5 • Lajedo e Pedras',
+    startMeters: 216,
+    endMeters: 432,
+    difficulty: 0.38,
+    archetypes: [
+      'sertao_lajedo',
+      'sertao_morro',
+      'sertao_desnivel',
+      'sertao_tunel_pedra',
+      'sertao_estreito_lama',
+      'sertao_lajedo',
+    ],
+  },
+  {
+    id: 'fazenda_varzea',
+    name: 'Propriedades e Riachos',
+    badge: '3/5 • Propriedades e Riachos',
+    startMeters: 432,
+    endMeters: 648,
+    difficulty: 0.58,
+    archetypes: [
+      'sertao_fazenda_roca',
+      'sertao_rio_pinguela',
+      'sertao_plano_curva',
+      'sertao_fazenda_roca',
+      'sertao_rio_pinguela',
+      'sertao_morro',
+    ],
+  },
+  {
+    id: 'mata_densa_lama',
+    name: 'Caatinga Densa e Lama',
+    badge: '4/5 • Caatinga Densa',
+    startMeters: 648,
+    endMeters: 864,
+    difficulty: 0.78,
+    archetypes: [
+      'sertao_mata_fechada',
+      'sertao_estreito_lama',
+      'sertao_desnivel',
+      'sertao_rio_pinguela',
+      'sertao_tunel_pedra',
+      'sertao_mata_fechada',
+    ],
+  },
+  {
+    id: 'boqueirao_canyon',
+    name: 'Boqueirão Rochoso Final',
+    badge: '5/5 • Boqueirão Final',
+    startMeters: 864,
+    endMeters: 1080,
+    difficulty: 1.0,
+    archetypes: [
+      'sertao_tunel_pedra',
+      'sertao_lajedo',
+      'sertao_estreito_lama',
+      'sertao_rio_pinguela',
+      'sertao_morro',
+      'sertao_mata_fechada',
+    ],
+  },
+];
+
+export function getSertaoRegionByMeters(meters = 0) {
+  const clamped = Math.max(0, Number(meters) || 0);
+  const looped = clamped % SERTAO_TOTAL_TARGET_METERS;
+  for (const reg of SERTAO_REGIONS) {
+    if (looped >= reg.startMeters && looped < reg.endMeters) {
+      return reg;
+    }
+  }
+  return SERTAO_REGIONS[SERTAO_REGIONS.length - 1];
+}
 
 export const TRACK_BIOMES = {
   classic: {
@@ -48,13 +167,16 @@ export const TRACK_BIOMES = {
     name: 'Estrada da Vila',
     shortName: 'Vila Sertaneja',
     badge: '🛤️ Pista Clássica',
+    lengthMeters: 168,
     archetypes: ['classic'],
   },
   sertao_brabo: {
     id: 'sertao_brabo',
-    name: 'Estrada do Sertão Nordestino',
+    name: 'Estrada do Sertão Nordestino (1.080m)',
     shortName: 'Sertão Nordestino',
-    badge: '🏜️ Nova Pista Sertão',
+    badge: '🏜️ Sertão 1.080m',
+    lengthMeters: SERTAO_TOTAL_TARGET_METERS,
+    defaultSpanChunks: SERTAO_DEFAULT_SPAN_CHUNKS,
     archetypes: SERTAO_ARCHETYPES.map((a) => a.id),
   },
 };
@@ -187,6 +309,22 @@ export function evaluateSegmentTerrain(
     bendX = Math.sin(u * Math.PI * 2) * 0.34 * pulse;
     narrowFactor = pulse;
     muddy = z >= 6.0 && z <= 18.5;
+  } else if (archetype === 'sertao_lajedo') {
+    // Degrau firme de lajedo rochoso natural com platô e suave transição
+    const shelf = smoothstep(0.06, 0.34, u) * (1 - smoothstep(0.66, 0.94, u));
+    y = 0.92 * shelf + Math.sin(u * Math.PI * 3) * 0.08 * shelf;
+    bendX = Math.sin(u * Math.PI * 2) * 0.28 * Math.sin(u * Math.PI);
+  } else if (archetype === 'sertao_fazenda_roca') {
+    // Estrada rural de pequenas propriedades e currais com suave abaulamento
+    const pulse = Math.sin(u * Math.PI);
+    y = 0.24 * pulse;
+    bendX = Math.sin(u * Math.PI) * 0.32;
+  } else if (archetype === 'sertao_mata_fechada') {
+    // Vale sombreado pela Caatinga densa com raízes nas margens
+    const bowl = smoothstep(0.05, 0.36, u) * (1 - smoothstep(0.64, 0.95, u));
+    y = -0.55 * bowl;
+    bendX = -Math.sin(u * Math.PI) * 0.30;
+    narrowFactor = bowl * 0.30;
   } else if (archetype === 'sertao_plano_curva') {
     // Terreno rústico com ondulação suave e curva panorâmica de estrada de terra
     const pulse = Math.sin(u * Math.PI);
@@ -210,6 +348,13 @@ export function evaluateSegmentTerrain(
     } else if (archetype === 'sertao_estreito_lama') {
       const p2 = Math.sin(u2 * Math.PI);
       y2 = 0.32 * p2 + Math.sin(u2 * Math.PI * 3) * 0.12 * p2;
+    } else if (archetype === 'sertao_lajedo') {
+      const s2 = smoothstep(0.06, 0.34, u2) * (1 - smoothstep(0.66, 0.94, u2));
+      y2 = 0.92 * s2 + Math.sin(u2 * Math.PI * 3) * 0.08 * s2;
+    } else if (archetype === 'sertao_fazenda_roca') {
+      y2 = 0.24 * Math.sin(u2 * Math.PI);
+    } else if (archetype === 'sertao_mata_fechada') {
+      y2 = -0.55 * smoothstep(0.05, 0.36, u2) * (1 - smoothstep(0.64, 0.95, u2));
     } else if (archetype === 'sertao_plano_curva') {
       y2 = 0.46 * Math.sin(u2 * Math.PI);
     }
@@ -239,42 +384,86 @@ export class BiomeDirector {
     this.activeBiome = 'classic';
     this._cycleChunks = 0;
     this._classicSpanChunks = 7; // ~168m na pista clássica antes de entrar no Sertão
-    this._sertaoSpanChunks = 7;  // ~168m no Sertão antes de alternar suavemente de volta
+    this._sertaoSpanChunks = SERTAO_DEFAULT_SPAN_CHUNKS; // 45 x 24m = 1.080m reais jogáveis (>= 1.000m)
     this._archetypeCursor = 0;
+    this._lastSertaoArchetype = null;
     this._forcedArchetype = null;
+    this._sertaoTotalChunksGenerated = 0;
   }
 
   configure({
     mode = 'alternating',
     startBiome = 'classic',
     classicSpanChunks = 7,
-    sertaoSpanChunks = 7,
+    sertaoSpanChunks = SERTAO_DEFAULT_SPAN_CHUNKS,
   } = {}) {
     this.mode = mode;
     this.activeBiome = mode === 'sertao_only' ? 'sertao_brabo' : mode === 'classic_only' ? 'classic' : startBiome;
     this._classicSpanChunks = Math.max(2, classicSpanChunks);
-    this._sertaoSpanChunks = Math.max(2, sertaoSpanChunks);
+    this._sertaoSpanChunks = Math.max(4, sertaoSpanChunks);
     this._cycleChunks = 0;
     this._archetypeCursor = 0;
+    this._lastSertaoArchetype = null;
     this._forcedArchetype = null;
+    this._sertaoTotalChunksGenerated = 0;
   }
 
   setForcedArchetype(archetypeId = null) {
     this._forcedArchetype = archetypeId || null;
   }
 
+  /**
+   * Avança imediatamente para qualquer ponto dos 1.080m da Nova Pista do Sertão (usado no Modo de Teste).
+   */
+  jumpToSertaoMeters(targetMeters = 0) {
+    const safeMeters = Math.max(0, Number(targetMeters) || 0);
+    const targetChunk = Math.floor(safeMeters / SERTAO_SEGMENT_METERS);
+    this.activeBiome = 'sertao_brabo';
+    if (this.mode === 'classic_only') {
+      this.mode = 'sertao_only';
+    }
+    this._cycleChunks = targetChunk % this._sertaoSpanChunks;
+    this._sertaoTotalChunksGenerated = targetChunk;
+    this._archetypeCursor = targetChunk;
+    this._forcedArchetype = null;
+    return getSertaoRegionByMeters(safeMeters);
+  }
+
   nextSegmentSpec() {
     const biome = this.activeBiome;
     let archetype = 'classic';
+    let region = SERTAO_REGIONS[0];
+    let sertaoMeters = 0;
+    let sertaoProgress = 0;
+    let difficulty = 0.25;
 
     if (biome === 'sertao_brabo') {
+      sertaoMeters = (this._cycleChunks % this._sertaoSpanChunks) * SERTAO_SEGMENT_METERS;
+      const spanMeters = Math.max(SERTAO_SEGMENT_METERS, this._sertaoSpanChunks * SERTAO_SEGMENT_METERS);
+      // Mapeia proporcionalmente para cobrir todas as 5 regiões mesmo em alternâncias curtas de teste
+      const mappedMeters = (sertaoMeters / spanMeters) * SERTAO_TOTAL_TARGET_METERS;
+      region = getSertaoRegionByMeters(mappedMeters);
+      sertaoProgress = Math.min(1, mappedMeters / SERTAO_TOTAL_TARGET_METERS);
+      difficulty = region.difficulty;
+
       if (this._forcedArchetype) {
         archetype = this._forcedArchetype;
         this._forcedArchetype = null;
       } else {
-        archetype = SERTAO_ARCHETYPES[this._archetypeCursor % SERTAO_ARCHETYPES.length].id;
+        const pool = region.archetypes;
+        const offset = (this._archetypeCursor + Math.floor(this._sertaoTotalChunksGenerated / pool.length)) % pool.length;
+        const altOffset = (offset + 1 + (this._sertaoTotalChunksGenerated % Math.max(1, pool.length - 1))) % pool.length;
+        let candidate = pool[(this._sertaoTotalChunksGenerated % 3 === 1) ? altOffset : offset];
+        // Evita repetição direta de trechos especiais seguidos (ex: dois túneis ou dois rios colados)
+        if (candidate === this._lastSertaoArchetype && pool.length > 1) {
+          const nextIdx = (pool.indexOf(candidate) + 1) % pool.length;
+          candidate = pool[nextIdx];
+        }
+        archetype = candidate;
         this._archetypeCursor += 1;
       }
+      this._lastSertaoArchetype = archetype;
+      this._sertaoTotalChunksGenerated += 1;
     }
 
     let transitionEdge = 'none';
@@ -288,11 +477,19 @@ export class BiomeDirector {
         this._cycleChunks = 0;
         this.activeBiome = biome === 'classic' ? 'sertao_brabo' : 'classic';
       }
+    } else if (this.mode === 'sertao_only' && this._cycleChunks >= this._sertaoSpanChunks) {
+      this._cycleChunks = 0;
     }
 
     return {
       biome,
       archetype,
+      regionId: region.id,
+      regionName: region.name,
+      regionBadge: region.badge,
+      sertaoMeters,
+      sertaoProgress,
+      difficulty,
       transitionEdge,
     };
   }
