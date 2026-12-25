@@ -1463,6 +1463,7 @@ function startNewRun(modeOverride = null) {
         }
       : { mode: 'alternating', startBiome: 'classic', classicSpanChunks: 7, sertaoSpanChunks: 7 };
 
+  game.setBiomeWarmth(trackProfile.startBiome === 'sertao_brabo', true);
   world.reset(trackProfile);
   lastActiveBiomeId = world.getActiveBiome().id;
   lulinha.setLoopPreview(false);
@@ -2060,6 +2061,7 @@ game.start((deltaTime) => {
 
     world.update(simDt, sfx);
     const activeBiome = world.getActiveBiome();
+    game.setBiomeWarmth(activeBiome.id === 'sertao_brabo', false);
     if (activeBiome.id !== lastActiveBiomeId) {
       lastActiveBiomeId = activeBiome.id;
       if (!isTutorial && bonusTimer <= 0) {

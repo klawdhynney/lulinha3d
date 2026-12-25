@@ -75,6 +75,7 @@ const srcFiles = [
   'src/entities/LulinhaGLB.js',
   'src/world/ObstacleManager.js',
   'src/world/SertaoWorld.js',
+  'src/world/SertaoVisualBuilders.js',
   'src/world/TrackBiomes.js',
   'src/progression/StageConfig.js',
 ];

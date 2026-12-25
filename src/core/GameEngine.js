@@ -115,6 +115,8 @@ export class GameEngine {
     this._atmoPhase = 0;
     this._weatherCloud = 0;
     this._weatherRain = 0;
+    this._biomeWarmth = 0;
+    this._biomeWarmTarget = 0;
 
     this.camera = this._createVerticalCamera();
     this._createEnvironmentIBL();
@@ -258,6 +260,12 @@ export class GameEngine {
     Color3.LerpToRef(a.fog, b.fog, smooth, this.scene.fogColor);
     this.scene.environmentIntensity = a.envIntensity + (b.envIntensity - a.envIntensity) * smooth;
 
+    const warmMix = Math.max(0, Math.min(1, this._biomeWarmth || 0));
+    if (warmMix > 0.01 && Math.floor(wrapped) !== 3) {
+      // Leve calor dourado no horizonte quando na Estrada do Sertão Nordestino
+      Color3.LerpToRef(this.scene.fogColor, new Color3(0.88, 0.77, 0.65), warmMix * 0.28, this.scene.fogColor);
+    }
+
     const cloudMix = Math.max(0, Math.min(1, this._weatherCloud || 0));
     const rainMix = Math.max(0, Math.min(1, this._weatherRain || 0));
     if (cloudMix > 0 || rainMix > 0) {
@@ -300,13 +308,31 @@ export class GameEngine {
     this._applyAtmosphere(this._atmoPhase);
   }
 
+  setBiomeWarmth(active = false, immediate = false) {
+    this._biomeWarmTarget = active ? 1 : 0;
+    if (immediate) {
+      this._biomeWarmth = this._biomeWarmTarget;
+      this._applyAtmosphere(this._atmoPhase);
+    }
+  }
+
   updateAtmosphere(deltaTime, targetStageIndex) {
     const target = Math.max(0, targetStageIndex);
-    if (Math.abs(target - this._atmoPhase) < 0.0005) return this._atmoPhase;
-    // Transição suave (~3.5s) ao cruzar cada marco de 500m
-    const step = Math.min(Math.abs(target - this._atmoPhase), deltaTime * 0.30);
-    this._atmoPhase += Math.sign(target - this._atmoPhase) * step;
-    this._applyAtmosphere(this._atmoPhase);
+    let dirty = false;
+    if (Math.abs(this._biomeWarmTarget - this._biomeWarmth) > 0.002) {
+      const wStep = Math.min(Math.abs(this._biomeWarmTarget - this._biomeWarmth), deltaTime * 0.42);
+      this._biomeWarmth += Math.sign(this._biomeWarmTarget - this._biomeWarmth) * wStep;
+      dirty = true;
+    }
+    if (Math.abs(target - this._atmoPhase) >= 0.0005) {
+      // Transição suave (~3.5s) ao cruzar cada marco de 500m
+      const step = Math.min(Math.abs(target - this._atmoPhase), deltaTime * 0.30);
+      this._atmoPhase += Math.sign(target - this._atmoPhase) * step;
+      dirty = true;
+    }
+    if (dirty) {
+      this._applyAtmosphere(this._atmoPhase);
+    }
     return this._atmoPhase;
   }
 

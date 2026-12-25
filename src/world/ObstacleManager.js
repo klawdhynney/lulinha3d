@@ -15,6 +15,7 @@ import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTextur
 import { Color3 } from '@babylonjs/core/Maths/math.color.pure.js';
 import { Vector3, Quaternion, Matrix } from '@babylonjs/core/Maths/math.vector.pure.js';
 import { SERTAO_FRUITS, pickRandomSertaoFruit } from './SertaoFruits.js';
+import { createOrganicRockMesh, createDetailedRockTextures } from './SertaoVisualBuilders.js';
 
 export { SERTAO_FRUITS };
 
@@ -1095,9 +1096,24 @@ export class ObstacleManager {
       puAcarajeVatapa: makeMat('puAcarajeVatapa', 0.96, 0.66, 0.12, 0.28),
       puAcarajeCaruru: makeMat('puAcarajeCaruru', 0.28, 0.52, 0.12, 0.15),
       puAcarajePepper: makeMat('puAcarajePepper', 0.92, 0.18, 0.10, 0.35),
-      sertaoMud: makeMat('obsSertaoMud', 0.27, 0.13, 0.07, 0.02, 0.32),
+      sertaoMud: (() => {
+        const m = new StandardMaterial('obsSertaoMudStd', this.scene);
+        m.diffuseColor = new Color3(0.22, 0.10, 0.05);
+        m.specularColor = new Color3(0.32, 0.22, 0.14);
+        m.specularPower = 54;
+        return m;
+      })(),
       sertaoRoot: makeMat('obsSertaoRoot', 0.38, 0.22, 0.11, 0, 0.14),
-      sertaoSandstone: makeMat('obsSertaoSandstone', 0.64, 0.32, 0.18, 0, 0.15),
+      sertaoSandstone: (() => {
+        const texPair = createDetailedRockTextures(this.scene);
+        const m = new StandardMaterial('obsSertaoSandstoneMat', this.scene);
+        m.diffuseTexture = texPair.diffuseTex;
+        m.bumpTexture = texPair.bumpTex;
+        m.bumpTexture.level = 0.75;
+        m.specularColor = new Color3(0.08, 0.06, 0.04);
+        m.specularPower = 28;
+        return m;
+      })(),
       spark: sparkMat,
       dust: dustMat,
     };
@@ -1642,30 +1658,34 @@ export class ObstacleManager {
 
   _buildRaizRetorcida(idx) {
     const root = new TransformNode(`raizObs_${idx}`, this.scene);
-    this._addShadow(root, `rzSh_${idx}`, 0.85, 0.38);
+    this._addShadow(root, `rzSh_${idx}`, 0.95, 0.42);
 
-    // Tronco e raízes retorcidas expostas cruzando a estrada vermelha (pular por cima)
-    const mainRoot = MeshBuilder.CreateCylinder(
-      `raizMain_${idx}`,
-      { diameterTop: 0.28, diameterBottom: 0.38, height: 1.56, tessellation: 7 },
-      this.scene
-    );
-    mainRoot.material = this._materials.sertaoRoot;
-    mainRoot.parent = root;
-    mainRoot.rotation.z = Math.PI / 2;
-    mainRoot.rotation.y = 0.18;
-    mainRoot.position = new Vector3(0, 0.20, 0);
-
-    [-0.45, 0.42].forEach((kx, ki) => {
-      const knot = MeshBuilder.CreateCapsule(
-        `raizKnot_${idx}_${ki}`,
-        { radius: 0.13, height: 0.62, tessellation: 6 },
+    // Raízes retorcidas segmentadas entrando no solo com nós e lascas de casca
+    [-0.42, 0, 0.42].forEach((rx, si) => {
+      const seg = MeshBuilder.CreateCylinder(
+        `raizSeg_${idx}_${si}`,
+        { diameterTop: 0.22, diameterBottom: 0.34, height: 0.64, tessellation: 7 },
         this.scene
       );
-      knot.material = this._materials.woodDark;
+      seg.material = this._materials.sertaoRoot;
+      seg.parent = root;
+      seg.rotation.z = Math.PI / 2 + (si === 0 ? -0.26 : si === 2 ? 0.26 : 0);
+      seg.rotation.y = (si - 1) * 0.22;
+      seg.position = new Vector3(rx, si === 1 ? 0.24 : 0.14, (si === 1 ? -0.06 : 0.06));
+    });
+
+    [-0.58, 0.56].forEach((kx, ki) => {
+      const knot = createOrganicRockMesh(`raizClod_${idx}_${ki}`, this.scene, {
+        rx: 0.22,
+        ry: 0.14,
+        rz: 0.22,
+        seed: 20 + idx + ki,
+        latSteps: 4,
+        lonSteps: 6,
+      });
+      knot.material = this._materials.sertaoSandstone;
       knot.parent = root;
-      knot.position = new Vector3(kx, 0.26, (ki === 0 ? -1 : 1) * 0.12);
-      knot.rotation.z = ki === 0 ? 0.55 : -0.62;
+      knot.position = new Vector3(kx, 0.06, 0.05);
     });
 
     this._optimizeAnimalMeshes(root);
@@ -1675,39 +1695,43 @@ export class ObstacleManager {
   _buildLamaAtolada(idx) {
     const root = new TransformNode(`lamaObs_${idx}`, this.scene);
 
-    // Poça funda de lama escura com galho atolado e pedrinhas na borda (pular ou desviar)
+    // Borda de barro revolvido orgânica + poça úmida brilhante + seixos e galho atolado
     const puddle = MeshBuilder.CreateDisc(
       `lamaDisc_${idx}`,
-      { radius: 0.86, tessellation: 14 },
+      { radius: 0.88, tessellation: 16 },
       this.scene
     );
     puddle.material = this._materials.sertaoMud;
     puddle.parent = root;
     puddle.rotation.x = Math.PI / 2;
-    puddle.scaling = new Vector3(1.02, 1.32, 1);
-    puddle.position = new Vector3(0, 0.028, 0);
+    puddle.scaling = new Vector3(1.06, 1.38, 1);
+    puddle.position = new Vector3(0, 0.032, 0);
 
-    const rim = MeshBuilder.CreateTorus(
-      `lamaRim_${idx}`,
-      { diameter: 1.56, thickness: 0.12, tessellation: 14 },
-      this.scene
-    );
-    rim.material = this._materials.groundMound;
-    rim.parent = root;
-    rim.rotation.x = Math.PI / 2;
-    rim.scaling = new Vector3(1.0, 1.28, 0.45);
-    rim.position = new Vector3(0, 0.032, 0);
+    for (let bi = 0; bi < 4; bi++) {
+      const ang = (bi / 4) * Math.PI * 2 + 0.4;
+      const clod = createOrganicRockMesh(`lamaClod_${idx}_${bi}`, this.scene, {
+        rx: 0.24,
+        ry: 0.12,
+        rz: 0.28,
+        seed: 40 + idx + bi,
+        latSteps: 4,
+        lonSteps: 6,
+      });
+      clod.material = this._materials.sertaoSandstone;
+      clod.parent = root;
+      clod.position = new Vector3(Math.cos(ang) * 0.72, 0.04, Math.sin(ang) * 0.92);
+    }
 
     const stuckBranch = MeshBuilder.CreateCylinder(
       `lamaBranch_${idx}`,
-      { diameterTop: 0.09, diameterBottom: 0.15, height: 1.05, tessellation: 6 },
+      { diameterTop: 0.08, diameterBottom: 0.14, height: 1.05, tessellation: 6 },
       this.scene
     );
     stuckBranch.material = this._materials.sertaoRoot;
     stuckBranch.parent = root;
-    stuckBranch.position = new Vector3(0.18, 0.14, 0.08);
-    stuckBranch.rotation.z = 0.85;
-    stuckBranch.rotation.y = 0.4;
+    stuckBranch.position = new Vector3(0.18, 0.12, 0.08);
+    stuckBranch.rotation.z = 0.88;
+    stuckBranch.rotation.y = 0.42;
 
     this._optimizeAnimalMeshes(root);
     return { node: root };
@@ -1715,37 +1739,42 @@ export class ObstacleManager {
 
   _buildPassagemRochosa(idx) {
     const root = new TransformNode(`rockArchObs_${idx}`, this.scene);
-    this._addShadow(root, `raSh_${idx}`, 1.1, 0.45);
+    this._addShadow(root, `raSh_${idx}`, 1.15, 0.48);
 
-    // Arco rochoso natural com passagem baixa embaixo (deslizar por baixo!)
-    [-0.95, 0.95].forEach((px, pi) => {
-      const col = MeshBuilder.CreatePolyhedron(
-        `raCol_${idx}_${pi}`,
-        { type: 1, size: 0.65 },
-        this.scene
-      );
+    // Arco rochoso esculpido com blocos orgânicos estratificados + tora escorando
+    [-0.96, 0.96].forEach((px, pi) => {
+      const col = createOrganicRockMesh(`raCol_${idx}_${pi}`, this.scene, {
+        rx: 0.36,
+        ry: 1.12,
+        rz: 0.44,
+        seed: 60 + idx * 3 + pi,
+        latSteps: 5,
+        lonSteps: 8,
+      });
       col.material = this._materials.sertaoSandstone;
       col.parent = root;
-      col.scaling = new Vector3(0.55, 1.85, 0.68);
-      col.position = new Vector3(px, 1.05, 0);
+      col.position = new Vector3(px, 0.98, 0);
     });
 
-    const lintel = MeshBuilder.CreatePolyhedron(
-      `raLintel_${idx}`,
-      { type: 2, size: 1.15 },
-      this.scene
-    );
+    const lintel = createOrganicRockMesh(`raLintel_${idx}`, this.scene, {
+      rx: 1.32,
+      ry: 0.42,
+      rz: 0.56,
+      seed: 80 + idx,
+      latSteps: 5,
+      lonSteps: 9,
+      flattenBottom: false,
+    });
     lintel.material = this._materials.sertaoSandstone;
     lintel.parent = root;
-    lintel.scaling = new Vector3(1.38, 0.56, 0.72);
-    lintel.position = new Vector3(0, 1.82, 0);
+    lintel.position = new Vector3(0, 1.88, 0);
 
     const timber = MeshBuilder.CreateCylinder(
       `raTimber_${idx}`,
-      { diameter: 0.17, height: 2.08, tessellation: 6 },
+      { diameter: 0.16, height: 2.04, tessellation: 7 },
       this.scene
     );
-    timber.material = this._materials.woodDark;
+    timber.material = this._materials.sertaoRoot;
     timber.parent = root;
     timber.rotation.z = Math.PI / 2;
     timber.position = new Vector3(0, 1.48, 0);
@@ -1756,28 +1785,32 @@ export class ObstacleManager {
 
   _buildRochaSertao(idx) {
     const root = new TransformNode(`tallRockObs_${idx}`, this.scene);
-    this._addShadow(root, `trSh_${idx}`, 0.92, 0.72);
+    this._addShadow(root, `trSh_${idx}`, 0.98, 0.78);
 
-    // Formação alta de arenito do Sertão (desviar de faixa ou usar Foguete Pulo Duplo)
-    const base = MeshBuilder.CreatePolyhedron(
-      `trBase_${idx}`,
-      { type: 2, size: 0.92 },
-      this.scene
-    );
+    // Formação rochosa alta e irregular em camadas (não parece pirâmide geométrica)
+    const base = createOrganicRockMesh(`trBase_${idx}`, this.scene, {
+      rx: 0.86,
+      ry: 0.96,
+      rz: 0.82,
+      seed: 100 + idx,
+      latSteps: 6,
+      lonSteps: 9,
+    });
     base.material = this._materials.sertaoSandstone;
     base.parent = root;
-    base.scaling = new Vector3(0.95, 1.12, 0.90);
-    base.position = new Vector3(0, 0.78, 0);
+    base.position = new Vector3(0, 0.76, 0);
 
-    const crown = MeshBuilder.CreatePolyhedron(
-      `trTop_${idx}`,
-      { type: 1, size: 0.62 },
-      this.scene
-    );
-    crown.material = this._materials.rock;
+    const crown = createOrganicRockMesh(`trTop_${idx}`, this.scene, {
+      rx: 0.56,
+      ry: 0.58,
+      rz: 0.54,
+      seed: 130 + idx,
+      latSteps: 5,
+      lonSteps: 8,
+    });
+    crown.material = this._materials.sertaoSandstone;
     crown.parent = root;
-    crown.scaling = new Vector3(0.86, 0.92, 0.80);
-    crown.position = new Vector3(0.06, 1.42, -0.05);
+    crown.position = new Vector3(0.08, 1.42, -0.05);
 
     this._optimizeAnimalMeshes(root);
     return { node: root };
