@@ -1621,8 +1621,8 @@ export class LulinhaGLB {
       const gallopBob = isMounted
         ? (this._heightAboveGround > 0.12 ? 0 : Math.abs(Math.cos(gallopPhase)) * (isCart ? 0.03 : useGlbMount ? 0.055 : 0.065))
         : 0;
-      const targetRiderY = isCart ? 0.68 + gallopBob : isMounted ? (useGlbMount ? 0.54 : 0.56) + gallopBob : isSlideFallback ? -0.18 : 0;
-      const targetRiderZ = isCart ? -0.96 : isMounted ? (useGlbMount ? 0.05 : -0.02) : 0;
+      const targetRiderY = isCart ? 0.86 + gallopBob : isMounted ? (useGlbMount ? 0.54 : 0.56) + gallopBob : isSlideFallback ? -0.18 : 0;
+      const targetRiderZ = isCart ? -1.14 : isMounted ? (useGlbMount ? 0.05 : -0.02) : 0;
       this._motionPivot.position.y += (targetRiderY - this._motionPivot.position.y) * Math.min(1, deltaTime * 22);
       this._motionPivot.position.z += (targetRiderZ - this._motionPivot.position.z) * blend;
       if (this.state !== 'fall') {
