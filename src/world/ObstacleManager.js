@@ -77,7 +77,7 @@ const COIN_TIERS = {
     key: 'gold',
     value: 1,
     xp: 2,
-    scale: 1.0,
+    scale: 0.84,
     shape: 'star',
     gemColors: ['#fff67a', '#ffd524', '#d98f08', '#a15b00'],
     spark: [1.0, 0.88, 0.28],
@@ -87,7 +87,7 @@ const COIN_TIERS = {
     key: 'blue',
     value: 3,
     xp: 4,
-    scale: 1.04,
+    scale: 0.86,
     shape: 'spade',
     gemColors: ['#5ce1ff', '#1685ff', '#0038b8', '#001d75'],
     spark: [0.22, 0.68, 1.0],
@@ -97,7 +97,7 @@ const COIN_TIERS = {
     key: 'green',
     value: 5,
     xp: 6,
-    scale: 1.06,
+    scale: 0.88,
     shape: 'diamond',
     gemColors: ['#7dff7e', '#1ed435', '#099020', '#035714'],
     spark: [0.25, 0.94, 0.40],
@@ -107,7 +107,7 @@ const COIN_TIERS = {
     key: 'purple',
     value: 8,
     xp: 9,
-    scale: 1.09,
+    scale: 0.90,
     shape: 'club',
     gemColors: ['#f27dff', '#aa2df0', '#6d0fb8', '#3c046e'],
     spark: [0.80, 0.35, 1.0],
@@ -117,7 +117,7 @@ const COIN_TIERS = {
     key: 'red',
     value: 10,
     xp: 12,
-    scale: 1.12,
+    scale: 0.92,
     shape: 'heart',
     gemColors: ['#ff6e6e', '#e81628', '#a60516', '#69000b'],
     spark: [1.0, 0.28, 0.32],
@@ -180,9 +180,9 @@ const GLB_ANIMAL_SPECS = {
   jararaca: {
     fileName: 'jararaca.glb',
     coiledFileName: 'jararaca_enrolada.glb',
-    coiledScale: 1.55,
+    coiledScale: 1.12,
     coiledRotY: -Math.PI / 2,
-    scale: 2.35,
+    scale: 1.65,
     rotY: -Math.PI / 2,
     baseY: 0,
     usePresetAnim: false,
@@ -203,13 +203,23 @@ const GLB_ANIMAL_SPECS = {
   escorpiao: {
     fileName: 'escorpiao.glb',
     scale: 1.55,
-    rotY: Math.PI / 2,
+    rotY: -Math.PI / 2,
     baseY: 0,
     usePresetAnim: false,
+    boneRig: {
+      body: 'Body',
+      tailBase: 'TailBase',
+      tailMid: 'TailMid',
+      tailStinger: 'TailStinger',
+      clawL: 'ClawL',
+      clawR: 'ClawR',
+      legsL: 'LegsL',
+      legsR: 'LegsR',
+    },
   },
   cascavel: {
     fileName: 'cascavel.glb',
-    scale: 1.62,
+    scale: 1.16,
     rotY: -0.58,
     baseY: 0,
     usePresetAnim: false,
@@ -238,18 +248,18 @@ const GLB_STATIC_OBSTACLE_SPECS = {
 };
 
 const GLB_POWERUP_SPECS = {
-  shield: { fileName: 'pu_shield.glb', scale: 1.08 },
-  magnet: { fileName: 'pu_magnet.glb', scale: 1.08 },
-  milk: { fileName: 'pu_milk.glb', scale: 1.12 },
-  mount: { fileName: 'pu_mount.glb', scale: 1.12 },
-  cart: { fileName: 'carroca_lendaria.glb', scale: 0.44 },
-  dende: { fileName: 'pu_dende.glb', scale: 1.14 },
-  turbo: { fileName: 'pu_turbo.glb', scale: 1.10 },
-  fruit: { fileName: 'pu_fruit.glb', scale: 1.24 },
-  doubleJump: { fileName: 'pu_doubleJump.glb', scale: 1.22 },
-  dog: { fileName: 'pu_dog.glb', scale: 1.10 },
-  acaraje: { fileName: 'pu_acaraje.glb', scale: 1.16 },
-  water: { fileName: 'pu_water.glb', scale: 1.20 },
+  shield: { fileName: 'pu_shield.glb', scale: 0.88 },
+  magnet: { fileName: 'pu_magnet.glb', scale: 0.88 },
+  milk: { fileName: 'pu_milk.glb', scale: 0.90 },
+  mount: { fileName: 'pu_mount.glb', scale: 0.90 },
+  cart: { fileName: 'carroca_lendaria.glb', scale: 0.38 },
+  dende: { fileName: 'pu_dende.glb', scale: 0.92 },
+  turbo: { fileName: 'pu_turbo.glb', scale: 0.88 },
+  fruit: { fileName: 'pu_fruit.glb', scale: 0.98 },
+  doubleJump: { fileName: 'pu_doubleJump.glb', scale: 0.96 },
+  dog: { fileName: 'pu_dog.glb', scale: 0.88 },
+  acaraje: { fileName: 'pu_acaraje.glb', scale: 0.92 },
+  water: { fileName: 'pu_water.glb', scale: 0.96 },
 };
 
 /**
@@ -3510,6 +3520,18 @@ export class ObstacleManager {
     return this._spawnPowerupByType('cart', laneIdx, zPos);
   }
 
+  spawnTestAnimal(type = 'jararaca', laneIdx = 1, zPos = 18) {
+    for (const obs of this.obstacles) {
+      if (obs.active) {
+        obs.active = false;
+        obs.smashed = false;
+        this._stopGlbAnim(obs);
+        obs.node.setEnabled(false);
+      }
+    }
+    return this._activateObstacle(type, Math.max(0, Math.min(2, laneIdx)), zPos, 1, null, false, false);
+  }
+
   _trySpawnFruit(laneIdx, zPos) {
     const acarajeFree = this.powerups.find((p) => !p.active && p.type === 'acaraje');
     const fruitFree = this.powerups.find((p) => !p.active && p.type === 'fruit');
@@ -5150,7 +5172,7 @@ export class ObstacleManager {
       obs.moveSpeed = Math.max(obs.moveSpeed, 2.2 + aggression * 3.6);
     }
 
-    obs.tailPhase += deltaTime * 9.0;
+    obs.tailPhase += deltaTime * (7.5 + (obs.snakeWanderPhase % 2.0));
     const tense = z > 0 && z < 18 ? 1 - z / 18 : 0;
 
     if (obs.dangerRing) {
@@ -5164,18 +5186,35 @@ export class ObstacleManager {
       }
     }
 
-    const sway = Math.sin(obs.tailPhase * 0.75) * (0.07 + tense * 0.14);
-    const jitter = tense > 0.2 ? Math.sin(this._time * 52) * 0.025 * tense : 0;
-    const strikeZ = z > 0 && z < 7.0 ? -Math.sin((1 - z / 7.0) * Math.PI) * 0.34 : 0;
-    const squash = 1 + Math.sin(obs.tailPhase * 1.1) * (0.025 + tense * 0.045);
+    const p = obs.tailPhase;
+    const scuttleX = Math.sin(p * 0.38 + obs.snakeWanderPhase) * (0.14 + tense * 0.08);
+    const sway = Math.sin(p * 0.65) * (0.06 + tense * 0.10);
+    const strikeProgress = z > 0 && z < 7.0 ? Math.sin((1 - z / 7.0) * Math.PI) : 0;
+    const strikeZ = -strikeProgress * 0.36;
 
     if (obs.glb) {
-      obs.glb.motionPivot.position.set(jitter, 0, strikeZ);
-      obs.glb.motionPivot.rotation.set(strikeZ * 0.38, sway, -sway * 0.25);
-      obs.glb.motionPivot.scaling.set(squash, 2 - squash, squash);
+      const { motionPivot, bones } = obs.glb;
+      motionPivot.position.set(scuttleX, 0, strikeZ);
+      motionPivot.rotation.set(strikeProgress * 0.16, sway, -sway * 0.22);
+
+      if (bones) {
+        const legCycle = Math.sin(p * 2.2);
+        this._applyGlbBoneOffset(bones.legsL, legCycle * 0.18, legCycle * 0.12, 0);
+        this._applyGlbBoneOffset(bones.legsR, -legCycle * 0.18, -legCycle * 0.12, 0);
+
+        const clawSnap = Math.sin(p * 1.4) * (0.08 + tense * 0.16) + strikeProgress * 0.24;
+        this._applyGlbBoneOffset(bones.clawL, 0, clawSnap, clawSnap * 0.35);
+        this._applyGlbBoneOffset(bones.clawR, 0, -clawSnap, -clawSnap * 0.35);
+
+        const tailRaise = 0.10 + tense * 0.24 - strikeProgress * 0.42;
+        const tailWhip = strikeProgress * 0.58;
+        this._applyGlbBoneOffset(bones.tailBase, tailRaise, Math.sin(p * 0.9) * 0.08, 0);
+        this._applyGlbBoneOffset(bones.tailMid, tailRaise * 0.8 + tailWhip * 0.5, 0, 0);
+        this._applyGlbBoneOffset(bones.tailStinger, -tailRaise * 0.5 + tailWhip, 0, 0);
+      }
     } else if (obs.bodyPivot) {
-      obs.bodyPivot.position.set(jitter, 0.24, strikeZ);
-      obs.bodyPivot.rotation.set(strikeZ * 0.35, sway, 0);
+      obs.bodyPivot.position.set(scuttleX, 0.24, strikeZ);
+      obs.bodyPivot.rotation.set(strikeProgress * 0.35, sway, 0);
     }
   }
 
@@ -5628,8 +5667,8 @@ export class ObstacleManager {
       const puGroundY = getGroundInfo ? getGroundInfo(pu.node.position.z, pu.node.position.x).y : 0;
       pu.node.position.y = puGroundY + pu.baseY + Math.sin(pu.phase * 1.1) * 0.14;
 
-      const hitY = Math.abs(pu.node.position.y - (playerY + (isSliding ? 0.55 : 0.95))) < 1.2;
-      if (Math.abs(pu.node.position.z) < 1.1 && Math.abs(pu.node.position.x - playerX) < 1.05 && hitY) {
+      const hitY = Math.abs(pu.node.position.y - (playerY + (isSliding ? 0.55 : 0.95))) < 1.05;
+      if (Math.abs(pu.node.position.z) < 1.05 && Math.abs(pu.node.position.x - playerX) < 0.95 && hitY) {
         pu.flyingToBag = true;
         pu.bagFlightT = 0;
         pu.bagStartPos.copyFrom(pu.node.position);
@@ -5892,17 +5931,19 @@ export class ObstacleManager {
       }
 
       const isGroundHazard = obs.type === 'hole' || obs.type === 'lama_atolada' || obs.type === 'erosao_buraco';
-      const zHitWindow = isGroundHazard ? 0.78 : 0.85;
-      if (dz < zHitWindow && dx < 0.88) {
+      const isSnakeObs = obs.type === 'jararaca' || obs.type === 'cascavel';
+      const zHitWindow = isGroundHazard ? 0.78 : isSnakeObs ? 0.74 : 0.85;
+      const xHitWindow = isSnakeObs ? 0.72 : 0.88;
+      if (dz < zHitWindow && dx < xHitWindow) {
         let hit = false;
         if (obs.type === 'rock' || obs.type === 'raiz_retorcida' || obs.type === 'tronco_caido') {
           hit = playerAboveObs < 0.78;
         } else if (obs.type === 'jararaca') {
-          hit = playerAboveObs < 0.88;
+          hit = playerAboveObs < 0.64;
         } else if (obs.type === 'escorpiao') {
-          hit = playerAboveObs < 0.86;
-        } else if (obs.type === 'cascavel') {
           hit = playerAboveObs < 0.84;
+        } else if (obs.type === 'cascavel') {
+          hit = playerAboveObs < 0.62;
         } else if (obs.type === 'cactus_low') {
           hit = playerAboveObs < 0.80;
         } else if (isGroundHazard) {

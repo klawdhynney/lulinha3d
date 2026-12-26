@@ -328,6 +328,7 @@ const devBtnAlt = document.getElementById('devBtnAlt');
 const devBtnStage = document.getElementById('devBtnStage');
 const devBtnNextFeat = document.getElementById('devBtnNextFeat');
 const devBtnCart = document.getElementById('devBtnCart');
+const devBtnAnimal = document.getElementById('devBtnAnimal');
 const devBtnRestart = document.getElementById('devBtnRestart');
 const inventoryBar = document.getElementById('inventoryBar');
 const useShieldBtn = document.getElementById('useShieldBtn');
@@ -1393,6 +1394,21 @@ devBtnCart?.addEventListener('click', () => {
     obstacles.spawnTestCart(controller.laneIndex + 1, 14);
     showBonusToast('🛒 Carroça Lendária posicionada à frente!', 1.5);
   }
+});
+
+const TEST_ANIMAL_TYPES = ['jararaca', 'cascavel', 'escorpiao', 'goat', 'cow', 'donkey', 'jumento_branco', 'carcara_swoop'];
+let testAnimalIdx = 0;
+
+devBtnAnimal?.addEventListener('click', () => {
+  if (!isTestMode) return;
+  if (gameState !== 'playing') {
+    testTrackMode = 'sertao_only';
+    startNewRun('endless');
+  }
+  const animalType = TEST_ANIMAL_TYPES[testAnimalIdx % TEST_ANIMAL_TYPES.length];
+  testAnimalIdx += 1;
+  obstacles.spawnTestAnimal(animalType, controller.laneIndex + 1, 18);
+  showBonusToast(`🐾 Animal em teste: ${animalType}`, 1.7);
 });
 
 devBtnRestart?.addEventListener('click', () => {

@@ -839,6 +839,25 @@ console.log('10) Verifying Legendary Cart GLB, WheelL/WheelR nodes, and selectiv
   );
   assert.equal(autoJumped, true, 'Cart should auto-jump ground holes instead of destroying them');
   assert.equal(holeObs.smashed, false);
+
+  // Verify rigged escorpiao.glb bones + reduced snake collision height + spawnTestAnimal
+  const escData = fs.readFileSync(path.join('public/models', 'escorpiao.glb'));
+  const escLoaded = await SceneLoader.ImportMeshAsync('', '', 'data:;base64,' + escData.toString('base64'), scene, undefined, '.glb');
+  const escBones = new Set(escLoaded.transformNodes.map((t) => t.name));
+  for (const bName of ['Body', 'TailBase', 'TailMid', 'TailStinger', 'ClawL', 'ClawR', 'LegsL', 'LegsR']) {
+    assert.ok(escBones.has(bName), `escorpiao.glb missing rigged bone ${bName}`);
+  }
+  obsMgr.reset();
+  assert.ok(obsMgr.spawnTestAnimal('escorpiao', 1, 18), 'spawnTestAnimal should spawn escorpiao');
+  obsMgr.reset();
+  const jar = obsMgr.obstacles.find((o) => o.type === 'jararaca');
+  jar.active = true;
+  jar.node.position.set(0, 0, 0.1);
+  jar.node.setEnabled(true);
+  let jarHitAt72 = false;
+  dummyPlayer.root.position.set(0, 0.72, 0);
+  obsMgr.update(0.016, 18, 200, dummyPlayer, dummySfx, () => {}, () => { jarHitAt72 = true; }, () => {}, { invulnerable: false, playerGroundY: 0 });
+  assert.equal(jarHitAt72, false, 'Reduced jararaca hitbox should clear cleanly at jump y=0.72');
 }
 console.log('   OK: Legendary Cart GLB, WheelL/WheelR, spawnTestCart & selective destruction verified.');
 
