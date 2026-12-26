@@ -900,7 +900,7 @@ export class LulinhaGLB {
         this.scene
       );
       collar.parent = harnessPivot;
-      collar.position.set(0, 0.92, 2.65);
+      collar.position.set(0, 0.92, 2.85);
       collar.rotation.x = 0.34;
       collar.scaling.set(0.88, 1.12, 1.0);
       collar.material = leatherMat;
@@ -913,7 +913,7 @@ export class LulinhaGLB {
         this.scene
       );
       saddleBelt.parent = harnessPivot;
-      saddleBelt.position.set(0, 0.88, 2.28);
+      saddleBelt.position.set(0, 0.88, 2.48);
       saddleBelt.scaling.set(0.92, 1.08, 1.0);
       saddleBelt.material = leatherMat;
       saddleBelt.isPickable = false;
@@ -922,11 +922,11 @@ export class LulinhaGLB {
       for (const side of [-1, 1]) {
         const trace = CreateCylinder(
           `cartTrace_${side > 0 ? 'R' : 'L'}`,
-          { diameter: 0.042, height: 1.85, tessellation: 8 },
+          { diameter: 0.042, height: 2.05, tessellation: 8 },
           this.scene
         );
         trace.parent = harnessPivot;
-        trace.position.set(side * 0.29, 0.78, 1.80);
+        trace.position.set(side * 0.29, 0.78, 1.90);
         trace.rotation.x = Math.PI / 2 + 0.10;
         trace.rotation.z = side * -0.04;
         trace.material = leatherMat;
@@ -1621,8 +1621,8 @@ export class LulinhaGLB {
       const gallopBob = isMounted
         ? (this._heightAboveGround > 0.12 ? 0 : Math.abs(Math.cos(gallopPhase)) * (isCart ? 0.03 : useGlbMount ? 0.055 : 0.065))
         : 0;
-      const targetRiderY = isCart ? 0.86 + gallopBob : isMounted ? (useGlbMount ? 0.54 : 0.56) + gallopBob : isSlideFallback ? -0.18 : 0;
-      const targetRiderZ = isCart ? -1.14 : isMounted ? (useGlbMount ? 0.05 : -0.02) : 0;
+      const targetRiderY = isCart ? 0.78 + gallopBob : isMounted ? (useGlbMount ? 0.54 : 0.56) + gallopBob : isSlideFallback ? -0.18 : 0;
+      const targetRiderZ = isCart ? -1.42 : isMounted ? (useGlbMount ? 0.05 : -0.02) : 0;
       this._motionPivot.position.y += (targetRiderY - this._motionPivot.position.y) * Math.min(1, deltaTime * 22);
       this._motionPivot.position.z += (targetRiderZ - this._motionPivot.position.z) * blend;
       if (this.state !== 'fall') {
@@ -1692,7 +1692,7 @@ export class LulinhaGLB {
 
     if (this._mount) {
       this._mount.gallopPhase = this._mountGallopPhase;
-      this._mount.root.position.z = cartActive ? 1.45 : 0;
+      this._mount.root.position.z = cartActive ? 1.65 : 0;
       const showProcedural = mountActive && !useGlbMount;
       if (this._mount.root.isEnabled() !== showProcedural) {
         this._mount.root.setEnabled(showProcedural);
@@ -1701,7 +1701,7 @@ export class LulinhaGLB {
 
     if (this._mountGlb?.loaded) {
       const showGlb = mountActive;
-      this._mountGlb.root.position.z = cartActive ? 1.45 : 0;
+      this._mountGlb.root.position.z = cartActive ? 1.65 : 0;
       if (this._mountGlb.root.isEnabled() !== showGlb) {
         this._mountGlb.root.setEnabled(showGlb);
       }
