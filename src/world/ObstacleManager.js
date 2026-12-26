@@ -179,6 +179,9 @@ const GLB_ANIMAL_SPECS = {
   },
   jararaca: {
     fileName: 'jararaca.glb',
+    coiledFileName: 'jararaca_enrolada.glb',
+    coiledScale: 1.55,
+    coiledRotY: Math.PI / 2,
     scale: 2.35,
     rotY: -Math.PI / 2,
     baseY: 0,
@@ -5083,7 +5086,25 @@ export class ObstacleManager {
       ? Math.max(-0.42, Math.min(0.42, (playerX - obs.node.position.x) * 0.16))
       : 0;
 
-    if (obs.glb) {
+    if (obs.coiledGlb) {
+      if (!obs.coiledGlb.root.isEnabled()) obs.coiledGlb.root.setEnabled(true);
+      if (obs.glb?.root?.isEnabled()) obs.glb.root.setEnabled(false);
+
+      const isAttack = obs.snakeState === 'ataque';
+      const isAlert = obs.snakeState === 'alerta';
+      const isRecov = obs.snakeState === 'recuperacao';
+      const strikeT = isAttack ? Math.sin((1 - obs.snakeStateTimer / 0.78) * Math.PI) : 0;
+      const lungeZ = isAttack ? -strikeT * 0.55 : 0;
+      const coilBob = isAlert
+        ? 0.05 + Math.sin(obs.tailPhase * 1.4) * 0.03
+        : Math.sin(obs.tailPhase * 0.55) * 0.02;
+      const pitchX = isAttack ? strikeT * 0.30 : isAlert ? -0.10 : isRecov ? 0.06 : 0;
+
+      obs.coiledGlb.motionPivot.position.set(0, coilBob, lungeZ);
+      obs.coiledGlb.motionPivot.rotation.set(pitchX, aimYaw, Math.sin(obs.tailPhase * 0.7) * (isAlert ? 0.05 : 0.02));
+      const s = isAttack ? 1.0 + strikeT * 0.10 : isAlert ? 1.04 : 1.0;
+      obs.coiledGlb.motionPivot.scaling.setAll(s);
+    } else if (obs.glb) {
       const { motionPivot, bones } = obs.glb;
       const isAttack = obs.snakeState === 'ataque';
       const isAlert = obs.snakeState === 'alerta';
