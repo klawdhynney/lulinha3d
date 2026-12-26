@@ -16,13 +16,14 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
   <link rel="preload" as="image" href="./images/splash-sertao.webp" type="image/webp" />
   <title>PEDRINHO 3D</title>
-  <script type="module" crossorigin src="./assets/index-DVkqkFDc.js"></script>
-  <link rel="modulepreload" crossorigin href="./assets/babylon-DyXm2BIS.js">
-  <link rel="stylesheet" crossorigin href="./assets/index-Blsf6vMz.css">
+  <script type="module" crossorigin src="./assets/index-D8hIFH-i.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/babylon-CEqYx7Uz.js">
+  <link rel="stylesheet" crossorigin href="./assets/index-CMA38sa6.css">
 </head>
 <body>
   <main id="app">
     <canvas id="renderCanvas" tabindex="0" aria-label="Cena 3D do jogo PEDRINHO 3D"></canvas>
+    <div id="devTouchDebugLayer" class="dev-touch-debug-layer" style="display: none;" aria-hidden="true"></div>
 
     <!-- Arte hiper-realista exibida apenas na tela inicial antes da partida -->
     <div id="splashScreen" class="splash-screen">
@@ -42,6 +43,10 @@
         </div>
       </div>
       <div id="powerupHud" class="powerup-hud" aria-live="polite">
+        <div id="puBadgeCart" class="powerup-pill pu-cart" style="display: none;">
+          <span class="pu-label">🐎 Carroça Lendária</span>
+          <span class="pu-track"><span id="puBarCart" class="pu-fill"></span></span>
+        </div>
         <div id="puBadgeDende" class="powerup-pill pu-dende" style="display: none;">
           <span class="pu-label">🍶 Dendê 3×</span>
           <span class="pu-track"><span id="puBarDende" class="pu-fill"></span></span>
@@ -67,18 +72,43 @@
           <span class="pu-track"><span id="puBarTurbo" class="pu-fill"></span></span>
         </div>
         <div id="puBadgeDoubleJump" class="powerup-pill pu-doublejump" style="display: none;">
-          <span class="pu-label">🦘 Pulo Duplo</span>
+          <span class="pu-label">🚀 Foguete (Auto)</span>
           <span class="pu-track"><span id="puBarDoubleJump" class="pu-fill"></span></span>
         </div>
         <div id="puBadgeDog" class="powerup-pill pu-dog" style="display: none;">
           <span class="pu-label">🐕 Boca-preta</span>
           <span class="pu-track"><span id="puBarDog" class="pu-fill"></span></span>
         </div>
+        <div id="puBadgeEnergy" class="powerup-pill pu-energy" style="display: none;">
+          <span id="puEnergyText" class="pu-label">⚡ Energia 25%</span>
+          <span class="pu-track"><span id="puBarEnergy" class="pu-fill"></span></span>
+        </div>
         <div id="fruitEnergyPill" class="powerup-pill pu-fruit" style="display: none;">
           <span id="fruitEnergyLabel" class="pu-label">🍈 0/4 → 👒</span>
         </div>
       </div>
+
+      <!-- Barra discreta exclusiva do Modo de Teste (?testMode=sertao) -->
+      <div id="devTestBar" class="dev-test-bar" style="display: none;">
+        <div class="dev-test-status">
+          <span id="devTestBiomeLabel">🧪 TESTE • Sertão Nordestino</span>
+        </div>
+        <div class="dev-test-actions">
+          <button id="devBtnSertao" type="button">🏜️ Sertão</button>
+          <button id="devBtnAlt" type="button">🔁 Alternar</button>
+          <button id="devBtnStage" type="button">⏭️ Etapa</button>
+          <button id="devBtnNextFeat" type="button">🏔️ Trecho</button>
+          <button id="devBtnCart" type="button">🛒 Carroça</button>
+          <button id="devBtnAnimal" type="button">🐍 Animal</button>
+          <button id="devBtnTouch" type="button">👆 Touch</button>
+          <button id="devBtnRestart" type="button">🔄 Reset</button>
+        </div>
+      </div>
+
       <div id="onboardingHint" class="onboarding-hint" style="display: none;" aria-live="polite"></div>
+      <div id="tutorialProgressHud" class="tutorial-progress-hud" style="display: none;">
+        <div class="tutorial-coach-track"><div class="tutorial-coach-fill" id="tutorialCoachFill"></div></div>
+      </div>
       <div id="milestoneToast" class="milestone-toast" style="display: none;"></div>
       <div id="bonusToast" class="bonus-toast" style="display: none;" aria-live="polite"></div>
     </div>
@@ -105,9 +135,9 @@
         <span class="inv-name">Dendê</span>
         <span class="inv-badge" id="invCountDende">0</span>
       </button>
-      <button id="useDoubleJumpBtn" class="inv-slot inv-doublejump" type="button" title="Ativar Pulo Duplo (tecla 5)" style="display: none;">
-        <span class="inv-emoji">🦘</span>
-        <span class="inv-name">2× Pulo</span>
+      <button id="useDoubleJumpBtn" class="inv-slot inv-doublejump" type="button" title="Ativar Foguete Automático (tecla 5)" style="display: none;">
+        <span class="inv-emoji">🚀</span>
+        <span class="inv-name">Foguete</span>
         <span class="inv-badge" id="invCountDoubleJump">0</span>
       </button>
       <button id="useDogBtn" class="inv-slot inv-dog" type="button" title="Chamar Boca-preta-sertanejo (tecla 6)" style="display: none;">
@@ -124,26 +154,58 @@
       </svg>
     </button>
 
-    <div id="menuOverlay" class="overlay home-road-overlay">
-      <div class="home-floating-top">
-        <div class="home-floating-title">
-          <strong>PEDRINHO <span>3D</span></strong>
-          <span id="homeRank">⭐ Nv 1</span>
+    <!-- Guia visual animado de dedo indicando onde deslizar na tela durante o Tutorial (sem texto) -->
+    <div id="tutorialGestureLayer" class="tutorial-gesture-layer" style="display: none;" aria-hidden="true">
+      <div id="tutorialGestureBox" class="gesture-box dir-right">
+        <div class="gesture-rail"></div>
+        <div class="gesture-chevrons" id="tutorialGestureChevrons">
+          <svg class="chev chev-1" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 6 15 12 9 18" /></svg>
+          <svg class="chev chev-2" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 6 15 12 9 18" /></svg>
         </div>
-        <div class="home-floating-actions">
-          <span class="home-chip" id="homeWallet">🪙 0</span>
-          <span class="home-chip home-chip-rare" id="homeRareSummary">🐕 0 • 🍶 0</span>
-          <button id="homeLoreBtn" class="home-pill-btn home-pill-lore" type="button" title="História do Pedrinho, animais e itens do Sertão">📖 Origens</button>
-          <button id="homeBackpackBtn" class="home-pill-btn" type="button">🎒 Mochila</button>
-          <button id="homeRecordsBtn" class="home-pill-btn" type="button">🏆</button>
-          <button id="playEndlessBtn" class="home-pill-btn home-pill-accent" type="button" title="Corrida Infinita Clássica">♾️ Infinito</button>
+        <div class="gesture-double-badge" id="tutorialGestureMult">2×</div>
+        <div class="gesture-check" id="tutorialGestureDone">
+          <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
+        </div>
+        <div class="gesture-hand" id="tutorialGestureHand">
+          <span class="gesture-touch-ring"></span>
+          <svg viewBox="0 0 64 64" width="52" height="52" class="gesture-hand-svg">
+            <path d="M27 8c-3.1 0-5.5 2.4-5.5 5.5v19.2l-3.6-2.9c-2.3-1.9-5.7-1.5-7.6.8-1.7 2.1-1.5 5.1.4 7l12.4 13.7c2 2.2 4.8 3.5 7.8 3.5h12.6c5.4 0 9.8-4.4 9.8-9.8V31c0-3-2.4-5.4-5.4-5.4-1.2 0-2.4.4-3.3 1.1-.7-2.4-2.9-4.1-5.5-4.1-1.2 0-2.4.4-3.3 1.1-.8-2.3-3-4-5.5-4-.9 0-1.8.2-2.6.7V13.5C32.5 10.4 30.1 8 27 8z" fill="#fffaf0" stroke="#1e293b" stroke-width="3.4" stroke-linejoin="round"/>
+            <circle cx="27" cy="14" r="2.6" fill="#facc15"/>
+          </svg>
         </div>
       </div>
-      <div id="homePhaseBar" class="home-phase-bar" aria-label="Fases da Jornada">
-        <button class="home-phase-pill active" data-phase="0" type="button">☀️ Fase 1</button>
-        <button class="home-phase-pill" data-phase="1" type="button">🔥 Fase 2</button>
-        <button class="home-phase-pill" data-phase="2" type="button">🌅 Fase 3</button>
-        <button class="home-phase-pill" data-phase="3" type="button">🌙 Fase 4</button>
+    </div>
+
+    <div id="menuOverlay" class="overlay home-road-overlay">
+      <div class="home-mode-actions" aria-label="Modos de jogo">
+        <button id="playEndlessBtn" class="home-mode-btn home-mode-story" type="button" title="Modo História — Corrida infinita pelo Sertão">
+          <span class="home-mode-label">Modo História</span>
+          <span class="home-mode-sub">Corrida Infinita</span>
+        </button>
+        <button id="openPhasesBtn" class="home-mode-btn home-mode-phases" type="button" title="Modo Fases — Escolha a fase e o nível">
+          <span class="home-mode-label">Modo Fases</span>
+          <span class="home-mode-sub">4 Fases • 80 Níveis</span>
+        </button>
+      </div>
+    </div>
+
+    <div id="storyModeModal" class="overlay modal-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="storyModalTitle">
+      <div class="glass-card home-card">
+        <div class="info-header">
+          <div>
+            <h2 id="storyModalTitle" style="margin:0; font-size:18px; color:#f8fafc;">Modo História</h2>
+            <span class="phase-badge">∞ Corrida Infinita no Sertão</span>
+          </div>
+          <button id="closeStoryModalBtn" class="btn-close" type="button" aria-label="Fechar Modo História">✕</button>
+        </div>
+
+        <div class="level-goal-box">
+          <span id="storyModeRecordLine">🏆 Recorde: 0m • Climas dinâmicos</span>
+          <strong id="storyModeStatusBadge">🔒 Conclua o Tutorial</strong>
+        </div>
+
+        <button id="storyPlayBtn" class="btn btn-story-cta btn-lg btn-play-cta" type="button" style="width:100%;">JOGAR MODO HISTÓRIA</button>
+        <button id="storyTutorialBtn" class="btn btn-tutorial-bright btn-lg" type="button" style="width:100%; margin-top:8px;">🎓 TUTORIAL (500m)</button>
       </div>
     </div>
 
@@ -157,6 +219,13 @@
           <button id="closePhaseModalBtn" class="btn-close" type="button" aria-label="Fechar níveis">✕</button>
         </div>
 
+        <div id="homePhaseBar" class="home-phase-bar home-phase-bar-modal" aria-label="Fases da Jornada">
+          <button class="home-phase-pill active" data-phase="0" type="button">☀️ Fase 1</button>
+          <button class="home-phase-pill" data-phase="1" type="button">🔥 Fase 2</button>
+          <button class="home-phase-pill" data-phase="2" type="button">🌅 Fase 3</button>
+          <button class="home-phase-pill" data-phase="3" type="button">🌙 Fase 4</button>
+        </div>
+
         <div class="level-grid" id="homeLevelGrid" aria-label="Níveis da fase"></div>
 
         <div class="level-goal-box">
@@ -165,6 +234,7 @@
         </div>
 
         <button id="playBtn" class="btn btn-primary btn-lg btn-play-cta" type="button" style="width:100%;">JOGAR NÍVEL 1</button>
+        <button id="phaseTutorialBtn" class="btn btn-tutorial-bright btn-lg" type="button" style="width:100%; margin-top:8px;">🎓 TUTORIAL (500m)</button>
       </div>
     </div>
 
@@ -173,16 +243,26 @@
         <div class="info-header">
           <div style="display: flex; align-items: center; gap: 10px;">
             <img src="./icons/pedrinho-badge.png" alt="PEDRINHO 3D" class="info-mini-avatar" />
-            <h2 id="topMenuTitle">PEDRINHO 3D</h2>
+            <div>
+              <h2 id="topMenuTitle">PEDRINHO 3D</h2>
+              <span class="menu-rank-sub" id="homeRank">⭐ Nv 1 • Caminhante do Sertão</span>
+            </div>
           </div>
           <button id="closeTopMenuBtn" class="btn-close" type="button" aria-label="Fechar menu">✕</button>
+        </div>
+
+        <div class="menu-summary-strip" aria-label="Carteira e itens raros">
+          <span class="menu-chip menu-chip-gold" id="homeWallet">🪙 0</span>
+          <span class="menu-chip menu-chip-rare" id="homeRareSummary">🐕 0 • 🍶 0</span>
         </div>
 
         <div class="menu-quick-actions">
           <button id="muteBtn" class="btn btn-glass-white btn-quick" type="button">🔊 Som: Ligado</button>
           <button id="musicBtn" class="btn btn-glass-white btn-quick" type="button">🎵 Baião: Ligado</button>
-          <button id="modelToggleBtn" class="btn btn-glass-white btn-quick btn-install-full" type="button">🧑 Pedrinho: Clássico</button>
-          <button id="installBtn" class="btn btn-glass-red btn-quick btn-install-full" type="button">📲 Instalar App</button>
+          <button id="modelToggleBtn" class="btn btn-glass-white btn-quick" type="button">🧑 Pedrinho: Clássico</button>
+          <button id="homeLoreBtn" class="btn btn-glass-amber btn-quick" type="button" title="História do Pedrinho, animais e itens do Sertão">📖 Origens do Sertão</button>
+          <button id="menuTutorialBtn" class="btn btn-tutorial-bright btn-quick" type="button" title="Iniciar ou refazer o Tutorial de 500m">🎓 Tutorial 500m</button>
+          <button id="installBtn" class="btn btn-glass-red btn-quick" type="button">📲 Instalar App</button>
         </div>
         <p id="installHint" class="install-hint" style="display: none;"></p>
 
@@ -194,10 +274,6 @@
 
         <div id="panelRecords" class="tab-panel">
           <div class="stat-grid">
-            <div class="stat-box stat-box-wallet">
-              <span class="stat-label" id="statPlayerRank">⭐ Nv 1 • Caminhante do Sertão</span>
-              <strong class="stat-val stat-val-wallet" id="statWalletCoins">🪙 0</strong>
-            </div>
             <div class="stat-box">
               <span class="stat-label">Melhor Distância</span>
               <strong class="stat-val" id="statBestDist">0m</strong>
@@ -275,8 +351,8 @@
             </div>
             <div class="bp-row">
               <div class="bp-info">
-                <strong>🦘 Pulo Duplo <span class="bp-stock" id="stockDoubleJump">x0</span></strong>
-                <span>Salta 2× no ar sobre vacas e burros (tecla 5)</span>
+                <strong>🚀 Foguete Pulo Duplo <span class="bp-stock" id="stockDoubleJump">x0</span></strong>
+                <span>Pulo duplo automático sobre vacas e burros (tecla 5)</span>
               </div>
               <button id="buyDoubleJumpBtn" class="btn btn-buy" type="button">+1 • 30🪙</button>
             </div>
@@ -288,9 +364,11 @@
             Corra com o Pedrinho pelo Sertão nordestino desviando de obstáculos e usando alimentos e aliados típicos para ir cada vez mais longe!
           </p>
           <div class="about-box">
+            <strong>🚀 Foguete Pulo Duplo:</strong> salta automaticamente 2× no ar sobre animais e barreiras.<br />
             <strong>🥛 Leite Forte:</strong> quebra obstáculos no peito.<br />
             <strong>🐴 Montaria:</strong> monta no cavalinho/jumentinho e pula barreiras sozinho.<br />
-            <strong>🍈 Frutas do Sertão:</strong> somam XP e a cada 4 dão 👒 Escudo grátis.<br />
+            <strong>🍈 15 Frutas do Sertão (Raras):</strong> Umbu, Caju, Pitomba, Mandacaru, Pequi, Araçá, Jambo Rosa e outras dão +Energia desde a Fase 1!<br />
+            <strong>💧 Água Pura (Ultra Rara):</strong> no máximo 1 garrafa por nível — duplica (2×) sua Energia atual!<br />
             <strong>🍶 Azeite de Dendê (RARO):</strong> fúria invencível que rompe tudo com 3× moedas e XP!<br />
             <strong>🎒 Mochila:</strong> use seus itens guardados tocando na barra inferior ou nas teclas <strong>1–6</strong>.
           </div>
@@ -339,6 +417,7 @@
         <p class="stat-line" id="levelCompleteStats">Distância: 0m • Moedas: 0</p>
         <p class="wallet-line" id="levelCompleteReward">🎁 Recompensa: +12🪙</p>
         <div class="card-actions">
+          <button id="playStoryFromWinBtn" class="btn btn-story-cta btn-lg" type="button" style="display: none;">🟢 MODO HISTÓRIA ▶</button>
           <button id="nextLevelBtn" class="btn btn-primary btn-lg" type="button">PRÓXIMO NÍVEL ▶</button>
           <button id="backMenuWinBtn" class="btn btn-glass-white" type="button">Tela Inicial</button>
         </div>

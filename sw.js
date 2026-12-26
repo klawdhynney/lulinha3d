@@ -1,9 +1,9 @@
-const CACHE_VERSION = 'pedrinho3d-mxx7x57y';
+const CACHE_VERSION = 'pedrinho3d-my3w0wqg';
 const PRECACHE_URLS = [
   "./",
-  "./assets/babylon-DyXm2BIS.js",
-  "./assets/index-Blsf6vMz.css",
-  "./assets/index-DVkqkFDc.js",
+  "./assets/babylon-CEqYx7Uz.js",
+  "./assets/index-CMA38sa6.css",
+  "./assets/index-D8hIFH-i.js",
   "./favicon.png",
   "./icons/apple-touch-icon.png",
   "./icons/icon-192.png",
@@ -14,12 +14,12 @@ const PRECACHE_URLS = [
   "./index.html",
   "./manifest.webmanifest",
   "./meshopt_decoder.js",
-  "./models/abelha.glb",
-  "./models/aranha_armadeira.glb",
+  "./models/asa_branca.glb",
   "./models/boca_preta.glb",
   "./models/bode.glb",
   "./models/burro.glb",
   "./models/carcara.glb",
+  "./models/carroca_lendaria.glb",
   "./models/cascavel.glb",
   "./models/cavalo_branco.glb",
   "./models/env_barrel_jar.glb",
@@ -53,6 +53,7 @@ const PRECACHE_URLS = [
   "./models/pu_mount.glb",
   "./models/pu_shield.glb",
   "./models/pu_turbo.glb",
+  "./models/pu_water.glb",
   "./models/tatu.glb",
   "./models/vaca.glb"
 ];
