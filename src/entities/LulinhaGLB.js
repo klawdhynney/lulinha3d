@@ -548,6 +548,7 @@ export class LulinhaGLB {
       turboTimer: 0,
       milkTimer: 0,
       mountTimer: 0,
+      cartTimer: 0,
       dendeTimer: 0,
       dogTimer: 0,
       invulnTimer: 0,
@@ -561,6 +562,7 @@ export class LulinhaGLB {
     this._powerupVisuals.turboTimer = state?.turboTimer || 0;
     this._powerupVisuals.milkTimer = state?.milkTimer || 0;
     this._powerupVisuals.mountTimer = state?.mountTimer || 0;
+    this._powerupVisuals.cartTimer = state?.cartTimer || 0;
     this._powerupVisuals.dendeTimer = state?.dendeTimer || 0;
     this._powerupVisuals.dogTimer = state?.dogTimer || 0;
     this._powerupVisuals.invulnTimer = state?.invulnTimer || 0;
@@ -812,6 +814,7 @@ export class LulinhaGLB {
       const result = await ImportMeshAsync('carroca_lendaria.glb', this.scene, { rootUrl: './models/' });
       const cartRoot = new TransformNode('lulinhaCartRoot', this.scene);
       cartRoot.parent = this.root;
+      cartRoot.setEnabled(false);
       cartRoot.position.set(0, 0, -0.82);
 
       const motionPivot = new TransformNode('cartMotionPivot', this.scene);
@@ -831,8 +834,14 @@ export class LulinhaGLB {
         mesh.isPickable = false;
         mesh.computeWorldMatrix(true);
         mesh.refreshBoundingInfo?.(false, true);
-        if (/wheell/i.test(mesh.name)) wheelL = mesh;
-        if (/wheelr/i.test(mesh.name)) wheelR = mesh;
+        if (/wheell/i.test(mesh.name)) {
+          wheelL = mesh;
+          wheelL.rotationQuaternion = null;
+        }
+        if (/wheelr/i.test(mesh.name)) {
+          wheelR = mesh;
+          wheelR.rotationQuaternion = null;
+        }
         if (!mesh.isAnInstance && mesh.getTotalVertices() > 0) {
           const bi = mesh.getBoundingInfo?.();
           if (bi?.boundingBox && typeof bi.reConstruct === 'function') {
@@ -865,7 +874,7 @@ export class LulinhaGLB {
       brassMat.emissiveColor = new Color3(0.14, 0.10, 0.02);
 
       // Peitoral do cavalo (em volta do peito do cavalinho à frente da carroça)
-      const collar = MeshBuilder.CreateTorus(
+      const collar = CreateTorus(
         'cartHorseCollar',
         { diameter: 0.56, thickness: 0.075, tessellation: 14 },
         this.scene
@@ -878,7 +887,7 @@ export class LulinhaGLB {
       collar.isPickable = false;
 
       // Cilhadouro (faixa de couro no dorso do cavalinho)
-      const saddleBelt = MeshBuilder.CreateTorus(
+      const saddleBelt = CreateTorus(
         'cartHorseBelt',
         { diameter: 0.60, thickness: 0.06, tessellation: 14 },
         this.scene
@@ -891,7 +900,7 @@ export class LulinhaGLB {
 
       // Tirantes laterais (esquerdo e direito) + argolas de latão ligando o peitoral aos varais da carroça
       for (const side of [-1, 1]) {
-        const trace = MeshBuilder.CreateCylinder(
+        const trace = CreateCylinder(
           `cartTrace_${side > 0 ? 'R' : 'L'}`,
           { diameter: 0.042, height: 1.38, tessellation: 8 },
           this.scene
@@ -903,7 +912,7 @@ export class LulinhaGLB {
         trace.material = leatherMat;
         trace.isPickable = false;
 
-        const ring = MeshBuilder.CreateTorus(
+        const ring = CreateTorus(
           `cartRing_${side > 0 ? 'R' : 'L'}`,
           { diameter: 0.10, thickness: 0.022, tessellation: 10 },
           this.scene
@@ -1531,8 +1540,8 @@ export class LulinhaGLB {
       const gallopBob = isMounted
         ? (this._heightAboveGround > 0.12 ? 0 : Math.abs(Math.cos(gallopPhase)) * (isCart ? 0.03 : useGlbMount ? 0.055 : 0.065))
         : 0;
-      const targetRiderY = isCart ? 0.48 + gallopBob : isMounted ? (useGlbMount ? 0.54 : 0.56) + gallopBob : isSlideFallback ? -0.18 : 0;
-      const targetRiderZ = isCart ? -1.36 : isMounted ? (useGlbMount ? 0.05 : -0.02) : 0;
+      const targetRiderY = isCart ? 0.56 + gallopBob : isMounted ? (useGlbMount ? 0.54 : 0.56) + gallopBob : isSlideFallback ? -0.18 : 0;
+      const targetRiderZ = isCart ? -1.12 : isMounted ? (useGlbMount ? 0.05 : -0.02) : 0;
       this._motionPivot.position.y += (targetRiderY - this._motionPivot.position.y) * Math.min(1, deltaTime * 22);
       this._motionPivot.position.z += (targetRiderZ - this._motionPivot.position.z) * blend;
       if (this.state !== 'fall') {
@@ -1781,12 +1790,12 @@ export class LulinhaGLB {
         this._shieldAura.rotation.y += deltaTime * (cartTimer > 0 || dendeTimer > 0 ? 3.2 : 1.6);
 
         if (cartTimer > 0) {
-          // Aura dourado-âmbar lendária da Carroça do Cavalinho Alazão
+          // Aura dourado-âmbar sutil da Carroça do Cavalinho Alazão (mantém nitidez do cavalo e da madeira)
           this._shieldAuraMat.diffuseColor.set(1.0, 0.78, 0.16);
           this._shieldAuraMat.emissiveColor.set(1.0, 0.54, 0.06);
           this._shieldAuraMat.alpha = cartTimer < 2.2
-            ? 0.14 + Math.abs(Math.sin(this._headTime * 18)) * 0.22
-            : 0.24;
+            ? 0.06 + Math.abs(Math.sin(this._headTime * 18)) * 0.14
+            : 0.09;
         } else if (dendeTimer > 0) {
           // Aura flamejante vermelho-dourado do Azeite de Dendê Raro
           this._shieldAuraMat.diffuseColor.set(1.0, 0.52, 0.08);

@@ -1390,7 +1390,7 @@ devBtnCart?.addEventListener('click', () => {
     syncPowerupHud();
     showBonusToast('🐎 Carroça encerrada • Gameplay normal restaurado!', 1.5);
   } else {
-    obstacles.spawnTestCart(controller.laneIndex, 14);
+    obstacles.spawnTestCart(controller.laneIndex + 1, 14);
     showBonusToast('🛒 Carroça Lendária posicionada à frente!', 1.5);
   }
 });
