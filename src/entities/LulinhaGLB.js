@@ -812,7 +812,7 @@ export class LulinhaGLB {
       const result = await ImportMeshAsync('carroca_lendaria.glb', this.scene, { rootUrl: './models/' });
       const cartRoot = new TransformNode('lulinhaCartRoot', this.scene);
       cartRoot.parent = this.root;
-      cartRoot.position.set(0, 0, -1.24);
+      cartRoot.position.set(0, 0, -0.82);
 
       const motionPivot = new TransformNode('cartMotionPivot', this.scene);
       motionPivot.parent = cartRoot;
@@ -1531,8 +1531,8 @@ export class LulinhaGLB {
       const gallopBob = isMounted
         ? (this._heightAboveGround > 0.12 ? 0 : Math.abs(Math.cos(gallopPhase)) * (isCart ? 0.03 : useGlbMount ? 0.055 : 0.065))
         : 0;
-      const targetRiderY = isCart ? 0.36 + gallopBob : isMounted ? (useGlbMount ? 0.54 : 0.56) + gallopBob : isSlideFallback ? -0.18 : 0;
-      const targetRiderZ = isCart ? -1.16 : isMounted ? (useGlbMount ? 0.05 : -0.02) : 0;
+      const targetRiderY = isCart ? 0.48 + gallopBob : isMounted ? (useGlbMount ? 0.54 : 0.56) + gallopBob : isSlideFallback ? -0.18 : 0;
+      const targetRiderZ = isCart ? -1.36 : isMounted ? (useGlbMount ? 0.05 : -0.02) : 0;
       this._motionPivot.position.y += (targetRiderY - this._motionPivot.position.y) * Math.min(1, deltaTime * 22);
       this._motionPivot.position.z += (targetRiderZ - this._motionPivot.position.z) * blend;
       if (this.state !== 'fall') {
@@ -1602,7 +1602,7 @@ export class LulinhaGLB {
 
     if (this._mount) {
       this._mount.gallopPhase = this._mountGallopPhase;
-      this._mount.root.position.z = cartActive ? 0.62 : 0;
+      this._mount.root.position.z = cartActive ? 0.82 : 0;
       const showProcedural = mountActive && !useGlbMount;
       if (this._mount.root.isEnabled() !== showProcedural) {
         this._mount.root.setEnabled(showProcedural);
@@ -1611,7 +1611,7 @@ export class LulinhaGLB {
 
     if (this._mountGlb?.loaded) {
       const showGlb = mountActive;
-      this._mountGlb.root.position.z = cartActive ? 0.62 : 0;
+      this._mountGlb.root.position.z = cartActive ? 0.82 : 0;
       if (this._mountGlb.root.isEnabled() !== showGlb) {
         this._mountGlb.root.setEnabled(showGlb);
       }

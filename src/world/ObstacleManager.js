@@ -239,7 +239,7 @@ const GLB_POWERUP_SPECS = {
   magnet: { fileName: 'pu_magnet.glb', scale: 1.08 },
   milk: { fileName: 'pu_milk.glb', scale: 1.12 },
   mount: { fileName: 'pu_mount.glb', scale: 1.12 },
-  cart: { fileName: 'carroca_lendaria.glb', scale: 0.92 },
+  cart: { fileName: 'carroca_lendaria.glb', scale: 0.44 },
   dende: { fileName: 'pu_dende.glb', scale: 1.14 },
   turbo: { fileName: 'pu_turbo.glb', scale: 1.10 },
   fruit: { fileName: 'pu_fruit.glb', scale: 1.24 },
