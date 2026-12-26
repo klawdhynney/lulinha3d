@@ -181,7 +181,7 @@ const GLB_ANIMAL_SPECS = {
     fileName: 'jararaca.glb',
     coiledFileName: 'jararaca_enrolada.glb',
     coiledScale: 1.55,
-    coiledRotY: Math.PI / 2,
+    coiledRotY: Math.PI / 4,
     scale: 2.35,
     rotY: -Math.PI / 2,
     baseY: 0,
