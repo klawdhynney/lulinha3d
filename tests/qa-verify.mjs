@@ -861,9 +861,9 @@ console.log('10) Verifying Legendary Cart GLB, WheelL/WheelR nodes, and selectiv
 }
 console.log('   OK: Legendary Cart GLB, WheelL/WheelR, spawnTestCart & selective destruction verified.');
 
-console.log('11) Verifying Multi-Touch PointerControls & Direct Character Drag...');
+console.log('11) Verifying Smart Gesture State Machine (PENDING/SWIPE/DRAG/TAP) & 12 Touch Scenarios...');
 {
-  const { TouchControls } = await import('../src/input/TouchControls.js');
+  const { TouchControls, GESTURE_CONFIG } = await import('../src/input/TouchControls.js');
   const { LulinhaController } = await import('../src/entities/LulinhaController.js');
 
   const mockLulinha = {
@@ -888,7 +888,6 @@ console.log('11) Verifying Multi-Touch PointerControls & Direct Character Drag..
   ctrl.moveLeft();
   assert.equal(ctrl._customTargetX, null, 'Swipe after drag should resume lane-snapping cleanly');
 
-  // Simulate simultaneous multi-touch PointerEvents (pointer 1 dragging Pedrinho, pointer 2 swiping up to jump)
   const listeners = new Map();
   const fakeTarget = {
     addEventListener: (ev, fn) => listeners.set(ev, fn),
@@ -905,31 +904,98 @@ console.log('11) Verifying Multi-Touch PointerControls & Direct Character Drag..
   };
   globalThis.document = { addEventListener: () => {}, removeEventListener: () => {}, hidden: false };
 
-  let dragMoves = 0;
-  let jumps = 0;
-  let dragEnds = 0;
+  let counts = { left: 0, right: 0, jump: 0, slide: 0, dragStart: 0, dragMove: 0, dragEnd: 0 };
+  let lastDiag = null;
   const tc = new TouchControls(fakeTarget, {
-    onHitTestPlayer: (x) => ({ hit: x < 220, grabOffsetX: 0 }),
-    onDragMove: () => { dragMoves += 1; },
-    onDragEnd: () => { dragEnds += 1; },
-    onJump: () => { jumps += 1; },
-  });
+    onHitTestPlayer: (x) => ({ hit: x >= 170 && x <= 240, grabOffsetX: 0 }),
+    onLeft: () => { counts.left += 1; },
+    onRight: () => { counts.right += 1; },
+    onJump: () => { counts.jump += 1; },
+    onSlide: () => { counts.slide += 1; },
+    onDragStart: () => { counts.dragStart += 1; },
+    onDragMove: () => { counts.dragMove += 1; },
+    onDragEnd: () => { counts.dragEnd += 1; },
+    onPointersDebug: (_ptrs, _dragId, lastG) => { lastDiag = lastG; },
+  }, { gestureConfig: { dragHoldMs: 120 } });
 
-  listeners.get('pointerdown')({ pointerId: 1, pointerType: 'touch', clientX: 200, clientY: 600, cancelable: true, preventDefault: () => {} });
-  listeners.get('pointerdown')({ pointerId: 2, pointerType: 'touch', clientX: 350, clientY: 500, cancelable: true, preventDefault: () => {} });
-  assert.equal(tc.getActivePointerCount(), 2);
-  winListeners.get('pointermove')({ pointerId: 1, clientX: 240, clientY: 600, cancelable: true, preventDefault: () => {} });
-  winListeners.get('pointermove')({ pointerId: 2, clientX: 350, clientY: 440, cancelable: true, preventDefault: () => {} });
-  assert.equal(dragMoves, 1);
-  assert.equal(jumps, 1);
-  tc.setEnabled(false); // Pause clears active drag safely
+  const evBase = { pointerType: 'touch', cancelable: true, preventDefault: () => {} };
+  const fireDown = (id, x, y) => listeners.get('pointerdown')({ ...evBase, pointerId: id, clientX: x, clientY: y });
+  const fireMove = (id, x, y) => winListeners.get('pointermove')({ ...evBase, pointerId: id, clientX: x, clientY: y });
+  const fireUp = (id, x, y) => winListeners.get('pointerup')({ ...evBase, pointerId: id, clientX: x, clientY: y });
+
+  // 1-4. Fast swipes (left, right even starting ON Pedrinho, up, down) must NOT trigger drag
+  fireDown(1, 200, 600);
+  assert.equal(tc.getPointerState(1), 'PENDING');
+  fireMove(1, 155, 600);
+  assert.equal(tc.getPointerState(1), 'SWIPE');
+  fireUp(1, 155, 600);
+
+  fireDown(2, 200, 600);
+  fireMove(2, 245, 600);
+  assert.equal(tc.getPointerState(2), 'SWIPE');
+  fireUp(2, 245, 600);
+
+  fireDown(3, 350, 550);
+  fireMove(3, 350, 500);
+  fireUp(3, 350, 500);
+
+  fireDown(4, 350, 550);
+  fireMove(4, 350, 605);
+  fireUp(4, 350, 605);
+  assert.deepEqual([counts.left, counts.right, counts.jump, counts.slide, counts.dragStart], [1, 1, 1, 1, 0]);
+
+  // 8. Small involuntary jitter / simple TAP on Pedrinho -> TAP, zero swipe/drag
+  fireDown(5, 200, 600);
+  fireMove(5, 206, 604);
+  fireUp(5, 206, 604);
+  assert.equal(lastDiag?.mode, 'TAP');
+  assert.equal(counts.dragStart, 0);
+
+  // 9. Touch outside Pedrinho held past dragHoldMs -> stays PENDING, never DRAG
+  fireDown(6, 50, 500);
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(tc.getPointerState(6), 'PENDING');
+  fireUp(6, 50, 500);
+  assert.equal(counts.dragStart, 0);
+
+  // 5-7, 10, 11. Hold on Pedrinho -> DRAG, slow drag without extra swipes, 2-finger simultaneous jump, release
+  fireDown(7, 200, 600);
+  fireMove(7, 204, 601); // jitter within tolerance
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(tc.getPointerState(7), 'DRAG');
+  assert.equal(counts.dragStart, 1);
+
+  fireMove(7, 250, 600); // slow drag right
+  fireMove(7, 180, 600); // continuous drag left
+  assert.equal(counts.dragMove, 3); // 1 from hold promotion jitter + 2 moves
+  assert.deepEqual([counts.left, counts.right], [1, 1]); // no extra swipes during drag
+
+  // 10. Simultaneous 2nd finger swipe up to jump while finger 7 holds drag
+  fireDown(8, 340, 560);
+  fireMove(8, 340, 500);
+  assert.equal(counts.jump, 2);
+  fireUp(8, 340, 500);
+  assert.equal(tc.isDragging(), true);
+
+  // 11. Release drag finger
+  fireUp(7, 180, 600);
+  assert.equal(counts.dragEnd, 1);
+  assert.equal(tc.isDragging(), false);
+
+  // 12. Pause during active drag clears pointers cleanly
+  fireDown(9, 200, 600);
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(tc.isDragging(), true);
+  tc.setEnabled(false);
   assert.equal(tc.getActivePointerCount(), 0);
-  assert.equal(dragEnds, 1);
+  assert.equal(counts.dragEnd, 2);
+
+  assert.ok(GESTURE_CONFIG.dragHoldMs >= 160 && GESTURE_CONFIG.dragHoldMs <= 220, 'dragHoldMs within 160-220ms');
   tc.dispose();
   globalThis.window = prevWin;
   globalThis.document = prevDoc;
 }
-console.log('   OK: Multi-Touch PointerEvents, simultaneous drag+jump, road clamping & pause cleanup verified.');
+console.log('   OK: Smart Gesture State Machine (PENDING/SWIPE/DRAG/TAP) & 12 touch scenarios verified.');
 
 eng.dispose();
 console.log('ALL QA CHECKS PASSED!');

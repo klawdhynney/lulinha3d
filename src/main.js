@@ -1179,7 +1179,7 @@ function projectClientToPlayerPlane(clientX, clientY) {
   };
 }
 
-function renderTouchDebugPointers(pointers) {
+function renderTouchDebugPointers(pointers, _dragId, lastGesture = null) {
   if (!devTouchDebugLayer) return;
   if (!isTestMode || !touchDebugEnabled) {
     devTouchDebugLayer.style.display = 'none';
@@ -1187,12 +1187,19 @@ function renderTouchDebugPointers(pointers) {
     return;
   }
   devTouchDebugLayer.style.display = 'block';
-  devTouchDebugLayer.innerHTML = pointers
-    .map(
-      (p) =>
-        `<div class="dev-touch-dot ${p.mode === 'drag' ? 'is-drag' : ''}" style="left:${Math.round(p.x)}px;top:${Math.round(p.y)}px;">#${p.id} ${p.mode === 'drag' ? 'ARRASTE' : 'SWIPE'}</div>`
-    )
+  const active = pointers[0] || lastGesture;
+  const diagHtml = active
+    ? `<div class="dev-touch-diag">Gesto: <b>${active.mode}</b> (#${active.id}) • Início (${Math.round(active.startX)},${Math.round(active.startY)}) → Atual (${Math.round(active.x)},${Math.round(active.y)}) • ${active.elapsedMs}ms • ${active.distancePx}px • ${active.velocityPxPerMs} px/ms</div>`
+    : `<div class="dev-touch-diag">Toque na tela para diagnosticar gestos (PENDING / SWIPE / DRAG / TAP)</div>`;
+
+  const dotsHtml = pointers
+    .map((p) => {
+      const cls = p.mode === 'DRAG' ? 'is-drag' : p.mode === 'PENDING' ? 'is-pending' : '';
+      return `<div class="dev-touch-dot ${cls}" style="left:${Math.round(p.x)}px;top:${Math.round(p.y)}px;">#${p.id} ${p.mode}</div>`;
+    })
     .join('');
+
+  devTouchDebugLayer.innerHTML = diagHtml + dotsHtml;
 }
 
 const controls = new TouchControls(appEl, {
@@ -1212,16 +1219,16 @@ const controls = new TouchControls(appEl, {
   onDragStart: () => {
     sfx.unlock();
   },
-  onDragMove: (clientX, clientY, grabOffsetX) => {
+  onDragMove: (clientX, clientY, grabOffsetX, sensitivity = 1.0) => {
     const pt = projectClientToPlayerPlane(clientX, clientY);
     if (!pt) return;
-    controller.setDragTargetX(pt.x + grabOffsetX);
+    controller.setDragTargetX(pt.x * sensitivity + grabOffsetX);
   },
   onDragEnd: () => {
     controller.endDrag();
   },
-  onPointersDebug: (pointers) => {
-    renderTouchDebugPointers(pointers);
+  onPointersDebug: (pointers, dragId, lastGesture) => {
+    renderTouchDebugPointers(pointers, dragId, lastGesture);
   },
   onLeft: () => {
     sfx.unlock();

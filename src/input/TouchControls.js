@@ -1,19 +1,34 @@
 /**
+ * Configuração centralizada de sensibilidade e janela de reconhecimento de gestos.
+ * Todos os limites de tempo (ms) e distância (px CSS) ficam reunidos aqui.
+ */
+export const GESTURE_CONFIG = {
+  dragHoldMs: 185,
+  swipeMinDistPx: 28,
+  swipeMaxDurationMs: 250,
+  swipeMinVelocityPxPerMs: 0.16,
+  holdMoveTolerancePx: 10,
+  dragSensitivity: 1.0,
+  dragFollowRate: 36,
+};
+
+/**
  * Sistema unificado de controles multitoque baseado em Pointer Events (Android Chrome, iPhone Safari e Desktop).
- * - Gerencia múltiplos ponteiros simultaneamente por `pointerId` sem duplicar eventos Touch/Mouse.
- * - Toque iniciado sobre o modelo 3D do Pedrinho associa aquele `pointerId` ao arraste direto horizontal.
- * - Outros dedos simultâneos podem executar swipes (pular, deslizar, trocar faixa) ou tocar botões do HUD sem interromper o arraste.
+ * - Máquina de estados por ponteiro (`pointerId`): `PENDING` -> `SWIPE` | `DRAG` | `TAP`.
+ * - Prioriza swipes rápidos mesmo quando o toque começa sobre o Pedrinho.
+ * - Exige breve janela de espera (`dragHoldMs`) sobre o Pedrinho para ativar o arraste contínuo.
+ * - Suporta múltiplos dedos simultâneos sem conflito entre gestos e sem duplicar Touch/Mouse events.
  */
 export class TouchControls {
-  constructor(targetElement, callbacks) {
+  constructor(targetElement, callbacks, options = {}) {
     this.target = targetElement;
     this.callbacks = callbacks || {};
+    this.config = { ...GESTURE_CONFIG, ...(options.gestureConfig || {}) };
     this.enabled = true;
 
-    this._minSwipeDistance = 18;
     this._pointers = new Map();
     this._dragPointerId = null;
-    this._dragGrabOffsetX = 0;
+    this._lastCompletedGesture = null;
 
     this._bindEvents();
   }
@@ -22,33 +37,108 @@ export class TouchControls {
     return Boolean(target && target.closest && target.closest('button, a, input, select, textarea, .card, .glass-card, .dev-test-bar'));
   }
 
+  _now() {
+    return typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
+  }
+
+  _clearHoldTimer(entry) {
+    if (entry && entry.holdTimer !== null && entry.holdTimer !== undefined) {
+      clearTimeout(entry.holdTimer);
+      entry.holdTimer = null;
+    }
+  }
+
   _emitDebug() {
     if (typeof this.callbacks.onPointersDebug !== 'function') return;
+    const now = this._now();
     const list = [];
     for (const p of this._pointers.values()) {
       list.push({
         id: p.pointerId,
         mode: p.mode,
+        startX: p.startX,
+        startY: p.startY,
         x: p.lastX,
         y: p.lastY,
+        elapsedMs: Math.max(0, Math.round(now - p.startTime)),
+        distancePx: Math.round(p.distancePx),
+        velocityPxPerMs: Number(p.velocityPxPerMs.toFixed(2)),
         type: p.pointerType,
       });
     }
-    this.callbacks.onPointersDebug(list, this._dragPointerId);
+    if (this._lastCompletedGesture && now - this._lastCompletedGesture.endedAt > 1400) {
+      this._lastCompletedGesture = null;
+    }
+    this.callbacks.onPointersDebug(list, this._dragPointerId, this._lastCompletedGesture);
+  }
+
+  _promoteToDrag(entry) {
+    if (!entry || entry.mode !== 'PENDING' || !this.enabled) return false;
+    if (!entry.startedOnPlayer || this._dragPointerId !== null) return false;
+
+    const dx = entry.lastX - entry.startX;
+    const dy = entry.lastY - entry.startY;
+    const dist = Math.hypot(dx, dy);
+    // Se já percorreu distância de swipe dentro da janela rápida, não converte em arraste
+    if (dist >= this.config.swipeMinDistPx) return false;
+
+    this._clearHoldTimer(entry);
+    entry.mode = 'DRAG';
+    entry.elapsedMs = Math.max(0, this._now() - entry.startTime);
+    this._dragPointerId = entry.pointerId;
+    this.callbacks.onDragStart?.(entry.lastX, entry.lastY, entry.grabOffsetX);
+    if (dist > 0) {
+      this.callbacks.onDragMove?.(entry.lastX, entry.lastY, entry.grabOffsetX, this.config.dragSensitivity);
+    }
+    this._emitDebug();
+    return true;
+  }
+
+  _dispatchSwipe(entry, dx, dy) {
+    if (!entry || entry.mode !== 'PENDING') return false;
+    this._clearHoldTimer(entry);
+    entry.mode = 'SWIPE';
+    if (Math.abs(dx) > Math.abs(dy)) {
+      if (dx > 0) this.callbacks.onRight?.();
+      else this.callbacks.onLeft?.();
+    } else if (dy < 0) {
+      this.callbacks.onJump?.();
+    } else {
+      this.callbacks.onSlide?.();
+    }
+    return true;
   }
 
   _releasePointer(pointerId, isCancel = false) {
     const entry = this._pointers.get(pointerId);
     if (!entry) return;
+    this._clearHoldTimer(entry);
     this._pointers.delete(pointerId);
-    if (this._dragPointerId === pointerId) {
+
+    if (entry.mode === 'DRAG' && this._dragPointerId === pointerId) {
       this._dragPointerId = null;
       this.callbacks.onDragEnd?.(isCancel);
     }
+
+    this._lastCompletedGesture = {
+      id: entry.pointerId,
+      mode: entry.mode,
+      startX: entry.startX,
+      startY: entry.startY,
+      x: entry.lastX,
+      y: entry.lastY,
+      elapsedMs: Math.max(0, Math.round(this._now() - entry.startTime)),
+      distancePx: Math.round(entry.distancePx),
+      velocityPxPerMs: Number(entry.velocityPxPerMs.toFixed(2)),
+      endedAt: this._now(),
+    };
     this._emitDebug();
   }
 
   clearAllPointers() {
+    for (const entry of this._pointers.values()) {
+      this._clearHoldTimer(entry);
+    }
     const hadDrag = this._dragPointerId !== null;
     this._pointers.clear();
     this._dragPointerId = null;
@@ -66,33 +156,44 @@ export class TouchControls {
       // Impede scroll/zoom/seleção acidental no canvas durante o jogo
       if (e.cancelable) e.preventDefault();
 
-      // Verifica se o toque começou sobre o Pedrinho 3D e se nenhum outro dedo já está arrastando
-      let isDrag = false;
+      const now = this._now();
+      let startedOnPlayer = false;
       let grabOffsetX = 0;
       if (this._dragPointerId === null && typeof this.callbacks.onHitTestPlayer === 'function') {
         const hit = this.callbacks.onHitTestPlayer(e.clientX, e.clientY);
         if (hit && hit.hit) {
-          isDrag = true;
+          startedOnPlayer = true;
           grabOffsetX = Number(hit.grabOffsetX) || 0;
-          this._dragPointerId = e.pointerId;
         }
       }
 
-      this._pointers.set(e.pointerId, {
+      const entry = {
         pointerId: e.pointerId,
         pointerType: e.pointerType || 'touch',
-        mode: isDrag ? 'drag' : 'swipe',
+        mode: 'PENDING',
+        startedOnPlayer,
         startX: e.clientX,
         startY: e.clientY,
         lastX: e.clientX,
         lastY: e.clientY,
-        swiped: false,
+        startTime: now,
+        lastTime: now,
+        distancePx: 0,
+        velocityPxPerMs: 0,
         grabOffsetX,
-      });
+        holdTimer: null,
+      };
 
-      if (isDrag) {
-        this.callbacks.onDragStart?.(e.clientX, e.clientY, grabOffsetX);
+      if (startedOnPlayer && this._dragPointerId === null) {
+        entry.holdTimer = setTimeout(() => {
+          const current = this._pointers.get(entry.pointerId);
+          if (current) {
+            this._promoteToDrag(current);
+          }
+        }, this.config.dragHoldMs);
       }
+
+      this._pointers.set(e.pointerId, entry);
 
       try {
         this.target.setPointerCapture?.(e.pointerId);
@@ -111,56 +212,70 @@ export class TouchControls {
       }
 
       if (e.cancelable) e.preventDefault();
+
+      const now = this._now();
+      const dx = e.clientX - entry.startX;
+      const dy = e.clientY - entry.startY;
+      const dist = Math.hypot(dx, dy);
+      const elapsedMs = Math.max(1, now - entry.startTime);
+
       entry.lastX = e.clientX;
       entry.lastY = e.clientY;
+      entry.lastTime = now;
+      entry.distancePx = dist;
+      entry.velocityPxPerMs = dist / elapsedMs;
 
-      if (entry.mode === 'drag' && this._dragPointerId === e.pointerId) {
-        this.callbacks.onDragMove?.(e.clientX, e.clientY, entry.grabOffsetX);
+      if (entry.mode === 'DRAG' && this._dragPointerId === e.pointerId) {
+        this.callbacks.onDragMove?.(e.clientX, e.clientY, entry.grabOffsetX, this.config.dragSensitivity);
         this._emitDebug();
         return;
       }
 
-      if (entry.mode === 'swipe' && !entry.swiped) {
-        const dx = e.clientX - entry.startX;
-        const dy = e.clientY - entry.startY;
-        if (Math.abs(dx) < this._minSwipeDistance && Math.abs(dy) < this._minSwipeDistance) {
+      if (entry.mode === 'PENDING') {
+        const isFastEnough =
+          elapsedMs <= this.config.swipeMaxDurationMs ||
+          entry.velocityPxPerMs >= this.config.swipeMinVelocityPxPerMs;
+
+        // Prioridade total para swipe rápido (inclusive se iniciou sobre o Pedrinho)
+        if (dist >= this.config.swipeMinDistPx && isFastEnough) {
+          this._dispatchSwipe(entry, dx, dy);
           this._emitDebug();
           return;
         }
-        entry.swiped = true;
-        if (Math.abs(dx) > Math.abs(dy)) {
-          if (dx > 0) {
-            this.callbacks.onRight?.();
-          } else {
-            this.callbacks.onLeft?.();
-          }
-        } else if (dy < 0) {
-          this.callbacks.onJump?.();
-        } else {
-          this.callbacks.onSlide?.();
+
+        // Se já passou a janela de espera sobre o Pedrinho sem virar swipe, habilita o arraste
+        if (entry.startedOnPlayer && elapsedMs >= this.config.dragHoldMs) {
+          this._promoteToDrag(entry);
+          return;
         }
       }
+
       this._emitDebug();
     };
 
     this._onPointerUp = (e) => {
       const entry = this._pointers.get(e.pointerId);
       if (!entry) return;
-      if (this.enabled && entry.mode === 'swipe' && !entry.swiped) {
-        const dx = e.clientX - entry.startX;
-        const dy = e.clientY - entry.startY;
-        if (Math.abs(dx) >= this._minSwipeDistance || Math.abs(dy) >= this._minSwipeDistance) {
-          entry.swiped = true;
-          if (Math.abs(dx) > Math.abs(dy)) {
-            if (dx > 0) this.callbacks.onRight?.();
-            else this.callbacks.onLeft?.();
-          } else if (dy < 0) {
-            this.callbacks.onJump?.();
-          } else {
-            this.callbacks.onSlide?.();
-          }
+
+      const now = this._now();
+      const dx = e.clientX - entry.startX;
+      const dy = e.clientY - entry.startY;
+      const dist = Math.hypot(dx, dy);
+      const elapsedMs = Math.max(1, now - entry.startTime);
+
+      entry.lastX = e.clientX;
+      entry.lastY = e.clientY;
+      entry.distancePx = dist;
+      entry.velocityPxPerMs = dist / elapsedMs;
+
+      if (this.enabled && entry.mode === 'PENDING') {
+        if (dist >= this.config.swipeMinDistPx) {
+          this._dispatchSwipe(entry, dx, dy);
+        } else {
+          entry.mode = 'TAP';
         }
       }
+
       try {
         if (this.target.hasPointerCapture?.(e.pointerId)) {
           this.target.releasePointerCapture(e.pointerId);
@@ -245,6 +360,10 @@ export class TouchControls {
 
   getActivePointerCount() {
     return this._pointers.size;
+  }
+
+  getPointerState(pointerId) {
+    return this._pointers.get(pointerId)?.mode || null;
   }
 
   isDragging() {

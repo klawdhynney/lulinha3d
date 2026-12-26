@@ -1,3 +1,5 @@
+import { GESTURE_CONFIG } from '../input/TouchControls.js';
+
 /**
  * Controla a movimentação ágil do Lulinha nas 3 trilhas (-2.2, 0, +2.2),
  * com pulo calibrado (incluindo jump buffer), fast-fall e escorregão baixo.
@@ -188,7 +190,7 @@ export class LulinhaController {
     // Troca responsiva de faixa ou arraste contínuo direto com inclinação corporal fluida
     const targetX = this._customTargetX !== null ? this._customTargetX : this.laneIndex * this.laneWidth;
     const diffX = targetX - this._currentX;
-    const followRate = this._isDragging ? 36 : 22;
+    const followRate = this._isDragging ? GESTURE_CONFIG.dragFollowRate : 22;
     const lerpFactor = 1 - Math.exp(-deltaTime * followRate);
     this._currentX += diffX * lerpFactor;
     this.lulinha.root.position.x = this._currentX;
