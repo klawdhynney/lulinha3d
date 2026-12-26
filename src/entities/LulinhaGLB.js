@@ -82,6 +82,23 @@ export class LulinhaGLB {
       toeL: new Quaternion(-0.072, 0.438, -0.208, 0.871).normalize(),
       toeR: new Quaternion(-0.072, -0.438, 0.208, 0.871).normalize(),
     };
+    // Pose sentada no banco da carroça (pernas juntas à frente, tronco ereto segurando as rédeas)
+    this._cartDriverPose = {
+      spine: Quaternion.FromEulerAngles(0.03, 0, 0),
+      chest: Quaternion.FromEulerAngles(0.02, 0, 0),
+      thighL: new Quaternion(-0.68, -0.08, -0.04, -0.72).normalize(),
+      shinL: new Quaternion(0.58, 0.02, 0.04, 0.81).normalize(),
+      thighR: new Quaternion(-0.68, 0.08, 0.04, -0.72).normalize(),
+      shinR: new Quaternion(0.58, -0.02, -0.04, 0.81).normalize(),
+      upperArmL: new Quaternion(-0.18, -0.26, -0.04, 0.95).normalize(),
+      forearmL: new Quaternion(-0.46, -0.20, 0.02, 0.86).normalize(),
+      upperArmR: new Quaternion(-0.18, 0.26, 0.04, 0.95).normalize(),
+      forearmR: new Quaternion(-0.46, 0.20, -0.02, 0.86).normalize(),
+      footL: new Quaternion(-0.16, 0.04, -0.04, 0.98).normalize(),
+      footR: new Quaternion(-0.16, -0.04, 0.04, 0.98).normalize(),
+      toeL: new Quaternion(0, 0, 0, 1),
+      toeR: new Quaternion(0, 0, 0, 1),
+    };
     this._idleArmPose = {
       upperArmL: new Quaternion(-0.3038, -0.5206, 0.3292, 0.7269).normalize(),
       forearmL: new Quaternion(-0.0701, -0.0213, 0.0108, 0.9973).normalize(),
@@ -119,11 +136,14 @@ export class LulinhaGLB {
       this.scene.animationPropertiesOverride.blendingSpeed = 0.25;
     }
 
-    // Aplica pose de cavaleiro sentado (quando montado ou na carroça), slide agachado em v2, trava root-motion horizontal em v2 e aplica micro-movimentos de cabeça
+    // Aplica pose de cavaleiro sentado (na carroça ou na montaria), slide agachado em v2, trava root-motion horizontal em v2 e aplica micro-movimentos de cabeça
     this._afterAnimObserver = this.scene.onAfterAnimationsObservable.add(() => {
       if (this._isPaused) return;
-      const isMounted = ((this._powerupVisuals?.mountTimer || 0) > 0 || (this._powerupVisuals?.cartTimer || 0) > 0) && this.state !== 'fall';
-      if (isMounted && this._bones.size > 0) {
+      const isCart = (this._powerupVisuals?.cartTimer || 0) > 0 && this.state !== 'fall';
+      const isMounted = (this._powerupVisuals?.mountTimer || 0) > 0 && this.state !== 'fall';
+      if (isCart && this._bones.size > 0) {
+        this._applyCartDriverPose();
+      } else if (isMounted && this._bones.size > 0) {
         this._applyMountedRiderPose();
       } else if (this.variant === 'v2' && this.state === 'slide' && this._v2RestPose) {
         this._applyV2SlidePose();
@@ -815,7 +835,7 @@ export class LulinhaGLB {
       const cartRoot = new TransformNode('lulinhaCartRoot', this.scene);
       cartRoot.parent = this.root;
       cartRoot.setEnabled(false);
-      cartRoot.position.set(0, 0, -0.82);
+      cartRoot.position.set(0, 0, -0.88);
 
       const motionPivot = new TransformNode('cartMotionPivot', this.scene);
       motionPivot.parent = cartRoot;
@@ -880,7 +900,7 @@ export class LulinhaGLB {
         this.scene
       );
       collar.parent = harnessPivot;
-      collar.position.set(0, 0.92, 2.02);
+      collar.position.set(0, 0.92, 2.65);
       collar.rotation.x = 0.34;
       collar.scaling.set(0.88, 1.12, 1.0);
       collar.material = leatherMat;
@@ -893,7 +913,7 @@ export class LulinhaGLB {
         this.scene
       );
       saddleBelt.parent = harnessPivot;
-      saddleBelt.position.set(0, 0.88, 1.66);
+      saddleBelt.position.set(0, 0.88, 2.28);
       saddleBelt.scaling.set(0.92, 1.08, 1.0);
       saddleBelt.material = leatherMat;
       saddleBelt.isPickable = false;
@@ -902,12 +922,12 @@ export class LulinhaGLB {
       for (const side of [-1, 1]) {
         const trace = CreateCylinder(
           `cartTrace_${side > 0 ? 'R' : 'L'}`,
-          { diameter: 0.042, height: 1.38, tessellation: 8 },
+          { diameter: 0.042, height: 1.85, tessellation: 8 },
           this.scene
         );
         trace.parent = harnessPivot;
-        trace.position.set(side * 0.29, 0.78, 1.36);
-        trace.rotation.x = Math.PI / 2 + 0.12;
+        trace.position.set(side * 0.29, 0.78, 1.80);
+        trace.rotation.x = Math.PI / 2 + 0.10;
         trace.rotation.z = side * -0.04;
         trace.material = leatherMat;
         trace.isPickable = false;
@@ -918,7 +938,7 @@ export class LulinhaGLB {
           this.scene
         );
         ring.parent = harnessPivot;
-        ring.position.set(side * 0.28, 0.70, 0.92);
+        ring.position.set(side * 0.28, 0.70, 0.96);
         ring.rotation.y = Math.PI / 2;
         ring.material = brassMat;
         ring.isPickable = false;
@@ -1414,6 +1434,67 @@ export class LulinhaGLB {
     setBone('forearm.r', this._riderPose.forearmR);
   }
 
+  _applyCartDriverPose() {
+    const p = this._mount ? this._mount.gallopPhase : (this._mountGallopPhase || this._headTime * 10);
+    const inAir = this._heightAboveGround > 0.12;
+    const sway = Math.sin(p) * 0.035;
+
+    if (this.variant === 'v2' && this._v2RestPose) {
+      if (this._visualRoot) {
+        this._visualRoot.rotation.y = 1.98;
+      }
+      const setRel = (name, rx, ry, rz) => {
+        const b = this._bones.get(name);
+        const base = this._v2RestPose[name];
+        if (b?.rotationQuaternion && base) {
+          Quaternion.FromEulerAnglesToRef(rx, ry, rz, this._riderHipsAnimQuat);
+          base.multiplyToRef(this._riderHipsAnimQuat, b.rotationQuaternion);
+        }
+      };
+      setRel('hip', inAir ? -0.06 : 0.02 + sway * 0.3, 0, -sway * 0.25);
+      setRel('spine01', 0.05, 0, 0);
+      setRel('spine02', 0.04, 0, 0);
+      setRel('l_thigh', 1.18, 0, -0.06);
+      setRel('r_thigh', -1.18, 0, -0.06);
+      setRel('l_calf', -1.25, 0, 0);
+      setRel('r_calf', 1.25, 0, 0);
+      setRel('l_upperarm', 0.45, 0, -0.18);
+      setRel('r_upperarm', -0.45, 0, -0.18);
+      return;
+    }
+
+    const setBone = (name, quat) => {
+      const b = this._bones.get(name);
+      if (b && b.rotationQuaternion) {
+        b.rotationQuaternion.copyFrom(quat);
+      }
+    };
+
+    const hips = this._bones.get('hips');
+    if (hips) {
+      hips.position.set(0, 0.475, 0);
+      Quaternion.FromEulerAnglesToRef(inAir ? -0.06 : 0.02 + sway * 0.35, 0, -sway * 0.25, this._riderHipsAnimQuat);
+      if (hips.rotationQuaternion) {
+        hips.rotationQuaternion.copyFrom(this._riderHipsAnimQuat);
+      }
+    }
+
+    setBone('spine', this._cartDriverPose.spine);
+    setBone('chest', this._cartDriverPose.chest);
+    setBone('thigh.l', this._cartDriverPose.thighL);
+    setBone('shin.l', this._cartDriverPose.shinL);
+    setBone('foot.l', this._cartDriverPose.footL);
+    setBone('toe.l', this._cartDriverPose.toeL);
+    setBone('thigh.r', this._cartDriverPose.thighR);
+    setBone('shin.r', this._cartDriverPose.shinR);
+    setBone('foot.r', this._cartDriverPose.footR);
+    setBone('toe.r', this._cartDriverPose.toeR);
+    setBone('upper_arm.l', this._cartDriverPose.upperArmL);
+    setBone('forearm.l', this._cartDriverPose.forearmL);
+    setBone('upper_arm.r', this._cartDriverPose.upperArmR);
+    setBone('forearm.r', this._cartDriverPose.forearmR);
+  }
+
   _applyIdleNaturalArms() {
     const setBone = (name, quat) => {
       const b = this._bones.get(name);
@@ -1540,8 +1621,8 @@ export class LulinhaGLB {
       const gallopBob = isMounted
         ? (this._heightAboveGround > 0.12 ? 0 : Math.abs(Math.cos(gallopPhase)) * (isCart ? 0.03 : useGlbMount ? 0.055 : 0.065))
         : 0;
-      const targetRiderY = isCart ? 0.56 + gallopBob : isMounted ? (useGlbMount ? 0.54 : 0.56) + gallopBob : isSlideFallback ? -0.18 : 0;
-      const targetRiderZ = isCart ? -1.12 : isMounted ? (useGlbMount ? 0.05 : -0.02) : 0;
+      const targetRiderY = isCart ? 0.68 + gallopBob : isMounted ? (useGlbMount ? 0.54 : 0.56) + gallopBob : isSlideFallback ? -0.18 : 0;
+      const targetRiderZ = isCart ? -0.96 : isMounted ? (useGlbMount ? 0.05 : -0.02) : 0;
       this._motionPivot.position.y += (targetRiderY - this._motionPivot.position.y) * Math.min(1, deltaTime * 22);
       this._motionPivot.position.z += (targetRiderZ - this._motionPivot.position.z) * blend;
       if (this.state !== 'fall') {
@@ -1611,7 +1692,7 @@ export class LulinhaGLB {
 
     if (this._mount) {
       this._mount.gallopPhase = this._mountGallopPhase;
-      this._mount.root.position.z = cartActive ? 0.82 : 0;
+      this._mount.root.position.z = cartActive ? 1.45 : 0;
       const showProcedural = mountActive && !useGlbMount;
       if (this._mount.root.isEnabled() !== showProcedural) {
         this._mount.root.setEnabled(showProcedural);
@@ -1620,7 +1701,7 @@ export class LulinhaGLB {
 
     if (this._mountGlb?.loaded) {
       const showGlb = mountActive;
-      this._mountGlb.root.position.z = cartActive ? 0.82 : 0;
+      this._mountGlb.root.position.z = cartActive ? 1.45 : 0;
       if (this._mountGlb.root.isEnabled() !== showGlb) {
         this._mountGlb.root.setEnabled(showGlb);
       }
