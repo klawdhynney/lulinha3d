@@ -7,7 +7,8 @@ import { LulinhaController } from './entities/LulinhaController.js';
 import { TouchControls } from './input/TouchControls.js';
 import { SoundFX } from './audio/SoundFX.js';
 import { PointerEventTypes } from '@babylonjs/core/Events/pointerEvents.js';
-import { Vector3 } from '@babylonjs/core/Maths/math.vector.pure.js';
+import { Vector3, Matrix } from '@babylonjs/core/Maths/math.vector.pure.js';
+import '@babylonjs/core/Culling/ray.js';
 import {
   SERTAO_ARCHETYPES,
   SERTAO_DEFAULT_SPAN_CHUNKS,
@@ -329,6 +330,8 @@ const devBtnStage = document.getElementById('devBtnStage');
 const devBtnNextFeat = document.getElementById('devBtnNextFeat');
 const devBtnCart = document.getElementById('devBtnCart');
 const devBtnAnimal = document.getElementById('devBtnAnimal');
+const devBtnTouch = document.getElementById('devBtnTouch');
+const devTouchDebugLayer = document.getElementById('devTouchDebugLayer');
 const devBtnRestart = document.getElementById('devBtnRestart');
 const inventoryBar = document.getElementById('inventoryBar');
 const useShieldBtn = document.getElementById('useShieldBtn');
@@ -1158,7 +1161,68 @@ musicBtn?.addEventListener('click', () => {
 });
 
 const appEl = document.getElementById('app') || canvas;
+let touchDebugEnabled = false;
+
+function projectClientToPlayerPlane(clientX, clientY) {
+  const rect = canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+  const localX = clientX - rect.left;
+  const localY = clientY - rect.top;
+  const targetZ = cartTimer > 0 ? -0.9 : lulinha.root.position.z;
+  const ray = game.scene.createPickingRay(localX, localY, Matrix.Identity(), game.camera);
+  if (!ray || Math.abs(ray.direction.z) < 1e-4) return null;
+  const t = (targetZ - ray.origin.z) / ray.direction.z;
+  if (t <= 0) return null;
+  return {
+    x: ray.origin.x + ray.direction.x * t,
+    y: ray.origin.y + ray.direction.y * t,
+  };
+}
+
+function renderTouchDebugPointers(pointers) {
+  if (!devTouchDebugLayer) return;
+  if (!isTestMode || !touchDebugEnabled) {
+    devTouchDebugLayer.style.display = 'none';
+    devTouchDebugLayer.innerHTML = '';
+    return;
+  }
+  devTouchDebugLayer.style.display = 'block';
+  devTouchDebugLayer.innerHTML = pointers
+    .map(
+      (p) =>
+        `<div class="dev-touch-dot ${p.mode === 'drag' ? 'is-drag' : ''}" style="left:${Math.round(p.x)}px;top:${Math.round(p.y)}px;">#${p.id} ${p.mode === 'drag' ? 'ARRASTE' : 'SWIPE'}</div>`
+    )
+    .join('');
+}
+
 const controls = new TouchControls(appEl, {
+  onHitTestPlayer: (clientX, clientY) => {
+    const pt = projectClientToPlayerPlane(clientX, clientY);
+    if (!pt) return { hit: false };
+    const playerX = lulinha.root.position.x;
+    const playerY = lulinha.root.position.y;
+    const hitRadiusX = cartTimer > 0 ? 1.25 : mountTimer > 0 ? 1.15 : 1.0;
+    const minY = playerY - 0.50;
+    const maxY = playerY + (cartTimer > 0 || mountTimer > 0 ? 2.55 : 2.30);
+    if (Math.abs(pt.x - playerX) <= hitRadiusX && pt.y >= minY && pt.y <= maxY) {
+      return { hit: true, grabOffsetX: playerX - pt.x };
+    }
+    return { hit: false };
+  },
+  onDragStart: () => {
+    sfx.unlock();
+  },
+  onDragMove: (clientX, clientY, grabOffsetX) => {
+    const pt = projectClientToPlayerPlane(clientX, clientY);
+    if (!pt) return;
+    controller.setDragTargetX(pt.x + grabOffsetX);
+  },
+  onDragEnd: () => {
+    controller.endDrag();
+  },
+  onPointersDebug: (pointers) => {
+    renderTouchDebugPointers(pointers);
+  },
   onLeft: () => {
     sfx.unlock();
     controller.moveLeft();
@@ -1409,6 +1473,14 @@ devBtnAnimal?.addEventListener('click', () => {
   testAnimalIdx += 1;
   obstacles.spawnTestAnimal(animalType, controller.laneIndex + 1, 18);
   showBonusToast(`🐾 Animal em teste: ${animalType}`, 1.7);
+});
+
+devBtnTouch?.addEventListener('click', () => {
+  if (!isTestMode) return;
+  touchDebugEnabled = !touchDebugEnabled;
+  devBtnTouch.classList.toggle('is-active', touchDebugEnabled);
+  renderTouchDebugPointers([]);
+  showBonusToast(touchDebugEnabled ? '👆 Debug Multitoque & Arraste 3D ligado!' : '👆 Debug Multitoque desligado', 1.6);
 });
 
 devBtnRestart?.addEventListener('click', () => {

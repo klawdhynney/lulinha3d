@@ -861,5 +861,75 @@ console.log('10) Verifying Legendary Cart GLB, WheelL/WheelR nodes, and selectiv
 }
 console.log('   OK: Legendary Cart GLB, WheelL/WheelR, spawnTestCart & selective destruction verified.');
 
+console.log('11) Verifying Multi-Touch PointerControls & Direct Character Drag...');
+{
+  const { TouchControls } = await import('../src/input/TouchControls.js');
+  const { LulinhaController } = await import('../src/entities/LulinhaController.js');
+
+  const mockLulinha = {
+    root: { position: new Vector3(0, 0, 0) },
+    state: 'run',
+    setLean: () => {},
+    setState: (s) => { mockLulinha.state = s; },
+    setVerticalVelocity: () => {},
+    setGroundContext: () => {},
+    resetExpressionState: () => {},
+    triggerLandImpact: () => {},
+  };
+  const ctrl = new LulinhaController(mockLulinha);
+  ctrl.setDragTargetX(1.65);
+  for (let i = 0; i < 20; i++) ctrl.update(0.016, null, 0);
+  assert.ok(Math.abs(mockLulinha.root.position.x - 1.65) < 0.08, `Expected smooth drag to ~1.65, got ${mockLulinha.root.position.x}`);
+  ctrl.endDrag();
+  for (let i = 0; i < 10; i++) ctrl.update(0.016, null, 0);
+  assert.ok(Math.abs(mockLulinha.root.position.x - 1.65) < 0.08, 'Player should stay at reached position after release');
+  ctrl.setDragTargetX(5.0);
+  assert.ok(ctrl._customTargetX <= ctrl.laneWidth + 0.15, 'Drag must clamp within playable road limits');
+  ctrl.moveLeft();
+  assert.equal(ctrl._customTargetX, null, 'Swipe after drag should resume lane-snapping cleanly');
+
+  // Simulate simultaneous multi-touch PointerEvents (pointer 1 dragging Pedrinho, pointer 2 swiping up to jump)
+  const listeners = new Map();
+  const fakeTarget = {
+    addEventListener: (ev, fn) => listeners.set(ev, fn),
+    removeEventListener: (ev) => listeners.delete(ev),
+    setPointerCapture: () => {},
+    hasPointerCapture: () => false,
+  };
+  const prevWin = globalThis.window;
+  const prevDoc = globalThis.document;
+  const winListeners = new Map();
+  globalThis.window = {
+    addEventListener: (ev, fn) => winListeners.set(ev, fn),
+    removeEventListener: (ev) => winListeners.delete(ev),
+  };
+  globalThis.document = { addEventListener: () => {}, removeEventListener: () => {}, hidden: false };
+
+  let dragMoves = 0;
+  let jumps = 0;
+  let dragEnds = 0;
+  const tc = new TouchControls(fakeTarget, {
+    onHitTestPlayer: (x) => ({ hit: x < 220, grabOffsetX: 0 }),
+    onDragMove: () => { dragMoves += 1; },
+    onDragEnd: () => { dragEnds += 1; },
+    onJump: () => { jumps += 1; },
+  });
+
+  listeners.get('pointerdown')({ pointerId: 1, pointerType: 'touch', clientX: 200, clientY: 600, cancelable: true, preventDefault: () => {} });
+  listeners.get('pointerdown')({ pointerId: 2, pointerType: 'touch', clientX: 350, clientY: 500, cancelable: true, preventDefault: () => {} });
+  assert.equal(tc.getActivePointerCount(), 2);
+  winListeners.get('pointermove')({ pointerId: 1, clientX: 240, clientY: 600, cancelable: true, preventDefault: () => {} });
+  winListeners.get('pointermove')({ pointerId: 2, clientX: 350, clientY: 440, cancelable: true, preventDefault: () => {} });
+  assert.equal(dragMoves, 1);
+  assert.equal(jumps, 1);
+  tc.setEnabled(false); // Pause clears active drag safely
+  assert.equal(tc.getActivePointerCount(), 0);
+  assert.equal(dragEnds, 1);
+  tc.dispose();
+  globalThis.window = prevWin;
+  globalThis.document = prevDoc;
+}
+console.log('   OK: Multi-Touch PointerEvents, simultaneous drag+jump, road clamping & pause cleanup verified.');
+
 eng.dispose();
 console.log('ALL QA CHECKS PASSED!');

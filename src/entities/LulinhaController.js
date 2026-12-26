@@ -9,6 +9,8 @@ export class LulinhaController {
     this.laneIndex = 0; // -1 (esquerda), 0 (centro), +1 (direita)
     this.laneWidth = 2.2;
     this._currentX = 0;
+    this._isDragging = false;
+    this._customTargetX = null;
 
     this._y = 0;
     this._groundY = 0;
@@ -48,15 +50,35 @@ export class LulinhaController {
   }
 
   moveLeft() {
+    this._isDragging = false;
+    this._customTargetX = null;
     if (this.laneIndex > -1) {
       this.laneIndex -= 1;
     }
   }
 
   moveRight() {
+    this._isDragging = false;
+    this._customTargetX = null;
     if (this.laneIndex < 1) {
       this.laneIndex += 1;
     }
+  }
+
+  setDragTargetX(worldX) {
+    const maxOffset = this.laneWidth + 0.15;
+    const clamped = Math.max(-maxOffset, Math.min(maxOffset, Number(worldX) || 0));
+    this._isDragging = true;
+    this._customTargetX = clamped;
+    this.laneIndex = Math.max(-1, Math.min(1, Math.round(clamped / this.laneWidth)));
+  }
+
+  endDrag() {
+    if (!this._isDragging) return;
+    this._isDragging = false;
+    // Permanece na posição alcançada ao soltar o dedo até novo arraste ou swipe de faixa
+    this._customTargetX = Math.max(-this.laneWidth, Math.min(this.laneWidth, this._currentX));
+    this.laneIndex = Math.max(-1, Math.min(1, Math.round(this._customTargetX / this.laneWidth)));
   }
 
   _executeJump(forceMultiplier = 1.0) {
@@ -131,6 +153,8 @@ export class LulinhaController {
   resetPosition(groundY = 0) {
     this.laneIndex = 0;
     this._currentX = 0;
+    this._isDragging = false;
+    this._customTargetX = null;
     this._groundY = groundY;
     this._y = groundY;
     this._velocityY = 0;
@@ -161,10 +185,11 @@ export class LulinhaController {
       this._slideBufferTimer = Math.max(0, this._slideBufferTimer - deltaTime);
     }
 
-    // Troca responsiva de faixa com inclinação corporal fluida (independente de FPS)
-    const targetX = this.laneIndex * this.laneWidth;
+    // Troca responsiva de faixa ou arraste contínuo direto com inclinação corporal fluida
+    const targetX = this._customTargetX !== null ? this._customTargetX : this.laneIndex * this.laneWidth;
     const diffX = targetX - this._currentX;
-    const lerpFactor = 1 - Math.exp(-deltaTime * 22);
+    const followRate = this._isDragging ? 36 : 22;
+    const lerpFactor = 1 - Math.exp(-deltaTime * followRate);
     this._currentX += diffX * lerpFactor;
     this.lulinha.root.position.x = this._currentX;
     this.lulinha.setLean(diffX * 0.16);

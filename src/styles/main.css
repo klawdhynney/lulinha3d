@@ -790,6 +790,37 @@ body {
   background: rgba(180, 83, 9, 0.85);
 }
 
+.dev-touch-debug-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 45;
+  overflow: hidden;
+}
+
+.dev-touch-dot {
+  position: absolute;
+  width: 54px;
+  height: 54px;
+  margin-left: -27px;
+  margin-top: -27px;
+  border-radius: 999px;
+  border: 2.5px solid #38bdf8;
+  background: rgba(56, 189, 248, 0.18);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #f8fafc;
+  font-size: 10px;
+  font-weight: 800;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+}
+
+.dev-touch-dot.is-drag {
+  border-color: #fbbf24;
+  background: rgba(251, 191, 36, 0.24);
+}
+
 /* Barra inferior de uso rápido da Mochila durante a corrida */
 .inventory-bar {
   position: absolute;
