@@ -119,10 +119,10 @@ export class LulinhaGLB {
       this.scene.animationPropertiesOverride.blendingSpeed = 0.25;
     }
 
-    // Aplica pose de cavaleiro sentado (quando montado), slide agachado em v2, trava root-motion horizontal em v2 e aplica micro-movimentos de cabeça
+    // Aplica pose de cavaleiro sentado (quando montado ou na carroça), slide agachado em v2, trava root-motion horizontal em v2 e aplica micro-movimentos de cabeça
     this._afterAnimObserver = this.scene.onAfterAnimationsObservable.add(() => {
       if (this._isPaused) return;
-      const isMounted = (this._powerupVisuals?.mountTimer || 0) > 0 && this.state !== 'fall';
+      const isMounted = ((this._powerupVisuals?.mountTimer || 0) > 0 || (this._powerupVisuals?.cartTimer || 0) > 0) && this.state !== 'fall';
       if (isMounted && this._bones.size > 0) {
         this._applyMountedRiderPose();
       } else if (this.variant === 'v2' && this.state === 'slide' && this._v2RestPose) {
@@ -153,8 +153,10 @@ export class LulinhaGLB {
     this._createPowerupAuras();
     this._createMountRig();
     this.mountReady = this._loadMountModel();
+    this.cartReady = this._loadCartModel();
     this.dogReady = this._loadDogModel();
     this.backpackReady = this._loadBackpackModel();
+    this._cartWheelAngle = 0;
   }
 
   _buildHorseCoatTexture() {
@@ -805,6 +807,132 @@ export class LulinhaGLB {
     }
   }
 
+  async _loadCartModel() {
+    try {
+      const result = await ImportMeshAsync('carroca_lendaria.glb', this.scene, { rootUrl: './models/' });
+      const cartRoot = new TransformNode('lulinhaCartRoot', this.scene);
+      cartRoot.parent = this.root;
+      cartRoot.position.set(0, 0, -1.24);
+
+      const motionPivot = new TransformNode('cartMotionPivot', this.scene);
+      motionPivot.parent = cartRoot;
+
+      const orientPivot = new TransformNode('cartOrientPivot', this.scene);
+      orientPivot.parent = motionPivot;
+      const cartScale = 2.15;
+      orientPivot.scaling.setAll(cartScale);
+
+      const gltfRoot = result.meshes[0];
+      gltfRoot.parent = orientPivot;
+
+      let wheelL = null;
+      let wheelR = null;
+      for (const mesh of result.meshes) {
+        mesh.isPickable = false;
+        mesh.computeWorldMatrix(true);
+        mesh.refreshBoundingInfo?.(false, true);
+        if (/wheell/i.test(mesh.name)) wheelL = mesh;
+        if (/wheelr/i.test(mesh.name)) wheelR = mesh;
+        if (!mesh.isAnInstance && mesh.getTotalVertices() > 0) {
+          const bi = mesh.getBoundingInfo?.();
+          if (bi?.boundingBox && typeof bi.reConstruct === 'function') {
+            const { minimum, maximum } = bi.boundingBox;
+            bi.reConstruct(
+              new Vector3(minimum.x - 0.35, minimum.y - 0.25, minimum.z - 0.35),
+              new Vector3(maximum.x + 0.35, maximum.y + 0.25, maximum.z + 0.35)
+            );
+          }
+        }
+      }
+
+      // Garante rodas encostadas em Y = 0
+      cartRoot.computeWorldMatrix(true);
+      const bounds = gltfRoot.getHierarchyBoundingVectors(true);
+      if (Number.isFinite(bounds.min.y)) {
+        gltfRoot.position.y -= bounds.min.y / cartScale;
+      }
+
+      // Sistema de arreios e tirantes visíveis conectando o cavalinho alazão aos varais da carroça
+      const harnessPivot = new TransformNode('cartHarnessPivot', this.scene);
+      harnessPivot.parent = cartRoot;
+
+      const leatherMat = new StandardMaterial('cartHarnessLeatherMat', this.scene);
+      leatherMat.diffuseColor = new Color3(0.30, 0.17, 0.08);
+      leatherMat.specularColor = new Color3(0.18, 0.12, 0.08);
+
+      const brassMat = new StandardMaterial('cartHarnessBrassMat', this.scene);
+      brassMat.diffuseColor = new Color3(0.88, 0.68, 0.22);
+      brassMat.emissiveColor = new Color3(0.14, 0.10, 0.02);
+
+      // Peitoral do cavalo (em volta do peito do cavalinho à frente da carroça)
+      const collar = MeshBuilder.CreateTorus(
+        'cartHorseCollar',
+        { diameter: 0.56, thickness: 0.075, tessellation: 14 },
+        this.scene
+      );
+      collar.parent = harnessPivot;
+      collar.position.set(0, 0.92, 2.02);
+      collar.rotation.x = 0.34;
+      collar.scaling.set(0.88, 1.12, 1.0);
+      collar.material = leatherMat;
+      collar.isPickable = false;
+
+      // Cilhadouro (faixa de couro no dorso do cavalinho)
+      const saddleBelt = MeshBuilder.CreateTorus(
+        'cartHorseBelt',
+        { diameter: 0.60, thickness: 0.06, tessellation: 14 },
+        this.scene
+      );
+      saddleBelt.parent = harnessPivot;
+      saddleBelt.position.set(0, 0.88, 1.66);
+      saddleBelt.scaling.set(0.92, 1.08, 1.0);
+      saddleBelt.material = leatherMat;
+      saddleBelt.isPickable = false;
+
+      // Tirantes laterais (esquerdo e direito) + argolas de latão ligando o peitoral aos varais da carroça
+      for (const side of [-1, 1]) {
+        const trace = MeshBuilder.CreateCylinder(
+          `cartTrace_${side > 0 ? 'R' : 'L'}`,
+          { diameter: 0.042, height: 1.38, tessellation: 8 },
+          this.scene
+        );
+        trace.parent = harnessPivot;
+        trace.position.set(side * 0.29, 0.78, 1.36);
+        trace.rotation.x = Math.PI / 2 + 0.12;
+        trace.rotation.z = side * -0.04;
+        trace.material = leatherMat;
+        trace.isPickable = false;
+
+        const ring = MeshBuilder.CreateTorus(
+          `cartRing_${side > 0 ? 'R' : 'L'}`,
+          { diameter: 0.10, thickness: 0.022, tessellation: 10 },
+          this.scene
+        );
+        ring.parent = harnessPivot;
+        ring.position.set(side * 0.28, 0.70, 0.92);
+        ring.rotation.y = Math.PI / 2;
+        ring.material = brassMat;
+        ring.isPickable = false;
+      }
+
+      cartRoot.setEnabled(false);
+      this._cartGlb = {
+        loaded: true,
+        root: cartRoot,
+        motionPivot,
+        orientPivot,
+        gltfRoot,
+        harnessPivot,
+        wheelL,
+        wheelR,
+        meshes: result.meshes,
+      };
+    } catch (err) {
+      console.warn('Falha ao carregar carroca_lendaria.glb:', err);
+      this._cartGlb = null;
+    }
+  }
+
   async _loadDogModel() {
     try {
       const result = await ImportMeshAsync('boca_preta.glb', this.scene, { rootUrl: './models/' });
@@ -1173,6 +1301,7 @@ export class LulinhaGLB {
       turboTimer: 0,
       milkTimer: 0,
       mountTimer: 0,
+      cartTimer: 0,
       dendeTimer: 0,
       invulnTimer: 0,
     });
@@ -1183,6 +1312,10 @@ export class LulinhaGLB {
       this._mountGlb.root?.setEnabled(false);
       this._mountGlb.walkAnim?.stop();
     }
+    if (this._cartGlb) {
+      this._cartGlb.root?.setEnabled(false);
+    }
+    this._cartWheelAngle = 0;
   }
 
   _applyV2SlidePose() {
@@ -1382,8 +1515,9 @@ export class LulinhaGLB {
 
       // Leve aumento de porte quando está no Modo Leite Forte ou Fúria do Dendê
       const isStrong = (this._powerupVisuals?.milkTimer || 0) > 0 || (this._powerupVisuals?.dendeTimer || 0) > 0;
-      const isMounted = (this._powerupVisuals?.mountTimer || 0) > 0;
-      const powerScale = isStrong ? 1.10 : isMounted ? 0.92 : 1.0;
+      const isCart = (this._powerupVisuals?.cartTimer || 0) > 0;
+      const isMounted = (this._powerupVisuals?.mountTimer || 0) > 0 || isCart;
+      const powerScale = isStrong ? 1.10 : isCart ? 0.90 : isMounted ? 0.92 : 1.0;
 
       this._motionPivot.scaling.set(
         this._squashXZ * powerScale,
@@ -1391,14 +1525,14 @@ export class LulinhaGLB {
         this._squashXZ * powerScale
       );
 
-      // Posiciona o quadril do Pedrinho assentado sobre a sela (y≈1.05..1.10) acompanhando o galope do animal
+      // Posiciona o quadril do Pedrinho assentado sobre o banco da carroça (quando cartTimer > 0) ou sobre a sela
       const useGlbMount = Boolean(this._mountGlb?.loaded);
       const gallopPhase = this._mount ? this._mount.gallopPhase : this._mountGallopPhase;
       const gallopBob = isMounted
-        ? (this._heightAboveGround > 0.12 ? 0 : Math.abs(Math.cos(gallopPhase)) * (useGlbMount ? 0.055 : 0.065))
+        ? (this._heightAboveGround > 0.12 ? 0 : Math.abs(Math.cos(gallopPhase)) * (isCart ? 0.03 : useGlbMount ? 0.055 : 0.065))
         : 0;
-      const targetRiderY = isMounted ? (useGlbMount ? 0.54 : 0.56) + gallopBob : isSlideFallback ? -0.18 : 0;
-      const targetRiderZ = isMounted ? (useGlbMount ? 0.05 : -0.02) : 0;
+      const targetRiderY = isCart ? 0.36 + gallopBob : isMounted ? (useGlbMount ? 0.54 : 0.56) + gallopBob : isSlideFallback ? -0.18 : 0;
+      const targetRiderZ = isCart ? -1.16 : isMounted ? (useGlbMount ? 0.05 : -0.02) : 0;
       this._motionPivot.position.y += (targetRiderY - this._motionPivot.position.y) * Math.min(1, deltaTime * 22);
       this._motionPivot.position.z += (targetRiderZ - this._motionPivot.position.z) * blend;
       if (this.state !== 'fall') {
@@ -1456,8 +1590,9 @@ export class LulinhaGLB {
       }
     }
 
-    // Atualiza montaria (prefere modelo 3D real cavalo_branco.glb do Tripo Studio; mantém procedural como fallback)
-    const mountActive = (this._powerupVisuals?.mountTimer || 0) > 0 && this.state !== 'fall';
+    // Atualiza montaria & carroça lendária (prefere modelo 3D real cavalo_branco.glb + carroca_lendaria.glb)
+    const cartActive = (this._powerupVisuals?.cartTimer || 0) > 0 && this.state !== 'fall';
+    const mountActive = ((this._powerupVisuals?.mountTimer || 0) > 0 || cartActive) && this.state !== 'fall';
     const useGlbMount = Boolean(this._mountGlb?.loaded);
     const gallopRate = 10 + ((this._runSpeed - 16) / 18) * 6;
 
@@ -1467,6 +1602,7 @@ export class LulinhaGLB {
 
     if (this._mount) {
       this._mount.gallopPhase = this._mountGallopPhase;
+      this._mount.root.position.z = cartActive ? 0.62 : 0;
       const showProcedural = mountActive && !useGlbMount;
       if (this._mount.root.isEnabled() !== showProcedural) {
         this._mount.root.setEnabled(showProcedural);
@@ -1475,6 +1611,7 @@ export class LulinhaGLB {
 
     if (this._mountGlb?.loaded) {
       const showGlb = mountActive;
+      this._mountGlb.root.position.z = cartActive ? 0.62 : 0;
       if (this._mountGlb.root.isEnabled() !== showGlb) {
         this._mountGlb.root.setEnabled(showGlb);
       }
@@ -1501,6 +1638,30 @@ export class LulinhaGLB {
         }
       } else if (walkAnim && walkAnim.isPlaying) {
         walkAnim.stop();
+      }
+    }
+
+    if (this._cartGlb?.loaded) {
+      if (this._cartGlb.root.isEnabled() !== cartActive) {
+        this._cartGlb.root.setEnabled(cartActive);
+      }
+      if (cartActive) {
+        const p = this._mountGallopPhase;
+        const inAir = this._heightAboveGround > 0.12;
+        this._cartWheelAngle += (this._runSpeed * deltaTime) / 0.52;
+        if (this._cartGlb.wheelL) this._cartGlb.wheelL.rotation.x = this._cartWheelAngle;
+        if (this._cartGlb.wheelR) this._cartGlb.wheelR.rotation.x = this._cartWheelAngle;
+
+        this._cartGlb.motionPivot.rotation.z = -this._leanZ * 0.45;
+        this._cartGlb.motionPivot.rotation.y = this._leanZ * 0.25;
+        this._cartGlb.motionPivot.rotation.x = inAir
+          ? Math.max(-0.20, Math.min(0.18, -this._verticalVel * 0.016))
+          : -this._slopePitch * 0.65 + Math.sin(p * 2.0) * 0.022;
+        this._cartGlb.motionPivot.position.y = inAir ? 0 : Math.abs(Math.sin(p * 2.0)) * 0.018;
+
+        this._cartGlb.harnessPivot.rotation.z = -this._leanZ * 0.55;
+        this._cartGlb.harnessPivot.rotation.y = this._leanZ * 0.30;
+        this._cartGlb.harnessPivot.position.y = inAir ? 0 : Math.abs(Math.cos(p)) * 0.032;
       }
     }
 
@@ -1607,19 +1768,26 @@ export class LulinhaGLB {
     }
 
     if (this._shieldAura && this._shieldAuraMat && this._powerupVisuals) {
-      const { shieldTimer, milkTimer, dendeTimer, mountTimer, invulnTimer } = this._powerupVisuals;
-      const showAura = shieldTimer > 0 || milkTimer > 0 || dendeTimer > 0 || invulnTimer > 0;
+      const { shieldTimer, milkTimer, dendeTimer, mountTimer, cartTimer, invulnTimer } = this._powerupVisuals;
+      const showAura = shieldTimer > 0 || milkTimer > 0 || dendeTimer > 0 || cartTimer > 0 || invulnTimer > 0;
       if (this._shieldAura.isEnabled() !== showAura) {
         this._shieldAura.setEnabled(showAura);
       }
       if (showAura) {
-        const pulse = (dendeTimer > 0 ? 1.12 : milkTimer > 0 ? 1.07 : 1.0) + Math.sin(this._headTime * 8.5) * 0.045;
-        const yOff = (mountTimer > 0 ? 1.48 : this.state === 'slide' ? 0.62 : 0.96);
+        const pulse = (cartTimer > 0 ? 1.24 : dendeTimer > 0 ? 1.12 : milkTimer > 0 ? 1.07 : 1.0) + Math.sin(this._headTime * 8.5) * 0.045;
+        const yOff = (cartTimer > 0 ? 1.18 : mountTimer > 0 ? 1.48 : this.state === 'slide' ? 0.62 : 0.96);
         this._shieldAura.position.y = yOff;
         this._shieldAura.scaling.setAll(pulse);
-        this._shieldAura.rotation.y += deltaTime * (dendeTimer > 0 ? 3.2 : 1.6);
+        this._shieldAura.rotation.y += deltaTime * (cartTimer > 0 || dendeTimer > 0 ? 3.2 : 1.6);
 
-        if (dendeTimer > 0) {
+        if (cartTimer > 0) {
+          // Aura dourado-âmbar lendária da Carroça do Cavalinho Alazão
+          this._shieldAuraMat.diffuseColor.set(1.0, 0.78, 0.16);
+          this._shieldAuraMat.emissiveColor.set(1.0, 0.54, 0.06);
+          this._shieldAuraMat.alpha = cartTimer < 2.2
+            ? 0.14 + Math.abs(Math.sin(this._headTime * 18)) * 0.22
+            : 0.24;
+        } else if (dendeTimer > 0) {
           // Aura flamejante vermelho-dourado do Azeite de Dendê Raro
           this._shieldAuraMat.diffuseColor.set(1.0, 0.52, 0.08);
           this._shieldAuraMat.emissiveColor.set(1.0, 0.30, 0.04);
@@ -1645,17 +1813,20 @@ export class LulinhaGLB {
     }
 
     if (this._powerRing && this._powerRingMat && this._powerupVisuals) {
-      const { magnetTimer, turboTimer, dendeTimer, mountTimer } = this._powerupVisuals;
-      const showRing = magnetTimer > 0 || turboTimer > 0 || dendeTimer > 0 || mountTimer > 0;
+      const { magnetTimer, turboTimer, dendeTimer, mountTimer, cartTimer } = this._powerupVisuals;
+      const showRing = magnetTimer > 0 || turboTimer > 0 || dendeTimer > 0 || mountTimer > 0 || cartTimer > 0;
       if (this._powerRing.isEnabled() !== showRing) {
         this._powerRing.setEnabled(showRing);
       }
       if (showRing) {
-        this._powerRing.rotation.y += deltaTime * (dendeTimer > 0 ? 8.5 : turboTimer > 0 ? 6.5 : 4.2);
+        this._powerRing.rotation.y += deltaTime * (cartTimer > 0 || dendeTimer > 0 ? 8.5 : turboTimer > 0 ? 6.5 : 4.2);
         this._powerRing.position.y = (this.state === 'slide' ? 0.18 : 0.28) + Math.sin(this._headTime * 6) * 0.06;
-        const ringPulse = (mountTimer > 0 ? 1.25 : 1.0) + Math.sin(this._headTime * 9) * 0.07;
+        const ringPulse = (cartTimer > 0 ? 1.42 : mountTimer > 0 ? 1.25 : 1.0) + Math.sin(this._headTime * 9) * 0.07;
         this._powerRing.scaling.setAll(ringPulse);
-        if (dendeTimer > 0) {
+        if (cartTimer > 0) {
+          this._powerRingMat.emissiveColor.set(1.0, 0.68, 0.10);
+          this._powerRingMat.diffuseColor.set(1.0, 0.86, 0.24);
+        } else if (dendeTimer > 0) {
           this._powerRingMat.emissiveColor.set(1.0, 0.34, 0.04);
           this._powerRingMat.diffuseColor.set(1.0, 0.65, 0.12);
         } else if (mountTimer > 0) {

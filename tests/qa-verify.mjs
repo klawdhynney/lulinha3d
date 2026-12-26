@@ -786,5 +786,61 @@ assert.ok(jObs.snakeState === 'recuperacao' || jObs.snakeState === 'repouso', `J
 
 console.log(`   OK: Both biomes (${SERTAO_TOTAL_TARGET_METERS}m Sertão, 5 regions, ${SERTAO_ARCHETYPES.length} archetypes), bridges, tunnels & new obstacles verified.`);
 
+console.log('10) Verifying Legendary Cart GLB, WheelL/WheelR nodes, and selective destruction...');
+{
+  const cartData = fs.readFileSync(path.join('public/models', 'carroca_lendaria.glb'));
+  const cartLoaded = await SceneLoader.ImportMeshAsync('', '', 'data:;base64,' + cartData.toString('base64'), scene, undefined, '.glb');
+  const cartNames = cartLoaded.meshes.map((m) => m.name);
+  assert.ok(cartNames.some((n) => /wheell/i.test(n)), `Missing WheelL in carroca_lendaria.glb: ${cartNames.join(',')}`);
+  assert.ok(cartNames.some((n) => /wheelr/i.test(n)), `Missing WheelR in carroca_lendaria.glb: ${cartNames.join(',')}`);
+  assert.ok(obsMgr.powerups.some((p) => p.type === 'cart'), 'Missing cart powerup in ObstacleManager pool');
+
+  // Test mode spawnTestCart
+  obsMgr.reset();
+  assert.equal(obsMgr.spawnTestCart(1, 14), true, 'spawnTestCart should activate cart powerup');
+
+  // Selective destruction: rock smashes, hole triggers auto-jump instead of smashing
+  obsMgr.reset();
+  const rockObs = obsMgr.obstacles.find((o) => o.type === 'rock');
+  rockObs.active = true;
+  rockObs.node.position.set(0, 0, 0.1);
+  rockObs.node.setEnabled(true);
+  let smashedType = null;
+  let smashWasCart = false;
+  dummyPlayer.root.position.set(0, 0.05, 0);
+  obsMgr.update(
+    0.016, 20, 300, dummyPlayer, dummySfx,
+    () => {},
+    () => { throw new Error('Should not collide when hasCart is active'); },
+    () => {},
+    { hasCart: true, playerGroundY: 0 },
+    null,
+    null,
+    (t, isCart) => { smashedType = t; smashWasCart = isCart; }
+  );
+  assert.equal(smashedType, 'rock');
+  assert.equal(smashWasCart, true);
+  assert.equal(rockObs.smashed, true);
+
+  obsMgr.reset();
+  const holeObs = obsMgr.obstacles.find((o) => o.type === 'erosao_buraco');
+  holeObs.active = true;
+  holeObs.node.position.set(0, 0, 0.1);
+  holeObs.node.setEnabled(true);
+  let autoJumped = false;
+  obsMgr.update(
+    0.016, 20, 300, dummyPlayer, dummySfx,
+    () => {},
+    () => { throw new Error('Should not fall into hole when hasCart is active'); },
+    () => {},
+    { hasCart: true, playerGroundY: 0 },
+    null, null, null,
+    () => { autoJumped = true; }
+  );
+  assert.equal(autoJumped, true, 'Cart should auto-jump ground holes instead of destroying them');
+  assert.equal(holeObs.smashed, false);
+}
+console.log('   OK: Legendary Cart GLB, WheelL/WheelR, spawnTestCart & selective destruction verified.');
+
 eng.dispose();
 console.log('ALL QA CHECKS PASSED!');

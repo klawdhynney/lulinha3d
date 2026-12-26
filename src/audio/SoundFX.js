@@ -512,6 +512,7 @@ export class SoundFX {
     if (!ctx) return;
     if (type === 'milk') return this.playMilkDrink();
     if (type === 'mount') return this.playMountRide();
+    if (type === 'cart') return this.playCartLegendary();
     if (type === 'dende') return this.playDendeRare();
     if (type === 'fruit') return this.playFruitEat();
     if (type === 'water') return this.playWaterDrink();
@@ -686,6 +687,56 @@ export class SoundFX {
     gain.connect(this.master);
     osc.start(t);
     osc.stop(t + 0.22);
+  }
+
+  playCartLegendary() {
+    const ctx = this._ensureContext();
+    if (!ctx) return;
+    // Relincho do cavalinho + fanfarra épica nordestina + estalo de madeira das rodas
+    this.playMountRide();
+    this.duckMusic(0.75, 0.24);
+    const t = ctx.currentTime;
+    [392.0, 493.88, 587.33, 783.99, 987.77].forEach((freq, i) => {
+      const s = t + 0.08 + i * 0.065;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = i >= 3 ? 'triangle' : 'sawtooth';
+      osc.frequency.setValueAtTime(freq, s);
+      gain.gain.setValueAtTime(0.0001, s);
+      gain.gain.linearRampToValueAtTime(i >= 3 ? 0.14 : 0.09, s + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, s + 0.36);
+      osc.connect(gain);
+      gain.connect(this.master);
+      osc.start(s);
+      osc.stop(s + 0.38);
+    });
+  }
+
+  playCartSmash() {
+    const ctx = this._ensureContext();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    // Impacto pesado de madeira/pedra quebrando ao passar com a carroça
+    this._playNoise({
+      duration: 0.18,
+      filterType: 'bandpass',
+      freqStart: 640,
+      freqEnd: 160,
+      q: 1.1,
+      volume: 0.19,
+    });
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(165, t);
+    osc.frequency.exponentialRampToValueAtTime(48, t + 0.16);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(0.22, t + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+    osc.connect(gain);
+    gain.connect(this.master);
+    osc.start(t);
+    osc.stop(t + 0.20);
   }
 
   playDendeRare() {

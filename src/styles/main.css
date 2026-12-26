@@ -699,6 +699,16 @@ body {
   background: linear-gradient(90deg, #ff5100, #ffd000);
 }
 
+.pu-cart {
+  border-color: rgba(251, 191, 36, 0.95);
+  background: linear-gradient(90deg, rgba(84, 42, 6, 0.94), rgba(120, 53, 15, 0.94));
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(253, 224, 71, 0.25);
+}
+
+.pu-cart .pu-fill {
+  background: linear-gradient(90deg, #f59e0b, #fde047, #fff7ad);
+}
+
 .pu-fruit {
   border-color: rgba(134, 239, 172, 0.65);
   justify-content: center;

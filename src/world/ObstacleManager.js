@@ -63,6 +63,7 @@ const POWERUP_POOL_SPEC = [
   { type: 'turbo', copies: 1 },
   { type: 'milk', copies: 1 },
   { type: 'mount', copies: 1 },
+  { type: 'cart', copies: 1 },
   { type: 'dende', copies: 1 },
   { type: 'doubleJump', copies: 1 },
   { type: 'dog', copies: 1 },
@@ -238,6 +239,7 @@ const GLB_POWERUP_SPECS = {
   magnet: { fileName: 'pu_magnet.glb', scale: 1.08 },
   milk: { fileName: 'pu_milk.glb', scale: 1.12 },
   mount: { fileName: 'pu_mount.glb', scale: 1.12 },
+  cart: { fileName: 'carroca_lendaria.glb', scale: 0.92 },
   dende: { fileName: 'pu_dende.glb', scale: 1.14 },
   turbo: { fileName: 'pu_turbo.glb', scale: 1.10 },
   fruit: { fileName: 'pu_fruit.glb', scale: 1.24 },
@@ -270,6 +272,7 @@ export class ObstacleManager {
     this._distSinceFruit = 0;
     this._nextFruitGap = 220;
     this._dendeSpawnedInRun = false;
+    this._cartSpawnedInRun = false;
     this._waterSpawnedInRun = false;
     this._allowWaterInRun = Math.random() < 0.58;
     this._lastFruitId = null;
@@ -482,6 +485,18 @@ export class ObstacleManager {
           this._refreshMeshBounds(mesh);
         }
         pu.glbModel = piv;
+
+        if (type === 'cart') {
+          const haloA = MeshBuilder.CreateTorus(`puCartGlbHaloA_${copyIdx}`, { diameter: 1.56, thickness: 0.065, tessellation: 20 }, this.scene);
+          haloA.material = this._materials.puDendeFlame;
+          haloA.parent = pu.spinRoot;
+          haloA.rotation.x = Math.PI / 2;
+
+          const haloB = MeshBuilder.CreateTorus(`puCartGlbHaloB_${copyIdx}`, { diameter: 1.42, thickness: 0.045, tessellation: 18 }, this.scene);
+          haloB.material = this._materials.coin;
+          haloB.parent = pu.spinRoot;
+          haloB.rotation.z = Math.PI / 3.2;
+        }
 
         if (type === 'fruit') {
           const variants = new Map();
@@ -1497,6 +1512,14 @@ export class ObstacleManager {
 
       const halo = MeshBuilder.CreateTorus(`puFruitHalo_${copy}`, { diameter: 0.98, thickness: 0.045, tessellation: 14 }, this.scene);
       halo.material = this._materials.puMountGreen;
+      halo.parent = spinRoot;
+      halo.rotation.x = Math.PI / 2;
+    } else if (type === 'cart') {
+      const box = MeshBuilder.CreateBox(`puCartFallback_${copy}`, { width: 0.65, height: 0.35, depth: 0.72 }, this.scene);
+      box.material = this._materials.wood;
+      box.parent = spinRoot;
+      const halo = MeshBuilder.CreateTorus(`puCartHalo_${copy}`, { diameter: 1.45, thickness: 0.065, tessellation: 18 }, this.scene);
+      halo.material = this._materials.puDendeFlame;
       halo.parent = spinRoot;
       halo.rotation.x = Math.PI / 2;
     } else if (type === 'dende') {
@@ -3446,6 +3469,44 @@ export class ObstacleManager {
     }
   }
 
+  emitCartSmashBurst(pos) {
+    for (let i = 0; i < 14; i++) {
+      const spark = this.coinSparks.find((s) => !s.active);
+      if (!spark) break;
+      const ang = (i / 14) * Math.PI * 2 + Math.random() * 0.3;
+      spark.active = true;
+      spark.life = 0;
+      spark.mesh.material = i % 2 === 0 ? this._materials.puDendeFlame : this._materials.coin;
+      spark.mesh.position.set(pos.x, pos.y + 0.75, pos.z + 0.25);
+      spark.mesh.scaling.setAll(1.55);
+      spark.mesh.setEnabled(true);
+      spark.vel.set(
+        Math.cos(ang) * (4.8 + Math.random() * 2.6),
+        3.0 + Math.random() * 3.4,
+        Math.sin(ang) * (4.2 + Math.random() * 2.2) + 3.5
+      );
+    }
+    for (let i = 0; i < 6; i++) {
+      const dust = this.dustPuffs.find((d) => !d.active);
+      if (!dust) break;
+      dust.active = true;
+      dust.life = 0;
+      dust.mesh.position.set(pos.x + (Math.random() - 0.5) * 1.1, pos.y + 0.45, pos.z + 0.2);
+      dust.mesh.scaling.setAll(1.45);
+      dust.mesh.setEnabled(true);
+      dust.vel.set((Math.random() - 0.5) * 4.5, 1.8 + Math.random() * 2.2, 2.5 + Math.random() * 3.0);
+    }
+  }
+
+  spawnTestCart(laneIdx = 1, zPos = 24) {
+    const existing = this.powerups.find((p) => p.active && p.type === 'cart');
+    if (existing) {
+      existing.node.position.set(this.lanes[laneIdx], existing.baseY || 1.06, zPos);
+      return true;
+    }
+    return this._spawnPowerupByType('cart', laneIdx, zPos);
+  }
+
   _trySpawnFruit(laneIdx, zPos) {
     const acarajeFree = this.powerups.find((p) => !p.active && p.type === 'acaraje');
     const fruitFree = this.powerups.find((p) => !p.active && p.type === 'fruit');
@@ -3470,13 +3531,25 @@ export class ObstacleManager {
 
   _trySpawnPowerup(laneIdx, zPos, distanceMeters = 0) {
     const phaseIdx = this._currentPhaseIndex || 0;
-    const rareTypes = new Set(['dende', 'dog', 'magnet', 'doubleJump', 'water']);
+    const rareTypes = new Set(['dende', 'cart', 'dog', 'magnet', 'doubleJump', 'water']);
 
-    // Itens raros: Água (máximo 1 por nível ou nenhuma!), Azeite de Dendê, Boca-preta, Ímã e Foguete Pulo Duplo
+    // Itens raros: Carroça Lendária (ultra-rara, máx 1 por corrida), Água (máx 1), Azeite de Dendê, Boca-preta, Ímã e Foguete
     let chosen = null;
+
+    const cartFree = this.powerups.find((p) => !p.active && p.type === 'cart');
+    if (
+      cartFree &&
+      !this._cartSpawnedInRun &&
+      (phaseIdx >= 1 || distanceMeters >= 650) &&
+      Math.random() < 0.055
+    ) {
+      chosen = cartFree;
+      this._cartSpawnedInRun = true;
+    }
 
     const waterFree = this.powerups.find((p) => !p.active && p.type === 'water');
     if (
+      !chosen &&
       waterFree &&
       this._allowWaterInRun &&
       !this._waterSpawnedInRun &&
@@ -3505,7 +3578,7 @@ export class ObstacleManager {
     if (!chosen) {
       const allowMidRare = phaseIdx >= 1 || distanceMeters >= 550;
       const candidates = this.powerups.filter((p) => {
-        if (p.active || p.type === 'fruit' || p.type === 'acaraje' || p.type === 'dende' || p.type === 'dog' || p.type === 'water') return false;
+        if (p.active || p.type === 'fruit' || p.type === 'acaraje' || p.type === 'dende' || p.type === 'cart' || p.type === 'dog' || p.type === 'water') return false;
         if (rareTypes.has(p.type) && !allowMidRare) return false;
         return true;
       });
@@ -5306,6 +5379,7 @@ export class ObstacleManager {
     this._distSinceFruit = 0;
     this._nextFruitGap = 165 + Math.random() * 210;
     this._dendeSpawnedInRun = false;
+    this._cartSpawnedInRun = false;
     this._waterSpawnedInRun = false;
     this._allowWaterInRun = Math.random() < 0.58;
     this._autoRocketTimer = 0;
@@ -5365,11 +5439,12 @@ export class ObstacleManager {
     }
   }
 
-  _launchSmashedObstacle(obs, playerX) {
+  _launchSmashedObstacle(obs, playerX, isCartSmash = false) {
     obs.smashed = true;
     obs.smashLife = 0;
     const awayDir = Math.sign(obs.node.position.x - playerX) || (Math.random() < 0.5 ? -1 : 1);
-    obs.smashVel.set(awayDir * (7.5 + Math.random() * 4.0), 9.5 + Math.random() * 3.5, 16 + Math.random() * 8);
+    const boost = isCartSmash ? 1.38 : 1.0;
+    obs.smashVel.set(awayDir * (7.5 + Math.random() * 4.0) * boost, (9.5 + Math.random() * 3.5) * boost, (16 + Math.random() * 8) * boost);
     obs.smashSpin.set((Math.random() - 0.5) * 14, awayDir * (10 + Math.random() * 6), -awayDir * (9 + Math.random() * 6));
     if (obs.dangerRing) obs.dangerRing.setEnabled(false);
     if (obs.asaBranca?.root) {
@@ -5377,7 +5452,11 @@ export class ObstacleManager {
       obs.asaBranca.flyAnim?.stop();
       obs.asaBranca.root.setEnabled(false);
     }
-    this.emitShieldBurst(obs.node.position);
+    if (isCartSmash) {
+      this.emitCartSmashBurst(obs.node.position);
+    } else {
+      this.emitShieldBurst(obs.node.position);
+    }
   }
 
   update(
@@ -5406,6 +5485,7 @@ export class ObstacleManager {
     const hasMagnet = Boolean(powerupState?.hasMagnet);
     const hasTurbo = Boolean(powerupState?.hasTurbo);
     const canSmash = Boolean(powerupState?.canSmash);
+    const hasCart = Boolean(powerupState?.hasCart);
     const isMounted = Boolean(powerupState?.isMounted);
     const hasDog = Boolean(powerupState?.hasDog);
     const hasDoubleJump = Boolean(powerupState?.hasDoubleJump);
@@ -5824,6 +5904,33 @@ export class ObstacleManager {
         }
 
         if (hit) {
+          if (hasCart) {
+            if (isGroundHazard) {
+              shouldAutoJump = true;
+            } else if (
+              obs.type === 'rock' ||
+              obs.type === 'rocha_sertao' ||
+              obs.type === 'tronco_caido' ||
+              obs.type === 'raiz_retorcida' ||
+              obs.type === 'carroca_velha' ||
+              obs.type === 'cactus_low' ||
+              obs.type === 'mandacaru' ||
+              obs.type === 'porteira' ||
+              obs.type === 'branch' ||
+              obs.type === 'passagem_rochosa'
+            ) {
+              this._launchSmashedObstacle(obs, playerX, true);
+              onObstacleSmashed?.(obs.type, true);
+            } else {
+              // Animais da pista são espantados com segurança para o lado sem ferir nem derrubar o Pedrinho
+              const awayDir = Math.sign(obs.node.position.x - playerX) || (Math.random() < 0.5 ? -1 : 1);
+              obs.startleTimer = 0.85;
+              obs.startleDir = awayDir;
+              obs.node.position.x += awayDir * 2.2;
+              onAnimalScared?.(obs.type);
+            }
+            continue;
+          }
           if (canSmash) {
             if (isGroundHazard) {
               shouldAutoJump = true;

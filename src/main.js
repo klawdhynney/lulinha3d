@@ -93,6 +93,7 @@ const MAGNET_DURATION = 8.0;
 const TURBO_DURATION = 6.0;
 const MILK_DURATION = 7.5;
 const MOUNT_DURATION = 9.0;
+const CART_DURATION = 11.0;
 const DENDE_DURATION = 10.0;
 const DOUBLE_JUMP_DURATION = 14.0;
 const DOG_DURATION = 16.0;
@@ -261,6 +262,7 @@ let magnetTimer = 0;
 let turboTimer = 0;
 let milkTimer = 0;
 let mountTimer = 0;
+let cartTimer = 0;
 let dendeTimer = 0;
 let doubleJumpTimer = 0;
 let dogTimer = 0;
@@ -274,6 +276,7 @@ let magnetMaxDur = MAGNET_DURATION;
 let turboMaxDur = TURBO_DURATION;
 let milkMaxDur = MILK_DURATION;
 let mountMaxDur = MOUNT_DURATION;
+let cartMaxDur = CART_DURATION;
 let dendeMaxDur = DENDE_DURATION;
 let doubleJumpMaxDur = DOUBLE_JUMP_DURATION;
 let dogMaxDur = DOG_DURATION;
@@ -296,6 +299,7 @@ const onboardingHint = document.getElementById('onboardingHint');
 const milestoneToast = document.getElementById('milestoneToast');
 const bonusToast = document.getElementById('bonusToast');
 const puBadgeDende = document.getElementById('puBadgeDende');
+const puBadgeCart = document.getElementById('puBadgeCart');
 const puBadgeMilk = document.getElementById('puBadgeMilk');
 const puBadgeMount = document.getElementById('puBadgeMount');
 const puBadgeShield = document.getElementById('puBadgeShield');
@@ -305,6 +309,7 @@ const puBadgeDoubleJump = document.getElementById('puBadgeDoubleJump');
 const puBadgeDog = document.getElementById('puBadgeDog');
 const puBadgeEnergy = document.getElementById('puBadgeEnergy');
 const puBarDende = document.getElementById('puBarDende');
+const puBarCart = document.getElementById('puBarCart');
 const puBarMilk = document.getElementById('puBarMilk');
 const puBarMount = document.getElementById('puBarMount');
 const puBarShield = document.getElementById('puBarShield');
@@ -322,6 +327,7 @@ const devBtnSertao = document.getElementById('devBtnSertao');
 const devBtnAlt = document.getElementById('devBtnAlt');
 const devBtnStage = document.getElementById('devBtnStage');
 const devBtnNextFeat = document.getElementById('devBtnNextFeat');
+const devBtnCart = document.getElementById('devBtnCart');
 const devBtnRestart = document.getElementById('devBtnRestart');
 const inventoryBar = document.getElementById('inventoryBar');
 const useShieldBtn = document.getElementById('useShieldBtn');
@@ -881,6 +887,18 @@ function activatePowerup(puType, fromInventory = false, fruitInfo = null) {
       showBonusToast('🐴 Montaria Amiga • Saltando barreiras!', 1.9);
     }
     addXp(26);
+  } else if (puType === 'cart') {
+    if (cartTimer > 0) {
+      return;
+    }
+    mountTimer = 0;
+    cartMaxDur = CART_DURATION * mult;
+    cartTimer = cartMaxDur;
+    followCamera.triggerFovPulse(0.11);
+    followCamera.addTrauma(0.36);
+    lulinha.triggerCelebration(0.95);
+    showBonusToast('🐎 ITEM LENDÁRIO! CARROÇA DO ALAZÃO!', 2.5);
+    addXp(75);
   } else if (puType === 'dende') {
     if (!fromInventory && dendeTimer > 2.5) {
       stock.dende += 1;
@@ -1005,6 +1023,7 @@ useDogBtn?.addEventListener('click', () => useInventoryItem('dog'));
 
 function syncPowerupHud() {
   const showHud = gameState === 'playing' || gameState === 'paused';
+  setDisplay(puBadgeCart, showHud && cartTimer > 0 ? 'flex' : 'none');
   setDisplay(puBadgeDende, showHud && dendeTimer > 0 ? 'flex' : 'none');
   setDisplay(puBadgeMilk, showHud && milkTimer > 0 ? 'flex' : 'none');
   setDisplay(puBadgeMount, showHud && mountTimer > 0 ? 'flex' : 'none');
@@ -1017,6 +1036,9 @@ function syncPowerupHud() {
   setDisplay(puBadgeEnergy, showEnergy ? 'flex' : 'none');
   setDisplay(fruitEnergyPill, showHud && fruitsEatenInRun > 0 ? 'flex' : 'none');
 
+  if (puBarCart && cartTimer > 0) {
+    puBarCart.style.transform = `scaleX(${Math.max(0, Math.min(1, cartTimer / cartMaxDur)).toFixed(3)})`;
+  }
   if (puBarDende && dendeTimer > 0) {
     puBarDende.style.transform = `scaleX(${Math.max(0, Math.min(1, dendeTimer / dendeMaxDur)).toFixed(3)})`;
   }
@@ -1356,6 +1378,23 @@ devBtnNextFeat?.addEventListener('click', () => {
   refreshDevTestBar();
 });
 
+devBtnCart?.addEventListener('click', () => {
+  if (!isTestMode) return;
+  if (gameState !== 'playing') {
+    testTrackMode = 'sertao_only';
+    startNewRun('endless');
+  }
+  if (cartTimer > 0) {
+    cartTimer = 0;
+    invulnTimer = Math.max(invulnTimer, 1.2);
+    syncPowerupHud();
+    showBonusToast('🐎 Carroça encerrada • Gameplay normal restaurado!', 1.5);
+  } else {
+    obstacles.spawnTestCart(controller.laneIndex, 14);
+    showBonusToast('🛒 Carroça Lendária posicionada à frente!', 1.5);
+  }
+});
+
 devBtnRestart?.addEventListener('click', () => {
   if (!isTestMode) return;
   testFeatureIdx = 0;
@@ -1375,6 +1414,7 @@ function goToMenu() {
   turboTimer = 0;
   milkTimer = 0;
   mountTimer = 0;
+  cartTimer = 0;
   dendeTimer = 0;
   doubleJumpTimer = 0;
   dogTimer = 0;
@@ -1447,6 +1487,7 @@ function startNewRun(modeOverride = null) {
   turboTimer = 0;
   milkTimer = 0;
   mountTimer = 0;
+  cartTimer = 0;
   dendeTimer = 0;
   doubleJumpTimer = 0;
   dogTimer = 0;
@@ -1973,6 +2014,7 @@ game.start((deltaTime) => {
   if (isPlaying && simDt > 0) {
     const prevMilk = milkTimer;
     const prevMount = mountTimer;
+    const prevCart = cartTimer;
     const prevDende = dendeTimer;
 
     if (shieldTimer > 0) shieldTimer = Math.max(0, shieldTimer - simDt);
@@ -1980,6 +2022,7 @@ game.start((deltaTime) => {
     if (turboTimer > 0) turboTimer = Math.max(0, turboTimer - simDt);
     if (milkTimer > 0) milkTimer = Math.max(0, milkTimer - simDt);
     if (mountTimer > 0) mountTimer = Math.max(0, mountTimer - simDt);
+    if (cartTimer > 0) cartTimer = Math.max(0, cartTimer - simDt);
     if (dendeTimer > 0) dendeTimer = Math.max(0, dendeTimer - simDt);
     if (doubleJumpTimer > 0) doubleJumpTimer = Math.max(0, doubleJumpTimer - simDt);
     if (dogTimer > 0) {
@@ -1996,8 +2039,11 @@ game.start((deltaTime) => {
       playerEnergy = Math.max(20, playerEnergy - simDt * 0.35);
     }
 
-    // Transição segura (invulnerabilidade breve) ao encerrar Leite Forte, Montaria ou Azeite de Dendê
-    if (prevDende > 0 && dendeTimer === 0) {
+    // Transição segura (invulnerabilidade breve) ao encerrar Carroça Lendária, Leite Forte, Montaria ou Azeite de Dendê
+    if (prevCart > 0 && cartTimer === 0) {
+      invulnTimer = Math.max(invulnTimer, 1.5);
+      showBonusToast('🐎 Cavalinho e Carroça se despediram!', 1.4);
+    } else if (prevDende > 0 && dendeTimer === 0) {
       invulnTimer = Math.max(invulnTimer, 1.5);
     } else if (prevMount > 0 && mountTimer === 0) {
       invulnTimer = Math.max(invulnTimer, 1.2);
@@ -2019,10 +2065,11 @@ game.start((deltaTime) => {
         ? Math.min(28, activeStageLevel.baseSpeed + Math.min(2.6, distance / 380))
         : Math.min(29, 15.2 + (tier - 1) * 1.9 + tierFrac * 1.0);
     const isDende = dendeTimer > 0;
+    const isCart = cartTimer > 0;
     const isTurbo = turboTimer > 0 || isDende;
     const isMounted = mountTimer > 0;
     const canSmash = milkTimer > 0 || isDende;
-    const extraSpeed = isDende ? 5.2 : isMounted ? 3.0 : turboTimer > 0 ? 2.6 : milkTimer > 0 ? 1.5 : 0;
+    const extraSpeed = isCart ? 4.4 : isDende ? 5.2 : isMounted ? 3.0 : turboTimer > 0 ? 2.6 : milkTimer > 0 ? 1.5 : 0;
     const energySpeedBonus = !isTutorial ? (playerEnergy >= 120 ? 1.3 : playerEnergy >= 60 ? 0.65 : 0) : 0;
     world.speed = Math.min(40, baseSpeed + extraSpeed + energySpeedBonus);
 
@@ -2167,6 +2214,7 @@ game.start((deltaTime) => {
       turboTimer,
       milkTimer,
       mountTimer,
+      cartTimer,
       dendeTimer,
       dogTimer,
       invulnTimer,
@@ -2245,6 +2293,7 @@ game.start((deltaTime) => {
         turboTimer = 0;
         milkTimer = 0;
         mountTimer = 0;
+        cartTimer = 0;
         dendeTimer = 0;
         doubleJumpTimer = 0;
         dogTimer = 0;
@@ -2255,6 +2304,7 @@ game.start((deltaTime) => {
           turboTimer: 0,
           milkTimer: 0,
           mountTimer: 0,
+          cartTimer: 0,
           dendeTimer: 0,
           dogTimer: 0,
           invulnTimer: 0,
@@ -2319,6 +2369,7 @@ game.start((deltaTime) => {
         hasMagnet: magnetTimer > 0 || isDende,
         hasTurbo: isTurbo,
         canSmash,
+        hasCart: isCart,
         isMounted,
         hasDog: dogTimer > 0,
         hasDoubleJump: doubleJumpTimer > 0,
@@ -2349,14 +2400,18 @@ game.start((deltaTime) => {
         navigator.vibrate?.([35, 25, 35]);
         syncPowerupHud();
       },
-      (smashedType) => {
-        const smashCoins = isDende ? 6 : 3;
+      (smashedType, isCartSmash = false) => {
+        const smashCoins = isCartSmash ? 5 : isDende ? 6 : 3;
         coinsCount += smashCoins;
-        addXp(isDende ? 18 : 12);
+        addXp(isCartSmash ? 16 : isDende ? 18 : 12);
         advanceMissionProgress('dodge', 1);
-        hitStopTimer = Math.max(hitStopTimer, 0.030);
-        followCamera.addTrauma(0.36);
-        sfx.playObstacleSmash();
+        hitStopTimer = Math.max(hitStopTimer, isCartSmash ? 0.036 : 0.030);
+        followCamera.addTrauma(isCartSmash ? 0.42 : 0.36);
+        if (isCartSmash) {
+          sfx.playCartSmash();
+        } else {
+          sfx.playObstacleSmash();
+        }
         sfx.playAnimalStartled(smashedType);
         navigator.vibrate?.(35);
         showBonusToast(
