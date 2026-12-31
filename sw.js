@@ -1,9 +1,9 @@
-const CACHE_VERSION = 'pedrinho3d-my3w0wqg';
+const CACHE_VERSION = 'pedrinho3d-myby4qix';
 const PRECACHE_URLS = [
   "./",
-  "./assets/babylon-CEqYx7Uz.js",
-  "./assets/index-CMA38sa6.css",
-  "./assets/index-D8hIFH-i.js",
+  "./assets/babylon-BuYd80gw.js",
+  "./assets/index-CsUojqYn.css",
+  "./assets/index-DPlSbyjn.js",
   "./favicon.png",
   "./icons/apple-touch-icon.png",
   "./icons/icon-192.png",

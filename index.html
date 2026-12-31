@@ -16,9 +16,9 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
   <link rel="preload" as="image" href="./images/splash-sertao.webp" type="image/webp" />
   <title>PEDRINHO 3D</title>
-  <script type="module" crossorigin src="./assets/index-D8hIFH-i.js"></script>
-  <link rel="modulepreload" crossorigin href="./assets/babylon-CEqYx7Uz.js">
-  <link rel="stylesheet" crossorigin href="./assets/index-CMA38sa6.css">
+  <script type="module" crossorigin src="./assets/index-DPlSbyjn.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/babylon-BuYd80gw.js">
+  <link rel="stylesheet" crossorigin href="./assets/index-CsUojqYn.css">
 </head>
 <body>
   <main id="app">
@@ -30,16 +30,20 @@
       <img src="./images/splash-sertao.webp" alt="" aria-hidden="true" class="splash-bg-blur" />
       <img src="./images/splash-sertao.webp" alt="Cenário hiper-realista do PEDRINHO 3D no Sertão" class="splash-art" />
       <div class="splash-vignette"></div>
+      <div id="splashLoadingPill" class="splash-loading-pill" role="status" aria-live="polite">
+        <span class="splash-spinner" aria-hidden="true"></span>
+        <span>Carregando o Sertão...</span>
+      </div>
     </div>
 
     <div id="hud">
       <div class="hud-top">
-        <div style="display: flex; align-items: center; gap: 10px;">
-          <button id="topMenuBtn" class="btn-pedrinho-menu" type="button" title="Abrir menu do PEDRINHO 3D" aria-label="Abrir Menu">
+        <div class="hud-top-row">
+          <button id="topMenuBtn" class="btn-pedrinho-menu" type="button" title="Abrir menu do PEDRINHO 3D" aria-label="Abrir Menu" aria-keyshortcuts="M">
             <img src="./icons/pedrinho-badge.png" alt="Menu Pedrinho" />
           </button>
-          <div class="glass-pill badge" id="scoreBadge" style="display: none;">Distância: 0m • Nv 1 • Moedas: 0</div>
-          <div class="glass-pill badge badge-goal" id="levelGoalPill" style="display: none;">🎯 Nv 1: 0/160m • 0/8🪙</div>
+          <div class="glass-pill badge" id="scoreBadge" role="status" aria-live="polite" style="display: none;">Distância: 0m • Nv 1 • Moedas: 0</div>
+          <div class="glass-pill badge badge-goal" id="levelGoalPill" role="status" aria-live="polite" style="display: none;">🎯 Nv 1: 0/160m • 0/8🪙</div>
         </div>
       </div>
       <div id="powerupHud" class="powerup-hud" aria-live="polite">
@@ -259,20 +263,37 @@
         <div class="menu-quick-actions">
           <button id="muteBtn" class="btn btn-glass-white btn-quick" type="button">🔊 Som: Ligado</button>
           <button id="musicBtn" class="btn btn-glass-white btn-quick" type="button">🎵 Baião: Ligado</button>
+          <button id="reduceShakeBtn" class="btn btn-glass-white btn-quick" type="button" title="Ajustar intensidade do tremor de tela e vibração">📳 Tremor: 100%</button>
           <button id="modelToggleBtn" class="btn btn-glass-white btn-quick" type="button">🧑 Pedrinho: Clássico</button>
           <button id="homeLoreBtn" class="btn btn-glass-amber btn-quick" type="button" title="História do Pedrinho, animais e itens do Sertão">📖 Origens do Sertão</button>
           <button id="menuTutorialBtn" class="btn btn-tutorial-bright btn-quick" type="button" title="Iniciar ou refazer o Tutorial de 500m">🎓 Tutorial 500m</button>
-          <button id="installBtn" class="btn btn-glass-red btn-quick" type="button">📲 Instalar App</button>
+          <button id="installBtn" class="btn btn-glass-red btn-quick btn-install-full" type="button">📲 Instalar App</button>
         </div>
+
+        <div class="audio-mixer-box" aria-label="Controle de volume em decibéis">
+          <div class="audio-mixer-row">
+            <label for="masterVolSlider" id="masterVolLabel">Geral: 0 dB</label>
+            <input id="masterVolSlider" type="range" min="0" max="100" step="1" value="100" aria-label="Volume geral em decibéis" />
+          </div>
+          <div class="audio-mixer-row">
+            <label for="sfxVolSlider" id="sfxVolLabel">Efeitos: -1 dB</label>
+            <input id="sfxVolSlider" type="range" min="0" max="100" step="1" value="96" aria-label="Volume dos efeitos sonoros em decibéis" />
+          </div>
+          <div class="audio-mixer-row">
+            <label for="musicVolSlider" id="musicVolLabel">Baião: -9 dB</label>
+            <input id="musicVolSlider" type="range" min="0" max="100" step="1" value="77" aria-label="Volume da música em decibéis" />
+          </div>
+        </div>
+
         <p id="installHint" class="install-hint" style="display: none;"></p>
 
-        <div class="tab-bar" role="tablist" aria-label="Informações do jogo">
-          <button id="tabRecordsBtn" class="btn btn-tab active" type="button" role="tab" aria-selected="true">🏆 Recordes</button>
-          <button id="tabBackpackBtn" class="btn btn-tab" type="button" role="tab" aria-selected="false">🎒 Mochila</button>
-          <button id="tabAboutBtn" class="btn btn-tab" type="button" role="tab" aria-selected="false">🌵 Sobre</button>
+        <div class="tab-bar" role="tablist" aria-label="Informações do jogo" data-swipe-hint="true">
+          <button id="tabRecordsBtn" class="btn btn-tab active" type="button" role="tab" aria-selected="true" aria-controls="panelRecords">🏆 Recordes</button>
+          <button id="tabBackpackBtn" class="btn btn-tab" type="button" role="tab" aria-selected="false" aria-controls="panelBackpack">🎒 Mochila</button>
+          <button id="tabAboutBtn" class="btn btn-tab" type="button" role="tab" aria-selected="false" aria-controls="panelAbout">🌵 Sobre</button>
         </div>
 
-        <div id="panelRecords" class="tab-panel">
+        <div id="panelRecords" class="tab-panel" role="tabpanel" aria-labelledby="tabRecordsBtn">
           <div class="stat-grid">
             <div class="stat-box">
               <span class="stat-label">Melhor Distância</span>
@@ -293,7 +314,7 @@
           </div>
         </div>
 
-        <div id="panelBackpack" class="tab-panel" style="display: none;">
+        <div id="panelBackpack" class="tab-panel" role="tabpanel" aria-labelledby="tabBackpackBtn" style="display: none;">
           <div class="level-card">
             <div class="level-top">
               <strong id="playerLevelLabel">⭐ Nível 1 • Caminhante do Sertão</strong>
@@ -359,7 +380,7 @@
           </div>
         </div>
 
-        <div id="panelAbout" class="tab-panel" style="display: none;">
+        <div id="panelAbout" class="tab-panel" role="tabpanel" aria-labelledby="tabAboutBtn" style="display: none;">
           <p class="about-text">
             Corra com o Pedrinho pelo Sertão nordestino desviando de obstáculos e usando alimentos e aliados típicos para ir cada vez mais longe!
           </p>
@@ -400,9 +421,9 @@
       </div>
     </section>
 
-    <div id="pauseOverlay" class="overlay" style="display: none;">
+    <div id="pauseOverlay" class="overlay" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="pauseModalTitle">
       <div class="glass-card">
-        <h2>Jogo Pausado</h2>
+        <h2 id="pauseModalTitle">Jogo Pausado</h2>
         <div class="card-actions">
           <button id="resumeBtn" class="btn btn-primary btn-lg" type="button">Continuar</button>
           <button id="restartPauseBtn" class="btn btn-glass-white btn-lg" type="button">Reiniciar</button>
@@ -411,7 +432,7 @@
       </div>
     </div>
 
-    <div id="levelCompleteOverlay" class="overlay" style="display: none;">
+    <div id="levelCompleteOverlay" class="overlay" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="levelCompleteTitle">
       <div class="glass-card">
         <h2 id="levelCompleteTitle">🎉 Nível Concluído!</h2>
         <p class="stat-line" id="levelCompleteStats">Distância: 0m • Moedas: 0</p>
@@ -424,9 +445,9 @@
       </div>
     </div>
 
-    <div id="gameOverOverlay" class="overlay" style="display: none;">
+    <div id="gameOverOverlay" class="overlay" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="gameOverTitle">
       <div class="glass-card">
-        <h2>Fim de Corrida!</h2>
+        <h2 id="gameOverTitle">Fim de Corrida!</h2>
         <p class="stat-line" id="finalStats">Distância: 0m • Moedas: 0</p>
         <p class="wallet-line" id="finalWallet">🪙 Carteira: 0 moedas</p>
         <p class="record-text" id="finalRecord">Recorde: 0m</p>
