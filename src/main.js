@@ -769,9 +769,9 @@ function advanceMissionProgress(type, amount) {
     addXp(40);
     showBonusToast('🐕 Missão cumprida! +1 Boca-preta-sertanejo na Mochila!', 2.6);
     syncInventoryBar();
+    saveMission();
+    refreshRecordStats();
   }
-  saveMission();
-  refreshRecordStats();
 }
 
 function buyBackpackItem(type) {
@@ -802,6 +802,7 @@ function flushRunCoinsToWallet() {
     safeSetStorage(WALLET_COINS_KEY, walletCoins);
   }
   saveProgression();
+  saveMission();
   refreshRecordStats();
 }
 
@@ -1522,6 +1523,7 @@ function goToMenu() {
   playerEnergy = 25;
   setDisplay(bonusToast, 'none');
   setDisplay(milestoneToast, 'none');
+  game.setBiomeWarmth(false, true);
   game.setAtmosphereImmediate(0);
   world.setAtmospherePhase(0);
   world.reset({ mode: 'alternating', startBiome: 'classic', classicSpanChunks: 7, sertaoSpanChunks: SERTAO_DEFAULT_SPAN_CHUNKS });
@@ -2202,11 +2204,12 @@ game.start((deltaTime) => {
     sfx.setMusicTempo(world.speed, isTurbo);
     followCamera.setSpeedState(world.speed, isTurbo);
 
-    const atmoPhase = isTutorial
+    const targetAtmoStage = isTutorial
       ? 0
       : runMode === 'campaign'
         ? activeStageLevel.phaseIndex
-        : game.updateAtmosphere(simDt, nextTier - 1);
+        : nextTier - 1;
+    const atmoPhase = game.updateAtmosphere(simDt, targetAtmoStage);
     if (runMode === 'endless') {
       world.setAtmospherePhase(atmoPhase);
     }
