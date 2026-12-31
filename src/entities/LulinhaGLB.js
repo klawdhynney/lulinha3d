@@ -642,7 +642,7 @@ export class LulinhaGLB {
       const modelOrient = new TransformNode('lulinhaModelOrient', this.scene);
       modelOrient.parent = this._motionPivot;
       if (this.variant === 'v2') {
-        modelOrient.rotation.y = 1.32;
+        modelOrient.rotation.y = Math.PI / 2;
       }
       gltfRoot.parent = modelOrient;
       this._visualRoot = modelOrient;
@@ -1017,6 +1017,10 @@ export class LulinhaGLB {
   }
 
   async _loadBackpackModel() {
+    if (this.variant === 'v2') {
+      // O novo modelo v3.5 do Pedrinho já traz a mochila amarela integrada nas costas.
+      return;
+    }
     try {
       const result = await ImportMeshAsync('mochila_nordeste.glb', this.scene, { rootUrl: './models/' });
       const bagPivot = new TransformNode('lulinhaBackpackPivot', this.scene);
@@ -1208,14 +1212,7 @@ export class LulinhaGLB {
     const loop = key === 'run' || key === 'idle' || (this._loopPreview && key === 'slide');
     const speedRatio = this._getSpeedRatio(key);
     if (this.variant === 'v2' && this._visualRoot) {
-      const yawMap = {
-        idle: 1.98,
-        run: 1.32,
-        jump: Math.PI / 2,
-        slide: this._animations.has('slide') ? 1.32 : 1.98,
-        fall: 1.32,
-      };
-      this._visualRoot.rotation.y = yawMap[key] ?? 1.32;
+      this._visualRoot.rotation.y = Math.PI / 2;
     }
     this._isPaused = false;
     next.start(loop, speedRatio, next.from, next.to, false);
@@ -1350,7 +1347,7 @@ export class LulinhaGLB {
   _applyV2SlidePose() {
     if (!this._v2RestPose) return;
     if (this._visualRoot) {
-      this._visualRoot.rotation.y = 1.98;
+      this._visualRoot.rotation.y = Math.PI / 2;
     }
     const setRel = (name, rx, ry, rz) => {
       const b = this._bones.get(name);

@@ -47,9 +47,9 @@ const sfx = new SoundFX();
 const VARIANT_KEY = 'run3d_lulinha_variant_v2';
 const lulinhaVariant = (() => {
   try {
-    return localStorage.getItem(VARIANT_KEY) === 'v2' ? 'v2' : 'classic';
+    return localStorage.getItem(VARIANT_KEY) === 'classic' ? 'classic' : 'v2';
   } catch {
-    return 'classic';
+    return 'v2';
   }
 })();
 const lulinha = new LulinhaGLB(game.scene, lulinhaVariant);
