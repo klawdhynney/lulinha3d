@@ -8,6 +8,7 @@ import { DirectionalLight } from '@babylonjs/core/Lights/directionalLight.js';
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js';
 import { RawCubeTexture } from '@babylonjs/core/Materials/Textures/rawCubeTexture.js';
 import { Texture } from '@babylonjs/core/Materials/Textures/texture.js';
+import { ImageProcessingConfiguration } from '@babylonjs/core/Materials/imageProcessingConfiguration.js';
 import { MeshoptCompression } from '@babylonjs/core/Meshes/Compression/meshoptCompression.js';
 import '@babylonjs/loaders/glTF/2.0/Extensions/EXT_meshopt_compression.js';
 import '@babylonjs/loaders/glTF/2.0/Extensions/KHR_mesh_quantization.js';
@@ -18,6 +19,12 @@ MeshoptCompression.Configuration = {
     url: './meshopt_decoder.js',
   },
 };
+
+const _WARM_FOG_TARGET = new Color3(0.88, 0.77, 0.65);
+const _OVERCAST_CLEAR = new Color4(0.54, 0.62, 0.72, 1.0);
+const _OVERCAST_FOG = new Color3(0.64, 0.70, 0.78);
+const _RAIN_CLEAR = new Color4(0.30, 0.38, 0.50, 1.0);
+const _RAIN_FOG = new Color3(0.42, 0.48, 0.58);
 
 const SERTAO_STAGES = [
   {
@@ -117,9 +124,12 @@ export class GameEngine {
     this._weatherRain = 0;
     this._biomeWarmth = 0;
     this._biomeWarmTarget = 0;
+    this._tunnelDarkness = 0;
+    this._tunnelTarget = 0;
 
     this.camera = this._createVerticalCamera();
     this._createEnvironmentIBL();
+    this._configurePostProcessing();
     this._createLighting();
     this._applyAtmosphere(0);
 
@@ -196,21 +206,55 @@ export class GameEngine {
     return camera;
   }
 
+  _configurePostProcessing() {
+    // Pós-processamento integrado ao shader (zero passes extras de framebuffer, ideal para 60 FPS mobile)
+    const ip = this.scene.imageProcessingConfiguration;
+    if (!ip) return;
+    ip.toneMappingEnabled = true;
+    ip.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_ACES;
+    ip.exposure = 1.06;
+    ip.contrast = 1.10;
+    ip.vignetteEnabled = true;
+    ip.vignetteWeight = 1.10;
+    ip.vignetteStretch = 0.25;
+    ip.vignetteColor = new Color4(0.06, 0.04, 0.02, 0);
+  }
+
   _createEnvironmentIBL() {
-    // Gera uma CubeTexture leve em memória (zero rede) para iluminar materiais PBR do Lulinha 360°
-    const makeFace = (r, g, b) => new Uint8Array([r, g, b, 255]);
+    // Gera uma CubeTexture 16x16 procedural em memória (céu azul, horizonte dourado, bounce de terra)
+    const size = 16;
+    const makeGradientFace = (topRgb, bottomRgb) => {
+      const buf = new Uint8Array(size * size * 4);
+      for (let y = 0; y < size; y++) {
+        const t = y / (size - 1);
+        const r = Math.round(topRgb[0] + (bottomRgb[0] - topRgb[0]) * t);
+        const g = Math.round(topRgb[1] + (bottomRgb[1] - topRgb[1]) * t);
+        const b = Math.round(topRgb[2] + (bottomRgb[2] - topRgb[2]) * t);
+        for (let x = 0; x < size; x++) {
+          const idx = (y * size + x) * 4;
+          buf[idx] = r;
+          buf[idx + 1] = g;
+          buf[idx + 2] = b;
+          buf[idx + 3] = 255;
+        }
+      }
+      return buf;
+    };
+    const skyRgb = [185, 224, 255];
+    const horizonRgb = [255, 236, 206];
+    const groundRgb = [178, 120, 74];
     const data = [
-      makeFace(245, 225, 195), // +X
-      makeFace(245, 225, 195), // -X
-      makeFace(225, 240, 255), // +Y (céu)
-      makeFace(185, 130, 85),  // -Y (terra)
-      makeFace(255, 242, 225), // +Z
-      makeFace(255, 242, 225), // -Z
+      makeGradientFace(skyRgb, groundRgb),     // +X
+      makeGradientFace(skyRgb, groundRgb),     // -X
+      makeGradientFace(skyRgb, [215, 238, 255]), // +Y (céu)
+      makeGradientFace([195, 138, 90], groundRgb), // -Y (terra)
+      makeGradientFace(skyRgb, horizonRgb),    // +Z
+      makeGradientFace(skyRgb, horizonRgb),    // -Z
     ];
     const envTex = new RawCubeTexture(
       this.scene,
       data,
-      1,
+      size,
       Constants.TEXTUREFORMAT_RGBA,
       Constants.TEXTURETYPE_UNSIGNED_BYTE,
       false,
@@ -263,29 +307,30 @@ export class GameEngine {
     const warmMix = Math.max(0, Math.min(1, this._biomeWarmth || 0));
     if (warmMix > 0.01 && Math.floor(wrapped) !== 3) {
       // Leve calor dourado no horizonte quando na Estrada do Sertão Nordestino
-      Color3.LerpToRef(this.scene.fogColor, new Color3(0.88, 0.77, 0.65), warmMix * 0.28, this.scene.fogColor);
+      Color3.LerpToRef(this.scene.fogColor, _WARM_FOG_TARGET, warmMix * 0.28, this.scene.fogColor);
     }
 
     const cloudMix = Math.max(0, Math.min(1, this._weatherCloud || 0));
     const rainMix = Math.max(0, Math.min(1, this._weatherRain || 0));
     if (cloudMix > 0 || rainMix > 0) {
-      const overcastClear = new Color4(0.54, 0.62, 0.72, 1.0);
-      const rainClear = new Color4(0.30, 0.38, 0.50, 1.0);
       if (cloudMix > 0) {
-        Color4.LerpToRef(this.scene.clearColor, overcastClear, cloudMix * 0.55, this.scene.clearColor);
-        Color3.LerpToRef(this.scene.fogColor, new Color3(0.64, 0.70, 0.78), cloudMix * 0.55, this.scene.fogColor);
+        Color4.LerpToRef(this.scene.clearColor, _OVERCAST_CLEAR, cloudMix * 0.55, this.scene.clearColor);
+        Color3.LerpToRef(this.scene.fogColor, _OVERCAST_FOG, cloudMix * 0.55, this.scene.fogColor);
       }
       if (rainMix > 0) {
-        Color4.LerpToRef(this.scene.clearColor, rainClear, rainMix * 0.70, this.scene.clearColor);
-        Color3.LerpToRef(this.scene.fogColor, new Color3(0.42, 0.48, 0.58), rainMix * 0.70, this.scene.fogColor);
+        Color4.LerpToRef(this.scene.clearColor, _RAIN_CLEAR, rainMix * 0.70, this.scene.clearColor);
+        Color3.LerpToRef(this.scene.fogColor, _RAIN_FOG, rainMix * 0.70, this.scene.fogColor);
       }
     }
 
-    const sunDim = 1 - cloudMix * 0.25 - rainMix * 0.42;
+    const tunnelMix = Math.max(0, Math.min(1, this._tunnelDarkness || 0));
+    const sunDim = (1 - cloudMix * 0.25 - rainMix * 0.42) * (1 - tunnelMix * 0.52);
+    this.scene.fogStart = 76 - tunnelMix * 28;
+    this.scene.fogEnd = 128 - tunnelMix * 24;
     if (this._hemiLight) {
       Color3.LerpToRef(a.hemiDiffuse, b.hemiDiffuse, smooth, this._hemiLight.diffuse);
       Color3.LerpToRef(a.hemiGround, b.hemiGround, smooth, this._hemiLight.groundColor);
-      this._hemiLight.intensity = (a.hemiIntensity + (b.hemiIntensity - a.hemiIntensity) * smooth) * (1 - rainMix * 0.18);
+      this._hemiLight.intensity = (a.hemiIntensity + (b.hemiIntensity - a.hemiIntensity) * smooth) * (1 - rainMix * 0.18) * (1 - tunnelMix * 0.22);
     }
     if (this._sunLight) {
       Color3.LerpToRef(a.sunDiffuse, b.sunDiffuse, smooth, this._sunLight.diffuse);
@@ -316,9 +361,22 @@ export class GameEngine {
     }
   }
 
+  setTunnelDarkening(active = false, immediate = false) {
+    this._tunnelTarget = active ? 1 : 0;
+    if (immediate) {
+      this._tunnelDarkness = this._tunnelTarget;
+      this._applyAtmosphere(this._atmoPhase);
+    }
+  }
+
   updateAtmosphere(deltaTime, targetStageIndex) {
     const target = Math.max(0, targetStageIndex);
     let dirty = false;
+    if (Math.abs(this._tunnelTarget - this._tunnelDarkness) > 0.002) {
+      const tStep = Math.min(Math.abs(this._tunnelTarget - this._tunnelDarkness), deltaTime * 3.4);
+      this._tunnelDarkness += Math.sign(this._tunnelTarget - this._tunnelDarkness) * tStep;
+      dirty = true;
+    }
     if (Math.abs(this._biomeWarmTarget - this._biomeWarmth) > 0.002) {
       const wStep = Math.min(Math.abs(this._biomeWarmTarget - this._biomeWarmth), deltaTime * 0.42);
       this._biomeWarmth += Math.sign(this._biomeWarmTarget - this._biomeWarmth) * wStep;

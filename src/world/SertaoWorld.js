@@ -10,6 +10,7 @@ import { CreateDisc } from '@babylonjs/core/Meshes/Builders/discBuilder.pure.js'
 import { CreatePolyhedron } from '@babylonjs/core/Meshes/Builders/polyhedronBuilder.pure.js';
 import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder.pure.js';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js';
+import { FresnelParameters } from '@babylonjs/core/Materials/fresnelParameters.js';
 import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture.js';
 import { Texture } from '@babylonjs/core/Materials/Textures/texture.js';
 import { Color3 } from '@babylonjs/core/Maths/math.color.pure.js';
@@ -107,6 +108,8 @@ export class SertaoWorld {
     this._cometMat = null;
     this._rainDrops = [];
     this._rainRoot = null;
+    this._motes = [];
+    this._moteMat = null;
     this._homeDiorama = null;
     this._homeAnimals = [];
     this._homePhaseMarkers = [];
@@ -119,6 +122,8 @@ export class SertaoWorld {
     this._sertaoWaterTex = null;
     this._sertaoWaterBump = null;
     this._time = 0;
+    this._segInfoScratch = {};
+    this._groundScratch = {};
 
     this.biomeDirector = new BiomeDirector();
     this._trackProfile = {
@@ -138,6 +143,7 @@ export class SertaoWorld {
     this._createSertaoSun();
     this._createNightSky();
     this._createRainSystem();
+    this._createAmbientMotes();
     this._createHomeDiorama();
     this.reset();
   }
@@ -212,10 +218,18 @@ export class SertaoWorld {
     waterMat.diffuseTexture = waterPair.diffuseTex;
     waterMat.bumpTexture = waterPair.bumpTex;
     waterMat.bumpTexture.level = 0.26;
-    waterMat.specularColor = new Color3(0.48, 0.56, 0.52);
-    waterMat.specularPower = 72;
+    waterMat.specularColor = new Color3(0.56, 0.66, 0.64);
+    waterMat.specularPower = 84;
     waterMat.emissiveColor = new Color3(0.03, 0.10, 0.12);
-    waterMat.alpha = 0.64;
+    waterMat.alpha = 0.68;
+    if (this.scene.environmentTexture) {
+      waterMat.reflectionTexture = this.scene.environmentTexture;
+      waterMat.reflectionFresnelParameters = new FresnelParameters();
+      waterMat.reflectionFresnelParameters.bias = 0.08;
+      waterMat.reflectionFresnelParameters.power = 2.6;
+      waterMat.reflectionFresnelParameters.leftColor = Color3.White();
+      waterMat.reflectionFresnelParameters.rightColor = new Color3(0.18, 0.28, 0.32);
+    }
 
     const mudMat = new StandardMaterial('sertaoMudStd', this.scene);
     mudMat.diffuseColor = new Color3(0.22, 0.10, 0.05);
@@ -255,7 +269,7 @@ export class SertaoWorld {
     const plankMat = makeWoodMat('sertaoBridgePlank', 0.96, 0.86, 0.74);
     const bridgeRailMat = makeWoodMat('sertaoBridgeRail', 0.76, 0.66, 0.56);
 
-    return {
+    const mats = {
       road: roadMat,
       sand: groundMat,
       redRoad: redRoadMat,
@@ -305,6 +319,16 @@ export class SertaoWorld {
         makeMat('houseTerracotta', 0.89, 0.62, 0.46),
       ],
     };
+
+    for (const [k, m] of Object.entries(mats)) {
+      if (k === 'creekWater' || k === 'cloud') continue;
+      if (Array.isArray(m)) {
+        for (const sub of m) sub.freeze?.();
+      } else {
+        m.freeze?.();
+      }
+    }
+    return mats;
   }
 
   _optimizeStaticMeshes(root) {
@@ -1901,17 +1925,22 @@ export class SertaoWorld {
     starMat.alpha = 0;
     this._starMat = starMat;
 
+    const starBase = MeshBuilder.CreateDisc('sertaoStarBase', { radius: 0.18, tessellation: 6 }, this.scene);
+    starBase.material = starMat;
+    starBase.isPickable = false;
+    starBase.doNotSyncBoundingInfo = true;
+    starBase.isVisible = false;
+
     for (let i = 0; i < 60; i++) {
-      const star = MeshBuilder.CreateDisc(`sertaoStar_${i}`, { radius: 0.14 + (i % 4) * 0.06, tessellation: 6 }, this.scene);
-      star.material = starMat;
+      const star = starBase.createInstance(`sertaoStar_${i}`);
       const sx = ((i * 37) % 96) - 48;
       const sy = 14 + ((i * 23) % 28);
       const sz = 104 + (i % 12);
-      star.position = new Vector3(sx, sy, sz);
+      star.position.set(sx, sy, sz);
       star.isPickable = false;
       star.doNotSyncBoundingInfo = true;
       star.setEnabled(false);
-      this._stars.push({ mesh: star, baseScale: 0.7 + (i % 3) * 0.35, phase: i * 1.13 });
+      this._stars.push({ mesh: star, baseScale: (0.7 + (i % 3) * 0.35) * (0.78 + (i % 4) * 0.33), phase: i * 1.13 });
     }
 
     const cometMat = new StandardMaterial('sertaoCometMat', this.scene);
@@ -1949,18 +1978,55 @@ export class SertaoWorld {
     rainMat.alpha = 0.45;
     this._rainMat = rainMat;
 
+    const dropBase = MeshBuilder.CreateBox('rainDropBase', { width: 0.032, height: 1.15, depth: 0.032 }, this.scene);
+    dropBase.material = rainMat;
+    dropBase.isPickable = false;
+    dropBase.doNotSyncBoundingInfo = true;
+    dropBase.isVisible = false;
+
     for (let i = 0; i < 42; i++) {
-      const drop = MeshBuilder.CreateBox(`rainDrop_${i}`, { width: 0.032, height: 1.15, depth: 0.032 }, this.scene);
-      drop.material = rainMat;
+      const drop = dropBase.createInstance(`rainDrop_${i}`);
       drop.parent = rainRoot;
       drop.rotation.z = 0.14;
       drop.isPickable = false;
       drop.doNotSyncBoundingInfo = true;
-      drop.position = new Vector3(((i * 19) % 18) - 9, (i % 10) * 1.1 + 1, ((i * 29) % 36) - 4);
+      drop.position.set(((i * 19) % 18) - 9, (i % 10) * 1.1 + 1, ((i * 29) % 36) - 4);
       this._rainDrops.push({ mesh: drop, speedY: 22 + (i % 5) * 3 });
     }
     rainRoot.setEnabled(false);
     this._rainRoot = rainRoot;
+  }
+
+  _createAmbientMotes() {
+    // 14 partículas instanciadas leves (1 único draw call) flutuando alto nas laterais (brilho solar de dia / vaga-lumes à noite)
+    const moteMat = new StandardMaterial('sertaoAmbientMoteMat', this.scene);
+    moteMat.emissiveColor = new Color3(1.0, 0.88, 0.56);
+    moteMat.diffuseColor = Color3.Black();
+    moteMat.specularColor = Color3.Black();
+    moteMat.disableLighting = true;
+    moteMat.alpha = 0.36;
+    this._moteMat = moteMat;
+
+    const base = MeshBuilder.CreateSphere('sertaoMoteBase', { diameter: 0.065, segments: 4 }, this.scene);
+    base.material = moteMat;
+    base.isPickable = false;
+    base.doNotSyncBoundingInfo = true;
+    base.isVisible = false;
+
+    for (let i = 0; i < 14; i++) {
+      const inst = base.createInstance(`sertaoMote_${i}`);
+      inst.isPickable = false;
+      inst.doNotSyncBoundingInfo = true;
+      const sideX = (i % 2 === 0 ? 1 : -1) * (3.6 + (i % 4) * 1.1);
+      const baseY = 1.6 + (i % 5) * 0.45;
+      inst.position.set(sideX, baseY, 3 + ((i * 17) % 28));
+      this._motes.push({
+        mesh: inst,
+        phase: i * 0.9,
+        baseX: sideX,
+        baseY,
+      });
+    }
   }
 
   _createHomeDiorama() {
@@ -2108,7 +2174,7 @@ export class SertaoWorld {
   }
 
   getActiveBiome() {
-    const slot = this.getSegmentInfoAtWorldZ(0);
+    const slot = this.getSegmentInfoAtWorldZ(0, this._segInfoScratch);
     return getTrackBiome(slot?.biome || this.biomeDirector.activeBiome);
   }
 
@@ -2153,48 +2219,67 @@ export class SertaoWorld {
     };
   }
 
-  getSegmentInfoAtWorldZ(zWorld) {
-    for (const slot of this._activeSlots) {
+  getSegmentInfoAtWorldZ(zWorld, out = null) {
+    for (let i = 0; i < this._activeSlots.length; i++) {
+      const slot = this._activeSlots[i];
       const zLocal = zWorld - slot.z;
       if (zLocal >= -0.05 && zLocal <= this.segmentLength + 0.05) {
+        const clampedZ = Math.max(0, Math.min(this.segmentLength, zLocal));
+        if (out) {
+          out.z = slot.z;
+          out.root = slot.root;
+          out.biome = slot.biome;
+          out.archetype = slot.archetype;
+          out.regionId = slot.regionId;
+          out.regionName = slot.regionName;
+          out.regionBadge = slot.regionBadge;
+          out.sertaoMeters = slot.sertaoMeters;
+          out.sertaoProgress = slot.sertaoProgress;
+          out.difficulty = slot.difficulty;
+          out.bridgeMeshes = slot.bridgeMeshes;
+          out.hazardRocks = slot.hazardRocks;
+          out.bridgeLanes = slot.bridgeLanes;
+          out.zLocal = clampedZ;
+          return out;
+        }
         return {
           ...slot,
-          zLocal: Math.max(0, Math.min(this.segmentLength, zLocal)),
+          zLocal: clampedZ,
         };
       }
     }
     return null;
   }
 
-  getGroundHeightAt(zWorld, xWorld = 0) {
-    const info = this.getSegmentInfoAtWorldZ(zWorld);
+  getGroundHeightAt(zWorld, xWorld = 0, out = null) {
+    const res = out || {};
+    const info = this.getSegmentInfoAtWorldZ(zWorld, this._segInfoScratch);
     if (!info || info.biome === 'classic') {
-      return {
-        y: 0,
-        slope: 0,
-        bendX: 0,
-        inTunnel: false,
-        onBridge: false,
-        inWaterHazard: false,
-        inShallowWater: false,
-        narrowFactor: 0,
-        muddy: false,
-        biome: 'classic',
-        archetype: 'classic',
-      };
+      res.y = 0;
+      res.slope = 0;
+      res.bendX = 0;
+      res.inTunnel = false;
+      res.onBridge = false;
+      res.inWaterHazard = false;
+      res.inShallowWater = false;
+      res.narrowFactor = 0;
+      res.muddy = false;
+      res.biome = 'classic';
+      res.archetype = 'classic';
+      return res;
     }
-    const evaluated = evaluateSegmentTerrain(
+    evaluateSegmentTerrain(
       info.archetype,
       info.zLocal,
       xWorld,
       this.segmentLength,
-      info.bridgeLanes
+      info.bridgeLanes,
+      undefined,
+      res
     );
-    return {
-      ...evaluated,
-      biome: info.biome,
-      archetype: info.archetype,
-    };
+    res.biome = info.biome;
+    res.archetype = info.archetype;
+    return res;
   }
 
   jumpToSertaoRegionMeters(targetMeters = 0) {
@@ -2403,6 +2488,26 @@ export class SertaoWorld {
           d.mesh.position.y = 10 + Math.random() * 3;
           d.mesh.position.x = (Math.random() - 0.5) * 18;
           d.mesh.position.z = -2 + Math.random() * 34;
+        }
+      }
+    }
+
+    // Brilhos solares sutis (dia) / vaga-lumes suaves (noite) nas margens da estrada
+    if (this._motes.length > 0 && this._moteMat) {
+      const nightMix = Math.max(0, Math.min(1, (this._atmoPhase - 2.3) * 1.4));
+      this._moteMat.emissiveColor.set(
+        1.0 - nightMix * 0.22,
+        0.88 + nightMix * 0.10,
+        0.56 - nightMix * 0.12
+      );
+      this._moteMat.alpha = (this._rainAmount > 0.2 ? 0.12 : 0.34) + nightMix * 0.28;
+      for (const m of this._motes) {
+        m.phase += deltaTime * (1.2 + nightMix * 0.8);
+        m.mesh.position.z -= scrollSpeed * 0.55 * deltaTime;
+        m.mesh.position.x = m.baseX + Math.sin(m.phase) * 0.35;
+        m.mesh.position.y = m.baseY + Math.cos(m.phase * 1.3) * 0.18;
+        if (m.mesh.position.z < -2) {
+          m.mesh.position.z = 26 + Math.random() * 10;
         }
       }
     }

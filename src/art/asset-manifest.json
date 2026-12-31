@@ -1,0 +1,45 @@
+{
+  "project": "PEDRINHO 3D",
+  "artDirection": "src/art/ArtDirection.js",
+  "technicalFrame": {
+    "engine": "Babylon.js 9.39",
+    "target": "Android Chrome / iPhone Safari (vertical 9:16)",
+    "playerHeightMeters": 1.82,
+    "laneWidthMeters": 2.2,
+    "compression": "EXT_meshopt_compression + KHR_mesh_quantization + WebP"
+  },
+  "heroAssets": [
+    {
+      "id": "pedrinho_v35",
+      "file": "public/models/lulinha_v2.glb",
+      "role": "playable_hero",
+      "source": "Tripo Studio v3.5-20261108 + smart_low_poly + biped rig + gltf-transform WebP/Meshopt",
+      "license": "Proprietary project asset (Tripo personal account)",
+      "animations": ["idle", "run", "jump", "fall"],
+      "technical_checks_passed": true
+    },
+    {
+      "id": "carroca_lendaria",
+      "file": "public/models/carroca_lendaria.glb",
+      "role": "legendary_powerup_vehicle",
+      "source": "Tripo Studio + Blender wheel separation (WheelL/WheelR)",
+      "license": "Proprietary project asset",
+      "technical_checks_passed": true
+    }
+  ],
+  "uiAssets": [
+    {
+      "id": "app_favicon",
+      "file": "public/favicon.png",
+      "role": "pwa_icon_and_avatar",
+      "license": "Proprietary project asset",
+      "technical_checks_passed": true
+    }
+  ],
+  "proceduralTextures": [
+    { "id": "road_sertao_classic", "sizePx": 512, "generator": "src/world/SertaoVisualBuilders.js#createDetailedRoadTextures" },
+    { "id": "rock_sertao", "sizePx": 512, "generator": "src/world/SertaoVisualBuilders.js#createDetailedRockTextures" },
+    { "id": "wood_sertao", "sizePx": 256, "generator": "src/world/SertaoVisualBuilders.js#createDetailedWoodTextures" },
+    { "id": "water_creek", "sizePx": 256, "generator": "src/world/SertaoVisualBuilders.js#createDetailedWaterTextures" }
+  ]
+}

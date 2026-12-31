@@ -5,7 +5,8 @@ import { ObstacleManager } from './world/ObstacleManager.js';
 import { LulinhaGLB } from './entities/LulinhaGLB.js';
 import { LulinhaController } from './entities/LulinhaController.js';
 import { TouchControls } from './input/TouchControls.js';
-import { SoundFX } from './audio/SoundFX.js';
+import { SoundFX, dbToSlider, sliderToDb } from './audio/SoundFX.js';
+import { MenuNavigationController, cycleIndex } from './ui/MenuNavigation.js';
 import { PointerEventTypes } from '@babylonjs/core/Events/pointerEvents.js';
 import { Vector3, Matrix } from '@babylonjs/core/Maths/math.vector.pure.js';
 import '@babylonjs/core/Culling/ray.js';
@@ -68,6 +69,10 @@ const CAMPAIGN_KEY = 'run3d_campaign_v1';
 const TUTORIAL_DONE_KEY = 'run3d_tutorial_done_v1';
 const MUTED_KEY = 'run3d_muted';
 const MUSIC_MUTED_KEY = 'run3d_music_muted';
+const VOL_MASTER_DB_KEY = 'run3d_vol_master_db';
+const VOL_SFX_DB_KEY = 'run3d_vol_sfx_db';
+const VOL_MUSIC_DB_KEY = 'run3d_vol_music_db';
+const SHAKE_STRENGTH_KEY = 'run3d_shake_strength';
 
 const urlParams = new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '');
 const testModeParam = (urlParams.get('testMode') || '').trim().toLowerCase();
@@ -240,6 +245,7 @@ let runMode = tutorialCompleted ? 'campaign' : 'tutorial'; // 'tutorial' | 'camp
 let activeStageLevel = getStageLevel(campaign.selectedLevel);
 
 function saveCampaign() {
+  if (isTestMode) return;
   safeSetStorage(CAMPAIGN_KEY, JSON.stringify({
     highestUnlocked: campaign.highestUnlocked,
     selectedLevel: campaign.selectedLevel,
@@ -258,6 +264,39 @@ let milestoneTimer = 0;
 let bonusTimer = 0;
 let birdTimer = 3.0;
 let hitStopTimer = 0;
+const FIXED_PHYSICS_DT = 1 / 60;
+const MAX_PHYSICS_SUBSTEPS = 4;
+let physicsAccumulator = 0;
+function triggerHitStop(duration = 0.04) {
+  if (duration > 0) {
+    hitStopTimer = Math.max(hitStopTimer, duration);
+  }
+}
+
+let shakeStrengthPref = Math.max(0, Math.min(1, parseFloat(safeGetStorage(SHAKE_STRENGTH_KEY, '1')) || (safeGetStorage(SHAKE_STRENGTH_KEY, '1') === '0' ? 0 : 1)));
+followCamera.setShakeStrength(shakeStrengthPref);
+
+function triggerVibrate(pattern) {
+  if (shakeStrengthPref <= 0) return;
+  navigator.vibrate?.(pattern);
+}
+
+function emitFeedbackTier(tier = 'small', dirX = 0) {
+  if (tier === 'large') {
+    triggerHitStop(0.06);
+    followCamera.addTrauma(0.85);
+    lulinha.triggerKnockback(dirX, 1.25);
+    triggerVibrate(65);
+  } else if (tier === 'medium') {
+    triggerHitStop(0.045);
+    followCamera.addTrauma(0.42);
+    lulinha.triggerKnockback(dirX, 0.85);
+    triggerVibrate(35);
+  } else {
+    followCamera.addTrauma(0.18);
+    triggerVibrate(22);
+  }
+}
 let shieldTimer = 0;
 let magnetTimer = 0;
 let turboTimer = 0;
@@ -285,9 +324,20 @@ let invulnTimer = 0;
 let gameState = 'menu'; // 'menu' | 'playing' | 'paused' | 'gameover'
 let isMuted = safeGetStorage(MUTED_KEY, '0') === '1';
 let isMusicMuted = safeGetStorage(MUSIC_MUTED_KEY, '0') === '1';
+const loadDbPref = (key, fallback) => {
+  const raw = parseFloat(safeGetStorage(key, String(fallback)));
+  return Number.isFinite(raw) ? raw : fallback;
+};
+let masterVolDb = loadDbPref(VOL_MASTER_DB_KEY, 0);
+let sfxVolDb = loadDbPref(VOL_SFX_DB_KEY, -1.5);
+let musicVolDb = loadDbPref(VOL_MUSIC_DB_KEY, -9.5);
+sfx.setMasterVolumeDb(masterVolDb);
+sfx.setSfxVolumeDb(sfxVolDb);
+sfx.setMusicVolumeDb(musicVolDb);
 sfx.setMuted(isMuted);
 sfx.setMusicMuted(isMusicMuted);
 let isTopMenuOpen = false;
+let isInitialAssetsReady = false;
 let showOnboardingHint = false;
 let lastControlsEnabled = null;
 let lastHudDist = -1;
@@ -460,6 +510,7 @@ function getPowerDurationMult() {
 }
 
 function saveStock() {
+  if (isTestMode) return;
   safeSetStorage(STOCK_KEY, JSON.stringify(stock));
 }
 
@@ -570,7 +621,9 @@ function renderHomeCampaign() {
   }
 
   if (homeLevelGrid) {
+    const keepGridFocus = homeLevelGrid.contains(document.activeElement);
     homeLevelGrid.innerHTML = '';
+    let selectedBtnEl = null;
     for (let l = 1; l <= LEVELS_PER_PHASE; l++) {
       const gLvl = phaseIdx * LEVELS_PER_PHASE + l;
       const completed = gLvl < campaign.highestUnlocked;
@@ -588,7 +641,11 @@ function renderHomeCampaign() {
         saveCampaign();
         renderHomeCampaign();
       });
+      if (selected) selectedBtnEl = btn;
       homeLevelGrid.appendChild(btn);
+    }
+    if (keepGridFocus && selectedBtnEl && !selectedBtnEl.disabled) {
+      selectedBtnEl.focus({ preventScroll: true });
     }
   }
 
@@ -664,12 +721,19 @@ function syncTutorialVisualHud(distInt) {
 }
 
 function setStoryModalOpen(open) {
+  const wasOpen = isStoryModalOpen;
   isStoryModalOpen = Boolean(open);
   if (isStoryModalOpen) {
     renderHomeModeLocks();
   }
   setDisplay(storyModeModal, isStoryModalOpen ? 'flex' : 'none');
   syncOverlays();
+  if (isStoryModalOpen && !wasOpen) {
+    const preferred = tutorialCompleted ? storyPlayBtn : storyTutorialBtn;
+    menuNav?.onContextOpened(storyModeModal, preferred || storyPlayBtn);
+  } else if (!isStoryModalOpen && wasOpen) {
+    menuNav?.onContextClosed();
+  }
 }
 
 closeStoryModalBtn?.addEventListener('click', () => setStoryModalOpen(false));
@@ -705,9 +769,16 @@ function selectPhaseInHome(pIdx) {
 }
 
 function setPhaseModalOpen(open) {
+  const wasOpen = isPhaseModalOpen;
   isPhaseModalOpen = Boolean(open);
   setDisplay(phaseLevelsModal, isPhaseModalOpen ? 'flex' : 'none');
   syncOverlays();
+  if (isPhaseModalOpen && !wasOpen) {
+    const preferred = tutorialCompleted ? playBtnEl : phaseTutorialBtn;
+    menuNav?.onContextOpened(phaseLevelsModal, preferred || playBtnEl);
+  } else if (!isPhaseModalOpen && wasOpen) {
+    menuNav?.onContextClosed();
+  }
 }
 
 closePhaseModalBtn?.addEventListener('click', () => setPhaseModalOpen(false));
@@ -777,6 +848,7 @@ function advanceMissionProgress(type, amount) {
 function buyBackpackItem(type) {
   const cost = ITEM_COSTS[type];
   if (!cost || walletCoins < cost) return;
+  const activeBefore = document.activeElement;
   sfx.unlock();
   walletCoins -= cost;
   stock[type] = (stock[type] || 0) + 1;
@@ -785,6 +857,10 @@ function buyBackpackItem(type) {
   sfx.playCoin();
   refreshRecordStats();
   syncInventoryBar();
+  if (activeBefore && activeBefore.disabled) {
+    const fallbackBuy = [buyShieldBtn, buyMilkBtn, buyMountBtn, buyDendeBtn, buyDoubleJumpBtn].find((b) => b && !b.disabled);
+    (fallbackBuy || tabBackpackBtn)?.focus?.({ preventScroll: true });
+  }
 }
 
 buyShieldBtn?.addEventListener('click', () => buyBackpackItem('shield'));
@@ -1093,10 +1169,14 @@ function setDisplay(el, value) {
   }
 }
 
+const TOP_MENU_TABS = ['records', 'backpack', 'about'];
+let activeTopMenuTab = 'records';
+
 function setTopMenuTab(tab) {
-  const showRecords = tab === 'records';
-  const showBackpack = tab === 'backpack';
-  const showAbout = tab === 'about';
+  activeTopMenuTab = TOP_MENU_TABS.includes(tab) ? tab : 'records';
+  const showRecords = activeTopMenuTab === 'records';
+  const showBackpack = activeTopMenuTab === 'backpack';
+  const showAbout = activeTopMenuTab === 'about';
   tabRecordsBtn?.classList.toggle('active', showRecords);
   tabBackpackBtn?.classList.toggle('active', showBackpack);
   tabAboutBtn?.classList.toggle('active', showAbout);
@@ -1109,6 +1189,7 @@ function setTopMenuTab(tab) {
 }
 
 function setTopMenuOpen(open) {
+  const wasOpen = isTopMenuOpen;
   isTopMenuOpen = Boolean(open);
   if (isTopMenuOpen) {
     refreshRecordStats();
@@ -1122,6 +1203,15 @@ function setTopMenuOpen(open) {
     } else {
       game.resumeRendering();
     }
+  }
+  if (isTopMenuOpen && !wasOpen) {
+    const activeTabBtn =
+      activeTopMenuTab === 'backpack' ? tabBackpackBtn
+        : activeTopMenuTab === 'about' ? tabAboutBtn
+          : tabRecordsBtn;
+    menuNav?.onContextOpened(topMenuModal, activeTabBtn || closeTopMenuBtn);
+  } else if (!isTopMenuOpen && wasOpen) {
+    menuNav?.onContextClosed();
   }
 }
 
@@ -1159,6 +1249,58 @@ musicBtn?.addEventListener('click', () => {
     sfx.unlock();
   }
   musicBtn.textContent = isMusicMuted ? '🎵 Baião: Off' : '🎵 Baião: Ligado';
+});
+
+const reduceShakeBtn = document.getElementById('reduceShakeBtn');
+const syncShakeBtnLabel = () => {
+  if (!reduceShakeBtn) return;
+  reduceShakeBtn.textContent =
+    shakeStrengthPref <= 0 ? '📳 Tremor: Off'
+      : shakeStrengthPref < 0.8 ? '📳 Tremor: Suave'
+        : '📳 Tremor: 100%';
+};
+syncShakeBtnLabel();
+reduceShakeBtn?.addEventListener('click', () => {
+  shakeStrengthPref = shakeStrengthPref >= 0.8 ? 0.4 : shakeStrengthPref > 0 ? 0 : 1.0;
+  followCamera.setShakeStrength(shakeStrengthPref);
+  safeSetStorage(SHAKE_STRENGTH_KEY, String(shakeStrengthPref));
+  syncShakeBtnLabel();
+});
+
+const formatDbLabel = (prefix, db) => (db <= -59.5 ? `${prefix}: Mudo` : `${prefix}: ${Math.round(db)} dB`);
+const bindDbSlider = (sliderId, labelId, prefix, storageKey, initialDb, setter) => {
+  const slider = document.getElementById(sliderId);
+  const label = document.getElementById(labelId);
+  if (slider) {
+    slider.value = String(Math.round(dbToSlider(initialDb) * 100));
+  }
+  if (label) {
+    label.textContent = formatDbLabel(prefix, initialDb);
+  }
+  slider?.addEventListener('input', () => {
+    const db = sliderToDb(Number(slider.value) / 100);
+    setter(db);
+    safeSetStorage(storageKey, db.toFixed(1));
+    if (label) {
+      label.textContent = formatDbLabel(prefix, db);
+    }
+    if (!isMuted && db > -59.5) {
+      sfx.unlock();
+    }
+  });
+};
+
+bindDbSlider('masterVolSlider', 'masterVolLabel', 'Geral', VOL_MASTER_DB_KEY, masterVolDb, (db) => {
+  masterVolDb = db;
+  sfx.setMasterVolumeDb(db);
+});
+bindDbSlider('sfxVolSlider', 'sfxVolLabel', 'Efeitos', VOL_SFX_DB_KEY, sfxVolDb, (db) => {
+  sfxVolDb = db;
+  sfx.setSfxVolumeDb(db);
+});
+bindDbSlider('musicVolSlider', 'musicVolLabel', 'Baião', VOL_MUSIC_DB_KEY, musicVolDb, (db) => {
+  musicVolDb = db;
+  sfx.setMusicVolumeDb(db);
 });
 
 const appEl = document.getElementById('app') || canvas;
@@ -1263,20 +1405,21 @@ function syncOverlays() {
   const isPlaying = gameState === 'playing';
   const isOver = gameState === 'gameover';
   const isWin = gameState === 'levelcomplete';
+  const showSplash = !isInitialAssetsReady;
 
-  setDisplay(splashScreen, 'none');
-  setDisplay(menuOverlay, isMenu && !isTopMenuOpen && !isPhaseModalOpen && !isStoryModalOpen && !isLoreOpen ? 'flex' : 'none');
-  setDisplay(storyModeModal, isMenu && isStoryModalOpen && !isTopMenuOpen && !isLoreOpen ? 'flex' : 'none');
-  setDisplay(phaseLevelsModal, isMenu && isPhaseModalOpen && !isTopMenuOpen && !isLoreOpen ? 'flex' : 'none');
+  setDisplay(splashScreen, showSplash ? 'flex' : 'none');
+  setDisplay(menuOverlay, !showSplash && isMenu && !isTopMenuOpen && !isPhaseModalOpen && !isStoryModalOpen && !isLoreOpen ? 'flex' : 'none');
+  setDisplay(storyModeModal, !showSplash && isMenu && isStoryModalOpen && !isTopMenuOpen && !isLoreOpen ? 'flex' : 'none');
+  setDisplay(phaseLevelsModal, !showSplash && isMenu && isPhaseModalOpen && !isTopMenuOpen && !isLoreOpen ? 'flex' : 'none');
   setDisplay(lorePageOverlay, isLoreOpen ? 'flex' : 'none');
   setDisplay(pauseOverlay, gameState === 'paused' ? 'flex' : 'none');
   setDisplay(levelCompleteOverlay, isWin && !isTopMenuOpen && !isLoreOpen ? 'flex' : 'none');
   setDisplay(gameOverOverlay, isOver && !isTopMenuOpen && !isLoreOpen ? 'flex' : 'none');
-  setDisplay(pauseBtn, isPlaying ? 'inline-flex' : 'none');
+  setDisplay(pauseBtn, !showSplash && isPlaying ? 'inline-flex' : 'none');
 
   // Ícone do Pedrinho no topo serve como Menu na tela inicial e fim de corrida
-  setDisplay(topMenuBtn, !isTestMode && (isMenu || isOver || isWin) && !isLoreOpen ? 'inline-flex' : 'none');
-  setDisplay(devTestBar, isTestMode && !isMenu ? 'flex' : 'none');
+  setDisplay(topMenuBtn, !showSplash && !isTestMode && (isMenu || isOver || isWin) && !isLoreOpen ? 'inline-flex' : 'none');
+  setDisplay(devTestBar, !showSplash && isTestMode && !isMenu ? 'flex' : 'none');
   setDisplay(scoreBadge, isPlaying || gameState === 'paused' ? 'block' : 'none');
   setDisplay(levelGoalPill, (isPlaying || gameState === 'paused') && runMode === 'campaign' ? 'block' : 'none');
   setDisplay(onboardingHint, isPlaying && showOnboardingHint ? 'block' : 'none');
@@ -1338,6 +1481,8 @@ function setGameState(nextState) {
   syncOverlays();
 
   if (nextState === 'menu') {
+    menuNav?.clearFocusStack();
+    sfx.setMusicState({ inMenu: true });
     sfx.stopMusic();
     lulinha.setPaused(false);
     obstacles.setPaused(false);
@@ -1360,13 +1505,16 @@ function setGameState(nextState) {
     syncPowerupHud();
     game.resumeRendering();
   } else if (nextState === 'paused') {
+    sfx.setMusicState({ inMenu: true });
     sfx.stopMusic();
     flushRunCoinsToWallet();
     lulinha.setPaused(true);
     obstacles.setPaused(true);
     syncPowerupHud();
     game.pauseRendering({ renderOnce: true });
+    menuNav?.onContextOpened(pauseOverlay, document.getElementById('resumeBtn'));
   } else if (nextState === 'playing') {
+    menuNav?.clearFocusStack();
     document.activeElement?.blur?.();
     lulinha.setPaused(false);
     obstacles.setPaused(false);
@@ -1380,6 +1528,11 @@ function setGameState(nextState) {
     syncPowerupHud();
     if (!isTopMenuOpen) {
       game.resumeRendering();
+    }
+    if (nextState === 'gameover') {
+      menuNav?.onContextOpened(gameOverOverlay, document.getElementById('restartBtn'));
+    } else {
+      menuNav?.onContextOpened(levelCompleteOverlay, nextLevelBtn);
     }
   }
 }
@@ -1518,12 +1671,14 @@ function goToMenu() {
   nextDogArrivalDist = 1200;
   invulnTimer = 0;
   hitStopTimer = 0;
+  physicsAccumulator = 0;
   bonusTimer = 0;
   fruitsEatenInRun = 0;
   playerEnergy = 25;
   setDisplay(bonusToast, 'none');
   setDisplay(milestoneToast, 'none');
   game.setBiomeWarmth(false, true);
+  game.setTunnelDarkening(false, true);
   game.setAtmosphereImmediate(0);
   world.setAtmospherePhase(0);
   world.reset({ mode: 'alternating', startBiome: 'classic', classicSpanChunks: 7, sertaoSpanChunks: SERTAO_DEFAULT_SPAN_CHUNKS });
@@ -1641,6 +1796,7 @@ function startNewRun(modeOverride = null) {
       : { mode: 'alternating', startBiome: 'classic', classicSpanChunks: 7, sertaoSpanChunks: SERTAO_DEFAULT_SPAN_CHUNKS };
 
   game.setBiomeWarmth(trackProfile.startBiome === 'sertao_brabo', true);
+  game.setTunnelDarkening(false, true);
   world.reset(trackProfile);
   if (isTestMode && trackProfile.startBiome === 'sertao_brabo') {
     let initDist = testInitialDistParam;
@@ -1811,20 +1967,27 @@ function buildLoreFactRow(label, value) {
 function renderLorePage() {
   if (!loreTabsEl || !loreBodyEl) return;
 
+  const keepTabFocus = loreTabsEl.contains(document.activeElement);
   loreTabsEl.innerHTML = '';
+  let activeLoreTabBtn = null;
   for (const cat of LORE_CATEGORIES) {
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'lore-tab-btn' + (activeLoreCategory === cat.id ? ' active' : '');
+    const isAct = activeLoreCategory === cat.id;
+    btn.className = 'lore-tab-btn' + (isAct ? ' active' : '');
     btn.textContent = cat.label;
     btn.setAttribute('role', 'tab');
-    btn.setAttribute('aria-selected', activeLoreCategory === cat.id ? 'true' : 'false');
+    btn.setAttribute('aria-selected', isAct ? 'true' : 'false');
     btn.addEventListener('click', () => {
       activeLoreCategory = cat.id;
       renderLorePage();
       loreBodyEl.scrollTop = 0;
     });
+    if (isAct) activeLoreTabBtn = btn;
     loreTabsEl.appendChild(btn);
+  }
+  if (keepTabFocus && activeLoreTabBtn) {
+    activeLoreTabBtn.focus({ preventScroll: true });
   }
 
   const q = normalizeLoreSearch(loreSearchQuery.trim());
@@ -1989,12 +2152,22 @@ function renderLorePage() {
 }
 
 function setLoreOpen(open) {
+  const wasOpen = isLoreOpen;
   isLoreOpen = Boolean(open);
   if (isLoreOpen) {
     renderLorePage();
     if (loreBodyEl) loreBodyEl.scrollTop = 0;
   }
   syncOverlays();
+  if (isLoreOpen && !wasOpen) {
+    const isTouch = window.matchMedia?.('(pointer: coarse)').matches;
+    const preferred = isTouch
+      ? (loreTabsEl?.querySelector('.lore-tab-btn.active') || closeLoreBtn)
+      : (loreTabsEl?.querySelector('.lore-tab-btn.active') || loreSearchInput || closeLoreBtn);
+    menuNav?.onContextOpened(lorePageOverlay, preferred);
+  } else if (!isLoreOpen && wasOpen) {
+    menuNav?.onContextClosed();
+  }
 }
 
 homeLoreBtn?.addEventListener('click', () => {
@@ -2029,42 +2202,111 @@ document.getElementById('backMenuOverBtn')?.addEventListener('click', goToMenu);
 pauseBtn.addEventListener('click', () => setGameState('paused'));
 document.getElementById('resumeBtn').addEventListener('click', () => setGameState('playing'));
 
-window.addEventListener('keydown', (e) => {
-  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
-  if (e.code === 'Escape') {
-    if (isLoreOpen) {
-      e.preventDefault();
-      setLoreOpen(false);
-    } else if (isPhaseModalOpen) {
-      e.preventDefault();
-      setPhaseModalOpen(false);
-    } else if (isStoryModalOpen) {
-      e.preventDefault();
-      setStoryModalOpen(false);
-    } else if (isTopMenuOpen) {
-      e.preventDefault();
-      setTopMenuOpen(false);
-    } else if (gameState === 'playing') {
-      e.preventDefault();
-      setGameState('paused');
-    } else if (gameState === 'paused') {
-      e.preventDefault();
-      setGameState('playing');
-    }
-  } else if (e.code === 'KeyP' && !isTopMenuOpen && !isLoreOpen) {
-    if (gameState === 'playing') {
-      e.preventDefault();
-      setGameState('paused');
-    } else if (gameState === 'paused') {
-      e.preventDefault();
-      setGameState('playing');
-    }
-  } else if ((e.code === 'Enter' || e.code === 'Space') && !isTopMenuOpen && !isLoreOpen && !isPhaseModalOpen && !isStoryModalOpen) {
-    if (gameState === 'menu' || gameState === 'gameover') {
-      e.preventDefault();
-      startNewRun(tutorialCompleted ? runMode : 'tutorial');
+function getActiveUiContext() {
+  if (isLoreOpen) return 'lore';
+  if (isTopMenuOpen) return 'topMenu';
+  if (isPhaseModalOpen) return 'phaseLevels';
+  if (isStoryModalOpen) return 'storyMode';
+  if (gameState === 'paused') return 'pause';
+  if (gameState === 'levelcomplete') return 'levelComplete';
+  if (gameState === 'gameover') return 'gameOver';
+  if (gameState === 'playing') return 'playing';
+  return 'home';
+}
+
+function getUnlockedPhaseIndexes() {
+  const out = [];
+  for (let p = 0; p < PHASES.length; p++) {
+    if (p * LEVELS_PER_PHASE + 1 <= campaign.highestUnlocked) {
+      out.push(p);
     }
   }
+  return out.length > 0 ? out : [0];
+}
+
+function stepTopMenuTab(delta, moveFocus = false) {
+  const idx = TOP_MENU_TABS.indexOf(activeTopMenuTab);
+  const nextTab = TOP_MENU_TABS[cycleIndex(idx, TOP_MENU_TABS.length, delta, true)];
+  setTopMenuTab(nextTab);
+  if (moveFocus) {
+    const targetBtn =
+      nextTab === 'backpack' ? tabBackpackBtn
+        : nextTab === 'about' ? tabAboutBtn
+          : tabRecordsBtn;
+    targetBtn?.focus?.({ preventScroll: true });
+  }
+}
+
+function stepPhaseView(delta, moveFocus = false) {
+  const unlocked = getUnlockedPhaseIndexes();
+  if (unlocked.length <= 1) return;
+  const curPos = Math.max(0, unlocked.indexOf(campaign.activePhaseView));
+  const nextPhase = unlocked[cycleIndex(curPos, unlocked.length, delta, true)];
+  if (selectPhaseInHome(nextPhase) && moveFocus) {
+    const pill = document.querySelector(`#homePhaseBar .home-phase-pill[data-phase="${nextPhase}"]`);
+    pill?.focus?.({ preventScroll: true });
+  }
+}
+
+function stepLoreCategory(delta, moveFocus = false) {
+  const curIdx = LORE_CATEGORIES.findIndex((c) => c.id === activeLoreCategory);
+  const nextCat = LORE_CATEGORIES[cycleIndex(curIdx, LORE_CATEGORIES.length, delta, true)];
+  if (!nextCat) return;
+  activeLoreCategory = nextCat.id;
+  renderLorePage();
+  if (loreBodyEl) loreBodyEl.scrollTop = 0;
+  if (moveFocus) {
+    loreTabsEl?.querySelector('.lore-tab-btn.active')?.focus?.({ preventScroll: true });
+  }
+}
+
+var menuNav = new MenuNavigationController({
+  getActiveContext: getActiveUiContext,
+  getContainerForContext: (ctx) => {
+    if (ctx === 'lore') return lorePageOverlay;
+    if (ctx === 'topMenu') return topMenuModal;
+    if (ctx === 'phaseLevels') return phaseLevelsModal;
+    if (ctx === 'storyMode') return storyModeModal;
+    if (ctx === 'pause') return pauseOverlay;
+    if (ctx === 'levelComplete') return levelCompleteOverlay;
+    if (ctx === 'gameOver') return gameOverOverlay;
+    if (ctx === 'home') return appEl;
+    return null;
+  },
+  handlers: {
+    onPause: () => setGameState('paused'),
+    onToggleTopMenu: () => setTopMenuOpen(!isTopMenuOpen),
+    onBack: (ctx) => {
+      if (ctx === 'lore') setLoreOpen(false);
+      else if (ctx === 'phaseLevels') setPhaseModalOpen(false);
+      else if (ctx === 'storyMode') setStoryModalOpen(false);
+      else if (ctx === 'topMenu') setTopMenuOpen(false);
+      else if (ctx === 'pause') setGameState('playing');
+      else if (ctx === 'levelComplete' || ctx === 'gameOver') goToMenu();
+    },
+    onPrimaryAction: (ctx) => {
+      if (ctx === 'home' || ctx === 'gameOver') {
+        startNewRun(tutorialCompleted ? runMode : 'tutorial');
+      }
+    },
+    onStepTopMenuTab: stepTopMenuTab,
+    onStepPhase: stepPhaseView,
+    onStepLoreCategory: stepLoreCategory,
+    onClearLoreSearch: () => {
+      loreSearchQuery = '';
+      if (loreSearchInput) loreSearchInput.value = '';
+      renderLorePage();
+    },
+    getLoreBody: () => loreBodyEl,
+  },
+});
+
+menuNav.bindSwipeContainer(topMenuModal?.querySelector('.info-card'), (step) => stepTopMenuTab(step, false));
+menuNav.bindSwipeContainer(phaseLevelsModal?.querySelector('.home-card'), (step) => stepPhaseView(step, false));
+menuNav.bindSwipeContainer(lorePageOverlay?.querySelector('.lore-shell'), (step) => stepLoreCategory(step, false));
+
+window.addEventListener('keydown', (e) => {
+  menuNav.handleKeyDown(e);
 });
 
 document.addEventListener('visibilitychange', () => {
@@ -2073,17 +2315,92 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
-lulinha.ready.then(() => {
+const finishInitialAssetLoad = () => {
+  if (isInitialAssetsReady) return;
+  isInitialAssetsReady = true;
   if (isTestMode) {
     startNewRun('endless');
     game.renderOnce();
   } else if (gameState === 'menu') {
-    lulinha.root.rotation.y = Math.PI;
+    syncOverlays();
+    lulinha.root.rotation.y = homePlayerRotY;
     lulinha.update(0.016);
     followCamera.update(1, lulinha, true);
     game.renderOnce();
+  } else {
+    syncOverlays();
   }
-});
+};
+
+lulinha.ready.then(finishInitialAssetLoad);
+setTimeout(finishInitialAssetLoad, 8000);
+
+const _musicStatePayload = {
+  speed: 16,
+  isTurbo: false,
+  danger: 0,
+  biome: 'classic',
+  rain: 0,
+  inTunnel: false,
+  inMenu: false,
+};
+const _powerupVisualsPayload = {
+  shieldTimer: 0,
+  magnetTimer: 0,
+  turboTimer: 0,
+  milkTimer: 0,
+  mountTimer: 0,
+  cartTimer: 0,
+  dendeTimer: 0,
+  dogTimer: 0,
+  invulnTimer: 0,
+};
+const _playerGroundScratch = {};
+const _dogGroundScratch = {};
+const _camGroundScratch = {};
+const _obsGroundScratch = {};
+const _obsSegScratch = {};
+const _waterSplashPos = new Vector3(0, 0, 0);
+let _lastHudEnergyInt = -1;
+let _hadActiveTimerLastStep = false;
+
+const _controllerHooks = {
+  onLand: (landX, impactStrength = 0.8) => {
+    sfx.playLand(impactStrength);
+    obstacles.emitSlideDust(landX, -0.05);
+    if (impactStrength > 1.15) {
+      followCamera.addTrauma(0.16);
+    }
+  },
+  onJump: () => {
+    sfx.playJump();
+  },
+  onSlide: () => {
+    sfx.playSlide();
+  },
+};
+
+const _obsPowerupState = {
+  hasShield: false,
+  hasMagnet: false,
+  hasTurbo: false,
+  canSmash: false,
+  hasCart: false,
+  isMounted: false,
+  hasDog: false,
+  hasDoubleJump: false,
+  isTutorial: false,
+  tutorialScript: null,
+  tutorialHorizon: TUTORIAL_SPAWN_Z,
+  phaseIndex: 0,
+  aggressionLevel: 0,
+  targetLaneX: 0,
+  invulnerable: false,
+  getGroundInfo: (zW, xW) => world.getGroundHeightAt(zW, xW, _obsGroundScratch),
+  getSegmentInfo: (zW) => world.getSegmentInfoAtWorldZ(zW, _obsSegScratch),
+  playerGroundY: 0,
+  playerGroundInfo: _playerGroundScratch,
+};
 
 game.start((deltaTime) => {
   const isPlaying = gameState === 'playing' && !isTopMenuOpen;
@@ -2105,10 +2422,20 @@ game.start((deltaTime) => {
   let simDt = deltaTime;
   if (hitStopTimer > 0) {
     hitStopTimer = Math.max(0, hitStopTimer - deltaTime);
+    lulinha.setHitStopFreeze(hitStopTimer > 0);
     simDt = 0;
+  } else {
+    lulinha.setHitStopFreeze(false);
   }
 
   if (isPlaying && simDt > 0) {
+    physicsAccumulator = Math.min(physicsAccumulator + simDt, FIXED_PHYSICS_DT * MAX_PHYSICS_SUBSTEPS);
+    let substeps = 0;
+    while (physicsAccumulator >= FIXED_PHYSICS_DT && substeps < MAX_PHYSICS_SUBSTEPS && gameState === 'playing') {
+      physicsAccumulator -= FIXED_PHYSICS_DT;
+      substeps += 1;
+      const simDt = FIXED_PHYSICS_DT;
+      controls.pollGamepad(simDt);
     const prevMilk = milkTimer;
     const prevMount = mountTimer;
     const prevCart = cartTimer;
@@ -2147,7 +2474,15 @@ game.start((deltaTime) => {
     } else if (prevMilk > 0 && milkTimer === 0) {
       invulnTimer = Math.max(invulnTimer, 0.9);
     }
-    syncPowerupHud();
+    const anyTimerActive =
+      shieldTimer > 0 || magnetTimer > 0 || turboTimer > 0 || milkTimer > 0 ||
+      mountTimer > 0 || cartTimer > 0 || dendeTimer > 0 || doubleJumpTimer > 0 || dogTimer > 0;
+    const energyInt = Math.round(playerEnergy);
+    if (anyTimerActive || _hadActiveTimerLastStep || energyInt !== _lastHudEnergyInt) {
+      _hadActiveTimerLastStep = anyTimerActive;
+      _lastHudEnergyInt = energyInt;
+      syncPowerupHud();
+    }
 
     const isTutorial = runMode === 'tutorial';
     const tier = isTutorial
@@ -2201,7 +2536,14 @@ game.start((deltaTime) => {
 
     const nextTier = Math.floor(distance / 500) + 1;
     lulinha.setRunSpeed(world.speed);
-    sfx.setMusicTempo(world.speed, isTurbo);
+    _musicStatePayload.speed = world.speed;
+    _musicStatePayload.isTurbo = isTurbo || isCart;
+    _musicStatePayload.danger = lulinha._dangerLevel || 0;
+    _musicStatePayload.biome = world.getActiveBiome()?.id || 'classic';
+    _musicStatePayload.rain = weatherRainTimer > 0 ? 0.85 : 0;
+    _musicStatePayload.inTunnel = Boolean(world.getSegmentInfoAtWorldZ?.(0, _obsSegScratch)?.inTunnel);
+    _musicStatePayload.inMenu = false;
+    sfx.setMusicState(_musicStatePayload);
     followCamera.setSpeedState(world.speed, isTurbo);
 
     const targetAtmoStage = isTutorial
@@ -2257,6 +2599,7 @@ game.start((deltaTime) => {
     world.update(simDt, sfx);
     const activeBiome = world.getActiveBiome();
     game.setBiomeWarmth(activeBiome.id === 'sertao_brabo', false);
+    game.setTunnelDarkening(Boolean(world.getSegmentInfoAtWorldZ?.(0, _obsSegScratch)?.inTunnel), false);
     if (activeBiome.id !== lastActiveBiomeId) {
       lastActiveBiomeId = activeBiome.id;
       if (!isTutorial && bonusTimer <= 0) {
@@ -2269,31 +2612,13 @@ game.start((deltaTime) => {
       }
     }
 
-    const playerGroundInfo = world.getGroundHeightAt(0, lulinha.root.position.x);
+    const playerGroundInfo = world.getGroundHeightAt(0, lulinha.root.position.x, _playerGroundScratch);
     const dogSideX = lulinha.root.position.x + (lulinha.root.position.x > 1.4 ? -0.95 : 0.95);
-    const dogGroundInfo = world.getGroundHeightAt(1.05, dogSideX);
+    const dogGroundInfo = world.getGroundHeightAt(1.05, dogSideX, _dogGroundScratch);
 
     controller.setMounted(isMounted);
     controller.setDoubleJumpEnabled(doubleJumpTimer > 0);
-    controller.update(
-      simDt,
-      {
-        onLand: (landX, impactStrength = 0.8) => {
-          sfx.playLand();
-          obstacles.emitSlideDust(landX, -0.05);
-          if (impactStrength > 1.15) {
-            followCamera.addTrauma(0.16);
-          }
-        },
-        onJump: () => {
-          sfx.playJump();
-        },
-        onSlide: () => {
-          sfx.playSlide();
-        },
-      },
-      playerGroundInfo.y
-    );
+    controller.update(simDt, _controllerHooks, playerGroundInfo.y);
 
     const playerAboveGround = controller.getHeightAboveGround();
     lulinha.setGroundContext(
@@ -2303,20 +2628,37 @@ game.start((deltaTime) => {
       dogGroundInfo.y
     );
     if (playerGroundInfo.inShallowWater && playerAboveGround < 0.16 && Math.random() < simDt * 18) {
-      obstacles.emitCoinBurst(new Vector3(lulinha.root.position.x, playerGroundInfo.y + 0.08, 0), 'blue');
+      _waterSplashPos.set(lulinha.root.position.x, playerGroundInfo.y + 0.08, 0);
+      obstacles.emitCoinBurst(_waterSplashPos, 'blue');
     }
 
-    lulinha.setPowerupVisuals({
-      shieldTimer,
-      magnetTimer,
-      turboTimer,
-      milkTimer,
-      mountTimer,
-      cartTimer,
-      dendeTimer,
-      dogTimer,
-      invulnTimer,
-    });
+    _powerupVisualsPayload.shieldTimer = shieldTimer;
+    _powerupVisualsPayload.magnetTimer = magnetTimer;
+    _powerupVisualsPayload.turboTimer = turboTimer;
+    _powerupVisualsPayload.milkTimer = milkTimer;
+    _powerupVisualsPayload.mountTimer = mountTimer;
+    _powerupVisualsPayload.cartTimer = cartTimer;
+    _powerupVisualsPayload.dendeTimer = dendeTimer;
+    _powerupVisualsPayload.dogTimer = dogTimer;
+    _powerupVisualsPayload.invulnTimer = invulnTimer;
+    lulinha.setPowerupVisuals(_powerupVisualsPayload);
+
+    _obsPowerupState.hasShield = shieldTimer > 0;
+    _obsPowerupState.hasMagnet = magnetTimer > 0 || isDende;
+    _obsPowerupState.hasTurbo = isTurbo;
+    _obsPowerupState.canSmash = canSmash;
+    _obsPowerupState.hasCart = isCart;
+    _obsPowerupState.isMounted = isMounted;
+    _obsPowerupState.hasDog = dogTimer > 0;
+    _obsPowerupState.hasDoubleJump = doubleJumpTimer > 0;
+    _obsPowerupState.isTutorial = isTutorial;
+    _obsPowerupState.tutorialScript = isTutorial ? TUTORIAL_SCRIPT : null;
+    _obsPowerupState.phaseIndex = isTutorial ? 0 : isTestMode ? 2 : runMode === 'campaign' ? activeStageLevel.phaseIndex : Math.floor(distance / 500);
+    _obsPowerupState.aggressionLevel = isTutorial ? 0 : isTestMode ? 0.72 : runMode === 'campaign' ? activeStageLevel.aggressionLevel : Math.min(1, distance / 2000);
+    _obsPowerupState.targetLaneX = controller.laneIndex * controller.laneWidth;
+    _obsPowerupState.invulnerable = invulnTimer > 0;
+    _obsPowerupState.playerGroundY = playerGroundInfo.y;
+    _obsPowerupState.playerGroundInfo = playerGroundInfo;
 
     obstacles.update(
       simDt,
@@ -2349,16 +2691,13 @@ game.start((deltaTime) => {
           tutorialHitType = obsType;
           tutorialHitTimer = 1.65;
           invulnTimer = 1.65;
-          hitStopTimer = 0.04;
-          followCamera.addTrauma(0.38);
+          emitFeedbackTier('medium', -controller.laneIndex);
           sfx.playShieldBreak();
           sfx.playAnimalCollision(obsType);
           syncTutorialVisualHud(Math.floor(distance));
-          navigator.vibrate?.(35);
           return;
         }
-        hitStopTimer = 0.055;
-        followCamera.addTrauma(0.85);
+        emitFeedbackTier('large', -controller.laneIndex);
         sfx.playHit();
         if (obsType === 'jararaca') {
           sfx.playSnakeBite();
@@ -2460,42 +2799,20 @@ game.start((deltaTime) => {
         followCamera.addTrauma(0.24);
         sfx.playNearMiss();
         showBonusToast(`+${bonus} moedas! Raspada!`, 1.1);
-        navigator.vibrate?.(25);
+        triggerVibrate(25);
       },
-      {
-        hasShield: shieldTimer > 0,
-        hasMagnet: magnetTimer > 0 || isDende,
-        hasTurbo: isTurbo,
-        canSmash,
-        hasCart: isCart,
-        isMounted,
-        hasDog: dogTimer > 0,
-        hasDoubleJump: doubleJumpTimer > 0,
-        // No Modo Infinito, cada 500m avança um estágio (serpentes perseguem a partir de 1000m / Fase 3+)
-        isTutorial,
-        tutorialScript: isTutorial ? TUTORIAL_SCRIPT : null,
-        tutorialHorizon: TUTORIAL_SPAWN_Z,
-        phaseIndex: isTutorial ? 0 : isTestMode ? 2 : runMode === 'campaign' ? activeStageLevel.phaseIndex : Math.floor(distance / 500),
-        aggressionLevel: isTutorial ? 0 : isTestMode ? 0.72 : runMode === 'campaign' ? activeStageLevel.aggressionLevel : Math.min(1, distance / 2000),
-        targetLaneX: controller.laneIndex * controller.laneWidth,
-        invulnerable: invulnTimer > 0,
-        getGroundInfo: (zW, xW) => world.getGroundHeightAt(zW, xW),
-        getSegmentInfo: (zW) => world.getSegmentInfoAtWorldZ(zW),
-        playerGroundY: playerGroundInfo.y,
-        playerGroundInfo,
-      },
+      _obsPowerupState,
       (puType, fruitInfo) => {
         activatePowerup(puType, false, fruitInfo);
       },
       (absorbedType) => {
         shieldTimer = 0;
         invulnTimer = INVULN_DURATION;
-        hitStopTimer = 0.065;
-        followCamera.addTrauma(0.65);
+        emitFeedbackTier('medium', -controller.laneIndex);
+        followCamera.addTrauma(0.22);
         sfx.playShieldBreak();
         sfx.playAnimalStartled(absorbedType);
         showBonusToast('👒 Escudo absorveu o impacto!', 1.4);
-        navigator.vibrate?.([35, 25, 35]);
         syncPowerupHud();
       },
       (smashedType, isCartSmash = false) => {
@@ -2503,15 +2820,16 @@ game.start((deltaTime) => {
         coinsCount += smashCoins;
         addXp(isCartSmash ? 16 : isDende ? 18 : 12);
         advanceMissionProgress('dodge', 1);
-        hitStopTimer = Math.max(hitStopTimer, isCartSmash ? 0.036 : 0.030);
+        triggerHitStop(isCartSmash ? 0.036 : 0.030);
         followCamera.addTrauma(isCartSmash ? 0.42 : 0.36);
+        lulinha.triggerKnockback(0, isCartSmash ? 0.55 : 0.70);
         if (isCartSmash) {
           sfx.playCartSmash();
         } else {
           sfx.playObstacleSmash();
         }
         sfx.playAnimalStartled(smashedType);
-        navigator.vibrate?.(35);
+        triggerVibrate(35);
         showBonusToast(
           isDende ? `🔥 Dendê rompeu! +${smashCoins}🪙` : `💥 Quebrou no peito! +${smashCoins}🪙`,
           0.95
@@ -2583,7 +2901,12 @@ game.start((deltaTime) => {
     ) {
       completeCurrentLevel();
     }
+    }
+    if (gameState === 'playing') {
+      controller.applyVisualInterpolation(physicsAccumulator / FIXED_PHYSICS_DT);
+    }
   } else if (gameState === 'menu') {
+    physicsAccumulator = 0;
     lulinha.root.rotation.y = homePlayerRotY;
     lulinha.setState('idle');
     if (simDt > 0) {
@@ -2597,7 +2920,7 @@ game.start((deltaTime) => {
   if (simDt > 0) {
     lulinha.update(simDt);
   }
-  const camGroundInfo = gameState === 'playing' ? world.getGroundHeightAt(0, lulinha.root.position.x) : null;
+  const camGroundInfo = gameState === 'playing' ? world.getGroundHeightAt(0, lulinha.root.position.x, _camGroundScratch) : null;
   followCamera.update(simDt, lulinha, gameState === 'menu', deltaTime, camGroundInfo);
   if (gameState !== 'menu' && simDt > 0) {
     lulinha.root.rotation.y += (0 - lulinha.root.rotation.y) * Math.min(1, simDt * 12);

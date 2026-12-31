@@ -217,23 +217,24 @@ export function evaluateSegmentTerrain(
   xWorld = 0,
   segmentLength = 24,
   bridgeLanes = [0, 1],
-  lanes = [-2.2, 0, 2.2]
+  lanes = [-2.2, 0, 2.2],
+  out = null
 ) {
+  const res = out || {};
   const z = Math.max(0, Math.min(segmentLength, zLocal));
   const u = z / segmentLength;
 
   if (!archetype || archetype === 'classic') {
-    return {
-      y: 0,
-      slope: 0,
-      bendX: 0,
-      inTunnel: false,
-      onBridge: false,
-      inWaterHazard: false,
-      inShallowWater: false,
-      narrowFactor: 0,
-      muddy: false,
-    };
+    res.y = 0;
+    res.slope = 0;
+    res.bendX = 0;
+    res.inTunnel = false;
+    res.onBridge = false;
+    res.inWaterHazard = false;
+    res.inShallowWater = false;
+    res.narrowFactor = 0;
+    res.muddy = false;
+    return res;
   }
 
   let y = 0;
@@ -361,17 +362,16 @@ export function evaluateSegmentTerrain(
     slope = Math.atan2(y2 - y, eps);
   }
 
-  return {
-    y,
-    slope,
-    bendX,
-    inTunnel,
-    onBridge,
-    inWaterHazard,
-    inShallowWater,
-    narrowFactor,
-    muddy,
-  };
+  res.y = y;
+  res.slope = slope;
+  res.bendX = bendX;
+  res.inTunnel = inTunnel;
+  res.onBridge = onBridge;
+  res.inWaterHazard = inWaterHazard;
+  res.inShallowWater = inShallowWater;
+  res.narrowFactor = narrowFactor;
+  res.muddy = muddy;
+  return res;
 }
 
 /**

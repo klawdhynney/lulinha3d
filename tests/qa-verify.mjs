@@ -997,5 +997,516 @@ console.log('11) Verifying Smart Gesture State Machine (PENDING/SWIPE/DRAG/TAP) 
 }
 console.log('   OK: Smart Gesture State Machine (PENDING/SWIPE/DRAG/TAP) & 12 touch scenarios verified.');
 
+console.log('12) Verifying Game Feel (trauma shake decay, squash & stretch, visual knockback)...');
+{
+  const { FollowCamera } = await import('../src/core/FollowCamera.js');
+  const { LulinhaGLB } = await import('../src/entities/LulinhaGLB.js');
+
+  const fakeCam = {
+    fov: 0.85,
+    position: new Vector3(0, 3.6, -7.8),
+    upVector: new Vector3(0, 1, 0),
+    setTarget: () => {},
+  };
+  const fakeEng = { getRenderWidth: () => 412, getRenderHeight: () => 915 };
+  const fc = new FollowCamera(fakeCam, fakeEng);
+  fc._reducedMotion = false;
+  fc.addTrauma(0.6);
+  fc.addTrauma(0.7);
+  assert.equal(fc._trauma, 1.0, 'Trauma must clamp at 1.0');
+  const dummyTarget = { root: { position: new Vector3(0, 0, 0) }, state: 'run' };
+  // Even with simDt = 0 (hitstop active), trauma must decay in real time to 0 and reset upVector
+  for (let i = 0; i < 40; i++) {
+    fc.update(0, dummyTarget, false, 0.03);
+  }
+  assert.equal(fc._trauma, 0, 'Trauma must decay to 0 even when simDt = 0');
+  assert.ok(Math.abs(fakeCam.upVector.x) < 1e-6 && Math.abs(fakeCam.upVector.y - 1) < 1e-6, 'upVector must reset to (0,1,0)');
+
+  const charScene = new Scene(eng);
+  const pedrinho = new LulinhaGLB(charScene, 'v2');
+  pedrinho.root.position.set(2.2, 0, 0);
+  pedrinho.triggerJumpImpulse();
+  assert.ok(pedrinho._squashY > 1.05 && Math.abs(pedrinho._squashXZ * pedrinho._squashXZ * pedrinho._squashY - 1) < 0.02, 'Jump stretch must preserve volume');
+  pedrinho.triggerLandImpact(1.0);
+  assert.ok(pedrinho._squashY < 0.90 && pedrinho._squashXZ > 1.05, 'Land squash must compress Y and expand XZ');
+  pedrinho.triggerKnockback(-1, 1.0);
+  assert.ok(pedrinho._knockbackX < -0.1 && pedrinho._knockbackZ < -0.2, 'Visual knockback impulse must apply on motionPivot');
+  for (let i = 0; i < 50; i++) {
+    pedrinho.update(0.02, 0);
+  }
+  assert.ok(Math.abs(pedrinho._squashY - 1) < 0.01, 'Squash & stretch must settle back to 1.0');
+  assert.ok(Math.abs(pedrinho._knockbackX) < 0.01 && Math.abs(pedrinho._knockbackZ) < 0.01, 'Visual knockback must settle back to 0');
+  assert.equal(pedrinho.root.position.x, 2.2, 'Knockback must NEVER alter collision root.position');
+  charScene.dispose();
+}
+console.log('   OK: Game Feel (trauma shake decay, squash & stretch, visual knockback) verified.');
+
+console.log('13) Verifying Input Systems (named actions, radial deadzone, ActionBuffer, rebind, gamepad, coyote time)...');
+{
+  const { TouchControls, ActionBuffer, applyRadialDeadzone } = await import('../src/input/TouchControls.js');
+  const { LulinhaController } = await import('../src/entities/LulinhaController.js');
+
+  // Radial deadzone preserves diagonals and zeroes drift inside deadzone
+  assert.deepEqual(applyRadialDeadzone(0.15, 0.15, 0.24), { x: 0, y: 0 });
+  const diag = applyRadialDeadzone(0.6, 0.6, 0.24, 1.0);
+  assert.ok(diag.x > 0.5 && Math.abs(diag.x - diag.y) < 1e-6, 'Radial deadzone must preserve diagonal ratio');
+
+  // ActionBuffer one-shot + expiry + clear
+  const buf = new ActionBuffer(0.15);
+  buf.press('jump', 1.0);
+  assert.equal(buf.consume('jump', 1.10), true);
+  assert.equal(buf.consume('jump', 1.11), false, 'ActionBuffer must consume one-shot');
+  buf.press('slide', 2.0);
+  assert.equal(buf.consume('slide', 2.20), false, 'ActionBuffer must expire after window');
+  buf.press('jump', 3.0);
+  buf.clear();
+  assert.equal(buf.consume('jump', 3.05), false);
+
+  // Named actions, keyboard rebind with conflict check, and edge-triggered gamepad
+  const listeners = new Map();
+  const winListeners = new Map();
+  const fakeTarget = { addEventListener: (e, fn) => listeners.set(e, fn), removeEventListener: (e) => listeners.delete(e) };
+  const prevWin = globalThis.window;
+  const prevDoc = globalThis.document;
+  globalThis.window = { addEventListener: (e, fn) => winListeners.set(e, fn), removeEventListener: (e) => winListeners.delete(e) };
+  globalThis.document = { addEventListener: () => {}, removeEventListener: () => {}, hidden: false };
+
+  const fired = [];
+  const tc = new TouchControls(fakeTarget, { onAction: (a) => fired.push(a) });
+  // Conflict check: KeyA is bound to move_left, so binding jump to KeyA without swap fails
+  const conflict = tc.rebindKey('jump', 'KeyA', { swapOnConflict: false });
+  assert.equal(conflict.ok, false);
+  assert.equal(conflict.conflictAction, 'move_left');
+  // Rebind jump to KeyJ and verify keydown triggers 'jump'
+  assert.equal(tc.rebindKey('jump', 'KeyJ').ok, true);
+  winListeners.get('keydown')({ code: 'KeyJ', repeat: false, ctrlKey: false, metaKey: false, altKey: false, preventDefault: () => {} });
+  assert.equal(fired[fired.length - 1], 'jump');
+  tc.resetBindings();
+
+  // Gamepad edge-triggered button + stick deadzone
+  tc.pollGamepad(0.016, () => [{ connected: true, buttons: [{ pressed: true }], axes: [0.85, 0] }]);
+  tc.pollGamepad(0.016, () => [{ connected: true, buttons: [{ pressed: true }], axes: [0.85, 0] }]);
+  assert.deepEqual(fired.slice(-2), ['jump', 'move_right'], 'Held gamepad button/stick must fire once per press');
+
+  tc.dispose();
+  globalThis.window = prevWin;
+  globalThis.document = prevDoc;
+
+  // Coyote Time on LulinhaController when stepping off a raised platform/bridge
+  const mockL = {
+    root: { position: new Vector3(0, 0, 0) },
+    setLean: () => {},
+    setState: () => {},
+    setVerticalVelocity: () => {},
+    resetExpressionState: () => {},
+    triggerJumpImpulse: () => {},
+  };
+  const ctrl = new LulinhaController(mockL);
+  ctrl.update(0.016, null, 0.8); // grounded at y=0.8 (bridge)
+  ctrl.update(0.016, null, 0.0); // ground drops to 0 -> enters coyote window
+  assert.equal(ctrl._isGrounded, false);
+  assert.ok(ctrl._coyoteTimer > 0.08, 'Coyote timer must activate when stepping off bridge');
+  assert.equal(ctrl.jump(), true, 'Jump within coyote window must succeed as ground jump');
+}
+console.log('   OK: Input Systems (named actions, radial deadzone, ActionBuffer, rebind, gamepad, coyote time) verified.');
+
+console.log('14) Verifying Physics Tuning (fixed timestep, visual interpolation, anti-tunneling)...');
+{
+  const { LulinhaController } = await import('../src/entities/LulinhaController.js');
+  // Anti-tunneling: fast obstacle at 40 m/s with dt=0.08s (3.2m step crossing z=0 from +1.5 to -1.7) MUST collide!
+  obsMgr.reset();
+  const fastRock = obsMgr.obstacles.find((o) => o.type === 'rock');
+  fastRock.active = true;
+  fastRock.node.position.set(0, 0, 1.5);
+  fastRock.node.setEnabled(true);
+  let tunnelHit = null;
+  dummyPlayer.root.position.set(0, 0.05, 0);
+  obsMgr.update(
+    0.08,
+    40,
+    200,
+    dummyPlayer,
+    dummySfx,
+    () => {},
+    (ht) => { tunnelHit = ht; },
+    () => {},
+    { invulnerable: false, playerGroundY: 0 }
+  );
+  assert.equal(tunnelHit, 'rock', 'Swept Z anti-tunneling must catch high-speed obstacle crossing z=0');
+
+  // Anti-tunneling on coins too
+  obsMgr.reset();
+  const fastCoin = obsMgr.coins[0];
+  fastCoin.active = true;
+  fastCoin.flyingToBag = false;
+  fastCoin.baseY = 0.85;
+  fastCoin.node.position.set(0, 0.85, 1.5);
+  fastCoin.node.setEnabled(true);
+  let coinCollected = false;
+  obsMgr.update(0.08, 40, 200, dummyPlayer, dummySfx, () => { coinCollected = true; }, () => {}, () => {}, { invulnerable: true, playerGroundY: 0 });
+  assert.equal(coinCollected, true, 'Swept Z anti-tunneling must catch fast coin crossing z=0');
+
+  // Fixed-step frame-rate independence + visual interpolation
+  const mockL = {
+    root: { position: new Vector3(0, 0, 0) },
+    setLean: () => {},
+    setState: () => {},
+    setVerticalVelocity: () => {},
+    resetExpressionState: () => {},
+    triggerJumpImpulse: () => {},
+    triggerLandImpact: () => {},
+  };
+  const ctrl = new LulinhaController(mockL);
+  ctrl.jump();
+  const fixedDt = 1 / 60;
+  for (let i = 0; i < 15; i++) ctrl.update(fixedDt, null, 0);
+  const physY = ctrl._y;
+  const prevY = ctrl._prevY;
+  ctrl.applyVisualInterpolation(0.5);
+  const expectedInterp = prevY + (physY - prevY) * 0.5;
+  assert.ok(Math.abs(mockL.root.position.y - expectedInterp) < 1e-6, 'Visual interpolation must lerp between _prevY and _y');
+  assert.equal(ctrl._y, physY, 'Visual interpolation must not alter physics _y');
+}
+console.log('   OK: Physics Tuning (fixed timestep, visual interpolation, anti-tunneling) verified.');
+
+console.log('15) Verifying Art Direction palette, proportions, and asset-manifest.json...');
+{
+  const { ART_DIRECTION, SERTAO_PALETTE } = await import('../src/art/ArtDirection.js');
+  assert.equal(ART_DIRECTION.proportions.playerHeightMeters, 1.82);
+  assert.equal(ART_DIRECTION.proportions.laneWidthMeters, 2.2);
+  assert.ok(SERTAO_PALETTE.hero.shirtRed && SERTAO_PALETTE.sertaoRoad.center && SERTAO_PALETTE.ui.brandRed);
+
+  const manifest = JSON.parse(fs.readFileSync('src/art/asset-manifest.json', 'utf8'));
+  for (const item of [...manifest.heroAssets, ...manifest.uiAssets]) {
+    assert.ok(fs.existsSync(item.file), `Missing asset declared in asset-manifest.json: ${item.file}`);
+    assert.equal(item.technical_checks_passed, true);
+  }
+}
+console.log('   OK: Art Direction palette, proportions, and asset-manifest.json verified.');
+
+console.log('16) Verifying Audio Design (dB conversion, buses, SFX variation, channel priorities, non-pumping ducking, adaptive music)...');
+{
+  const {
+    SoundFX,
+    AUDIO_PRIORITY,
+    MIN_AUDIBLE_DB,
+    dbToLinear,
+    linearToDb,
+    sliderToDb,
+    dbToSlider,
+  } = await import('../src/audio/SoundFX.js');
+
+  assert.equal(dbToLinear(0), 1, '0 dB must map to linear 1.0');
+  assert.ok(Math.abs(dbToLinear(-6) - 0.501187) < 0.01, '-6 dB must be ~0.501 linear');
+  assert.equal(dbToLinear(MIN_AUDIBLE_DB), 0, 'MIN_AUDIBLE_DB must mute cleanly to 0');
+  assert.ok(Math.abs(linearToDb(dbToLinear(-12)) - (-12)) < 0.01, 'dB round-trip must preserve -12 dB');
+  assert.equal(sliderToDb(0), MIN_AUDIBLE_DB, 'slider 0 must map to mute dB');
+  assert.equal(dbToSlider(MIN_AUDIBLE_DB), 0, 'mute dB must map back to slider 0');
+  assert.ok(Math.abs(sliderToDb(dbToSlider(-18)) - (-18)) < 0.05, 'slider/dB round-trip must preserve -18 dB');
+
+  const prevWindow = globalThis.window;
+  const targetCalls = [];
+  const makeParam = (initial = 0) => ({
+    value: initial,
+    setValueAtTime(v) { this.value = v; },
+    setTargetAtTime(v, t, tau) {
+      this.value = v;
+      targetCalls.push({ v, t, tau });
+    },
+    exponentialRampToValueAtTime(v) {
+      assert.ok(v > 0, 'exponentialRampToValueAtTime must never receive 0');
+      this.value = v;
+    },
+    linearRampToValueAtTime(v) { this.value = v; },
+    cancelScheduledValues() {},
+  });
+  class MockAudioContext {
+    constructor() {
+      this.currentTime = 1.0;
+      this.sampleRate = 44100;
+      this.state = 'running';
+      this.destination = { id: 'destination' };
+    }
+    resume() { return Promise.resolve(); }
+    createGain() { return { gain: makeParam(1), connect() {}, disconnect() {} }; }
+    createBiquadFilter() { return { type: 'lowpass', frequency: makeParam(1000), Q: makeParam(1), connect() {} }; }
+    createDynamicsCompressor() {
+      return {
+        threshold: makeParam(-12),
+        knee: makeParam(16),
+        ratio: makeParam(4),
+        attack: makeParam(0.004),
+        release: makeParam(0.14),
+        connect() {},
+      };
+    }
+    createOscillator() {
+      return { type: 'sine', frequency: makeParam(440), connect() {}, start() {}, stop() {} };
+    }
+    createBuffer(channels, length) {
+      const data = new Float32Array(length);
+      return { numberOfChannels: channels, length, getChannelData: () => data };
+    }
+    createBufferSource() {
+      return { buffer: null, connect() {}, start() {}, stop() {} };
+    }
+  }
+  globalThis.window = { ...(prevWindow || {}), AudioContext: MockAudioContext };
+
+  const sfx = new SoundFX();
+  try {
+    sfx.unlock();
+    assert.ok(sfx.masterBus && sfx.sfxBus && sfx.ambienceBus && sfx.musicBus && sfx.musicDuck && sfx.musicFilter, 'All audio buses must be created');
+    assert.equal(sfx.master, sfx.sfxBus, 'this.master must alias sfxBus');
+
+    sfx.setMasterVolumeDb(-6);
+    sfx.setSfxVolumeDb(-12);
+    sfx.setMusicVolumeDb(-18);
+    assert.ok(Math.abs(sfx.masterBus.gain.value - dbToLinear(-6)) < 1e-4, 'masterBus must follow setMasterVolumeDb(-6)');
+    assert.ok(Math.abs(sfx.sfxBus.gain.value - dbToLinear(-12)) < 1e-4, 'sfxBus must follow setSfxVolumeDb(-12)');
+    assert.ok(Math.abs(sfx.musicBus.gain.value - dbToLinear(-18)) < 1e-4, 'musicBus must follow setMusicVolumeDb(-18)');
+    sfx.setMusicVolumeDb(MIN_AUDIBLE_DB);
+    assert.equal(sfx.musicBus.gain.value, 0, 'MIN_AUDIBLE_DB must silence musicBus');
+    sfx.setMusicVolumeDb(-9.5);
+
+    // Anti-repeat SFX variation
+    const v1 = sfx._vary('jump');
+    const v2 = sfx._vary('jump');
+    const v3 = sfx._vary('jump');
+    assert.ok(Math.abs(v2.u - v1.u) >= 0.34, 'Consecutive SFX variation must avoid immediate repeats');
+    assert.ok(v1.pitchMult > 0.9 && v1.pitchMult < 1.1 && v3.gainMult > 0.7 && v3.gainMult < 1.3);
+
+    // Channel priorities & voice stealing
+    for (let i = 0; i < sfx.maxVoices; i++) {
+      const node = sfx._acquireVoice(`amb_${i}`, AUDIO_PRIORITY.AMBIENT, 1.0, 'ambience');
+      assert.ok(node, `Should allocate ambient voice ${i}`);
+    }
+    assert.equal(sfx._acquireVoice('amb_overflow', AUDIO_PRIORITY.AMBIENT, 1.0, 'ambience'), null, 'Ambient voice must be rejected when pool is full of ambient');
+    const critNode = sfx._acquireVoice('hit', AUDIO_PRIORITY.CRITICAL, 0.5, 'sfx');
+    assert.ok(critNode, 'CRITICAL voice must steal from AMBIENT pool');
+    assert.equal(sfx._acquireVoice('amb_after_crit', AUDIO_PRIORITY.AMBIENT, 0.5, 'ambience'), null, 'AMBIENT voice must be gated during critical hold');
+
+    // Non-pumping ducking
+    sfx.duckMusicDb(-12, 0.5);
+    const strongDuck = sfx._duckLevelLinear;
+    assert.ok(Math.abs(strongDuck - dbToLinear(-12)) < 1e-4, 'Strong duck must lower gain to -12 dB');
+    sfx.duckMusicDb(-4, 0.1);
+    assert.ok(Math.abs(sfx._duckLevelLinear - strongDuck) < 1e-4, 'Weaker duck must not pop music back up (no pumping)');
+
+    // Adaptive music state
+    sfx.setMusicState({ speed: 16, isTurbo: false, biome: 'classic', rain: 0, inTunnel: false, inMenu: false });
+    const baseBpm = sfx._targetMusicBpm;
+    const baseIntensity = sfx._musicIntensity;
+    sfx.setMusicState({ speed: 30, isTurbo: true, biome: 'sertao_brabo', rain: 0, inTunnel: false, inMenu: false });
+    assert.ok(sfx._targetMusicBpm > baseBpm, 'Turbo + higher speed must raise target BPM');
+    assert.ok(sfx._musicIntensity > baseIntensity, 'Turbo + higher speed must raise music intensity');
+    const openCutoff = sfx._lastMusicCutoff;
+    sfx.setMusicState({ speed: 20, isTurbo: false, biome: 'sertao_brabo', rain: 0.85, inTunnel: true, inMenu: false });
+    assert.ok(sfx._lastMusicCutoff < openCutoff, 'Tunnel + rain must lower music lowpass cutoff');
+
+    sfx.setMusicState({ inMenu: true });
+    assert.equal(sfx._musicInMenu, true);
+    assert.ok(sfx._lastMusicCutoff <= 1850, 'Menu music must stay softened');
+  } finally {
+    sfx.stopMusic();
+    globalThis.window = prevWindow;
+  }
+}
+console.log('   OK: Audio Design verified.');
+
+console.log('17) Verifying Game UI/UX (safe areas, multi-resolution scaling, ARIA/focus legibility, keyboard & swipe menu navigation)...');
+{
+  const {
+    classifyMenuHorizontalSwipe,
+    findNextDirectionalFocus,
+    cycleIndex,
+    MenuNavigationController,
+  } = await import('../src/ui/MenuNavigation.js');
+
+  // Swipe classification
+  assert.equal(classifyMenuHorizontalSwipe({ startX: 220, startY: 200, endX: 135, endY: 210, durationMs: 180 }), 1, 'Left swipe must advance (+1)');
+  assert.equal(classifyMenuHorizontalSwipe({ startX: 120, startY: 200, endX: 205, endY: 208, durationMs: 180 }), -1, 'Right swipe must go back (-1)');
+  assert.equal(classifyMenuHorizontalSwipe({ startX: 200, startY: 200, endX: 140, endY: 275, durationMs: 180 }), 0, 'Vertical scroll gesture must be rejected');
+  assert.equal(classifyMenuHorizontalSwipe({ startX: 220, startY: 200, endX: 100, endY: 200, durationMs: 180, isInteractiveSliderOrInput: true }), 0, 'Swipe starting on slider/input must be ignored');
+  assert.equal(classifyMenuHorizontalSwipe({ startX: 200, startY: 200, endX: 175, endY: 200, durationMs: 180 }), 0, 'Short swipe must be ignored');
+  assert.equal(cycleIndex(0, 3, -1), 2);
+  assert.equal(cycleIndex(2, 3, 1), 0);
+
+  // 2D directional focus on 5-column grid (2 rows)
+  const grid = [];
+  for (let r = 0; r < 2; r++) {
+    for (let c = 0; c < 5; c++) {
+      grid.push({ rect: { left: c * 60, top: r * 48, width: 52, height: 40 } });
+    }
+  }
+  assert.equal(findNextDirectionalFocus(grid, 0, 'right'), 1);
+  assert.equal(findNextDirectionalFocus(grid, 1, 'left'), 0);
+  assert.equal(findNextDirectionalFocus(grid, 2, 'down'), 7);
+  assert.equal(findNextDirectionalFocus(grid, 7, 'up'), 2);
+
+  // Home 2-button bar focus
+  const homeBar = [
+    { rect: { left: 12, top: 600, width: 160, height: 58 } },
+    { rect: { left: 182, top: 600, width: 160, height: 58 } },
+  ];
+  assert.equal(findNextDirectionalFocus(homeBar, 0, 'right'), 1);
+  assert.equal(findNextDirectionalFocus(homeBar, 1, 'left'), 0);
+
+  // MenuNavigationController: Tab trap, Escape stack, Tab/Swipe cycling, range slider arrow passthrough
+  const makeMockBtn = (id, classList = [], rect = { left: 0, top: 0, width: 80, height: 40 }, tagName = 'BUTTON', type = 'button') => {
+    const el = {
+      id,
+      tagName,
+      type,
+      disabled: false,
+      style: { display: 'block' },
+      classList: { contains: (c) => classList.includes(c) },
+      getAttribute: () => null,
+      getBoundingClientRect: () => rect,
+      getClientRects: () => [rect],
+      focus() { mockActive = el; },
+      click() { el._clicked = (el._clicked || 0) + 1; },
+    };
+    return el;
+  };
+  let mockActive = null;
+  const tabRec = makeMockBtn('tabRec', ['btn-tab'], { left: 0, top: 0, width: 90, height: 36 });
+  const tabBp = makeMockBtn('tabBp', ['btn-tab'], { left: 100, top: 0, width: 90, height: 36 });
+  const volSlider = makeMockBtn('masterVolSlider', [], { left: 0, top: 60, width: 180, height: 28 }, 'INPUT', 'range');
+  const closeBtn = makeMockBtn('closeTop', [], { left: 210, top: 0, width: 40, height: 40 });
+  const modalEls = [tabRec, tabBp, volSlider, closeBtn];
+  const mockModal = { querySelectorAll: () => modalEls };
+
+  let activeCtx = 'topMenu';
+  const steppedTabs = [];
+  const backLog = [];
+  const nav = new MenuNavigationController({
+    getActiveContext: () => activeCtx,
+    getContainerForContext: () => mockModal,
+    handlers: {
+      onStepTopMenuTab: (delta) => steppedTabs.push(delta),
+      onBack: (ctx) => { backLog.push(ctx); activeCtx = ctx === 'lore' ? 'topMenu' : ctx === 'topMenu' ? 'pause' : ctx === 'pause' ? 'gameOver' : 'home'; },
+    },
+  });
+
+  // Tab trap forward & backward
+  mockActive = closeBtn;
+  assert.equal(nav.handleKeyDown({ code: 'Tab', activeElement: closeBtn, shiftKey: false, preventDefault() {} }), true);
+  assert.equal(mockActive, tabRec, 'Tab on last element must wrap to first');
+  assert.equal(nav.handleKeyDown({ code: 'Tab', activeElement: tabRec, shiftKey: true, preventDefault() {} }), true);
+  assert.equal(mockActive, closeBtn, 'Shift+Tab on first element must wrap to last');
+
+  // ArrowRight on tab bar steps tab
+  assert.equal(nav.handleKeyDown({ code: 'ArrowRight', activeElement: tabRec, preventDefault() {} }), true);
+  assert.deepEqual(steppedTabs, [1]);
+
+  // Range slider preserves ArrowLeft / ArrowRight
+  assert.equal(nav.handleKeyDown({ code: 'ArrowRight', activeElement: volSlider, preventDefault() {} }), false, 'Range slider must keep native ArrowRight');
+  assert.equal(nav.handleKeyDown({ code: 'ArrowLeft', activeElement: volSlider, preventDefault() {} }), false, 'Range slider must keep native ArrowLeft');
+
+  // Escape stack: lore -> topMenu -> pause -> gameOver
+  activeCtx = 'lore';
+  nav.handleKeyDown({ code: 'Escape', activeElement: closeBtn, preventDefault() {} });
+  nav.handleKeyDown({ code: 'Escape', activeElement: closeBtn, preventDefault() {} });
+  nav.handleKeyDown({ code: 'Escape', activeElement: closeBtn, preventDefault() {} });
+  nav.handleKeyDown({ code: 'Escape', activeElement: closeBtn, preventDefault() {} });
+  assert.deepEqual(backLog, ['lore', 'topMenu', 'pause', 'gameOver']);
+
+  // HTML & CSS invariants
+  const html = fs.readFileSync('index.html', 'utf8');
+  const css = fs.readFileSync('src/styles/main.css', 'utf8');
+  assert.ok(html.includes('viewport-fit=cover'), 'Missing viewport-fit=cover in index.html');
+  for (const dialogId of ['storyModeModal', 'phaseLevelsModal', 'topMenuModal', 'lorePageOverlay', 'pauseOverlay', 'levelCompleteOverlay', 'gameOverOverlay']) {
+    const match = html.match(new RegExp(`id="${dialogId}"[^>]*role="dialog"`));
+    assert.ok(match, `Missing role="dialog" on #${dialogId}`);
+  }
+  assert.ok(html.includes('role="tabpanel"') && html.includes('aria-controls="panelBackpack"'), 'Missing ARIA tabpanel wiring in index.html');
+  for (const token of ['--safe-top', '--safe-right', '--safe-bottom', '--safe-left', 'tabular-nums', ':focus-visible', 'prefers-reduced-motion']) {
+    assert.ok(css.includes(token), `Missing ${token} in src/styles/main.css`);
+  }
+  const mainJs = fs.readFileSync('src/main.js', 'utf8');
+  assert.ok(mainJs.includes('isInitialAssetsReady'), 'src/main.js must gate initial overlays on isInitialAssetsReady');
+  assert.ok(html.includes('id="splashLoadingPill"'), 'index.html must include splashLoadingPill');
+  nav.dispose();
+}
+console.log('   OK: Game UI/UX verified.');
+
+console.log('18) Verifying Performance Optimization (zero-alloc queries, instanced sky/rain, frozen materials, particle pooling, CPU frame budget)...');
+{
+  const terrainOut = {};
+  const t1 = evaluateSegmentTerrain('sertao_morro', 12, 0, 24, [0, 1], undefined, terrainOut);
+  assert.equal(t1, terrainOut, 'evaluateSegmentTerrain must reuse passed out object');
+  assert.ok(t1.y > 1.5, 'Reused terrainOut must hold accurate elevation');
+
+  const groundOut = {};
+  world.reset({ mode: 'sertao_only', startBiome: 'sertao_brabo' });
+  const g1 = world.getGroundHeightAt(12, 0, groundOut);
+  assert.equal(g1, groundOut, 'getGroundHeightAt must reuse passed out object');
+  const segOut = {};
+  const s1 = world.getSegmentInfoAtWorldZ(12, segOut);
+  assert.equal(s1, segOut, 'getSegmentInfoAtWorldZ must reuse passed out object');
+
+  // Instanced stars & rain drops (draw call reduction)
+  assert.ok(world._stars.length === 60 && world._stars[0].mesh.isAnInstance, 'Night stars must use InstancedMesh');
+  assert.ok(world._rainDrops.length === 42 && world._rainDrops[0].mesh.isAnInstance, 'Rain drops must use InstancedMesh');
+  assert.equal(world._materials.road.isFrozen, true, 'Static road material must be frozen');
+  assert.equal(world._materials.creekWater.isFrozen, false, 'Animated water material must remain unfrozen');
+
+  // Particle ring-buffer pooling
+  obsMgr.reset();
+  const spA = obsMgr._acquireSpark();
+  spA.active = true;
+  const spB = obsMgr._acquireSpark();
+  assert.ok(spA && spB && spA !== spB, 'Ring-buffer spark acquisition must return distinct pooled sparks');
+
+  // Steady-state 300-frame CPU budget check (< 5.0 ms p95 in NullEngine)
+  const simTimes = [];
+  for (let i = 0; i < 60; i++) {
+    world.update(1 / 60, dummySfx);
+    world.getGroundHeightAt(0, 0, groundOut);
+  }
+  for (let i = 0; i < 300; i++) {
+    const t0 = performance.now();
+    world.update(1 / 60, dummySfx);
+    world.getGroundHeightAt(0, 0, groundOut);
+    obsMgr.update(1 / 60, 22, i * 0.36, dummyPlayer, dummySfx, () => {}, () => {}, () => {}, {
+      invulnerable: true,
+      getGroundInfo: (zW, xW) => world.getGroundHeightAt(zW, xW, groundOut),
+      getSegmentInfo: (zW) => world.getSegmentInfoAtWorldZ(zW, segOut),
+      playerGroundY: groundOut.y,
+      playerGroundInfo: groundOut,
+    });
+    simTimes.push(performance.now() - t0);
+  }
+  simTimes.sort((a, b) => a - b);
+  const p95 = simTimes[Math.floor(simTimes.length * 0.95)];
+  assert.ok(p95 < 5.0, `Expected steady-state CPU p95 < 5.0ms, got ${p95.toFixed(3)}ms`);
+  console.log(`   OK: Performance Optimization verified (300-frame sim p95=${p95.toFixed(3)}ms, instanced stars/rain, frozen mats).`);
+}
+
+console.log('19) Verifying Game Loop invariants (SW precache parity, focus stack cleanup, save guards)...');
+{
+  const swText = fs.readFileSync('public/sw.js', 'utf8');
+  for (const glb of glbFiles) {
+    assert.ok(swText.includes(`./models/${glb}`), `public/sw.js PRECACHE_URLS missing ./models/${glb}`);
+  }
+  const { MenuNavigationController } = await import('../src/ui/MenuNavigation.js');
+  const nav = new MenuNavigationController({});
+  nav.onContextOpened(null, null);
+  nav.onContextOpened(null, null);
+  assert.equal(nav._focusStack.length, 2);
+  nav.clearFocusStack();
+  assert.equal(nav._focusStack.length, 0, 'clearFocusStack must reset focus stack across pause/retry cycles');
+  const mainJs = fs.readFileSync('src/main.js', 'utf8');
+  assert.ok(mainJs.includes('emitFeedbackTier') && mainJs.includes('SHAKE_STRENGTH_KEY'), 'Missing game-feel feedback tiers / shake toggle');
+  assert.ok(htmlText.includes('id="reduceShakeBtn"'), 'Missing #reduceShakeBtn accessibility toggle in index.html');
+  const geJs = fs.readFileSync('src/core/GameEngine.js', 'utf8');
+  assert.ok(geJs.includes('setTunnelDarkening'), 'Missing tunnel lighting darkening in GameEngine.js');
+  const sfxJs = fs.readFileSync('src/audio/SoundFX.js', 'utf8');
+  assert.ok(!sfxJs.includes('gain.connect(this.master)'), 'All active SFX gains should route via _acquireVoice');
+  nav.dispose();
+  console.log('   OK: Game Loop invariants verified.');
+}
+
 eng.dispose();
 console.log('ALL QA CHECKS PASSED!');

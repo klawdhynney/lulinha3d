@@ -1,4 +1,4 @@
-const CACHE_VERSION = '/* __CACHE_VERSION__ */pedrinho3d-v1';
+const CACHE_VERSION = '/* __CACHE_VERSION__ */pedrinho3d-v2';
 const PRECACHE_URLS = /* __PRECACHE_PLACEHOLDER__ */ [
   './',
   './index.html',
@@ -10,6 +10,7 @@ const PRECACHE_URLS = /* __PRECACHE_PLACEHOLDER__ */ [
   './models/lulinha_v2.glb',
   './models/mochila_nordeste.glb',
   './models/cavalo_branco.glb',
+  './models/carroca_lendaria.glb',
   './models/boca_preta.glb',
   './models/vaca.glb',
   './models/burro.glb',

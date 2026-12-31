@@ -299,6 +299,8 @@ export class ObstacleManager {
     this._isPaused = false;
     this._glbContainers = new Map();
     this._tmpBoneQuat = Quaternion.Identity();
+    this._sparkCursor = 0;
+    this._dustCursor = 0;
 
     this._materials = this._createMaterials();
     this._createCoinMaterials();
@@ -1349,6 +1351,7 @@ export class ObstacleManager {
       );
       spark.material = this._materials.spark;
       spark.isPickable = false;
+      spark.doNotSyncBoundingInfo = true;
       spark.setEnabled(false);
       this.coinSparks.push({
         mesh: spark,
@@ -1367,6 +1370,7 @@ export class ObstacleManager {
       );
       dust.material = this._materials.dust;
       dust.isPickable = false;
+      dust.doNotSyncBoundingInfo = true;
       dust.setEnabled(false);
       this.dustPuffs.push({
         mesh: dust,
@@ -3464,9 +3468,33 @@ export class ObstacleManager {
     }
   }
 
+  _acquireSpark() {
+    const len = this.coinSparks.length;
+    for (let i = 0; i < len; i++) {
+      const idx = (this._sparkCursor + i) % len;
+      if (!this.coinSparks[idx].active) {
+        this._sparkCursor = (idx + 1) % len;
+        return this.coinSparks[idx];
+      }
+    }
+    return null;
+  }
+
+  _acquireDust() {
+    const len = this.dustPuffs.length;
+    for (let i = 0; i < len; i++) {
+      const idx = (this._dustCursor + i) % len;
+      if (!this.dustPuffs[idx].active) {
+        this._dustCursor = (idx + 1) % len;
+        return this.dustPuffs[idx];
+      }
+    }
+    return null;
+  }
+
   emitShieldBurst(pos) {
     for (let i = 0; i < 12; i++) {
-      const spark = this.coinSparks.find((s) => !s.active);
+      const spark = this._acquireSpark();
       if (!spark) break;
       const ang = (i / 12) * Math.PI * 2 + Math.random() * 0.25;
       spark.active = true;
@@ -3484,7 +3512,7 @@ export class ObstacleManager {
 
   emitCartSmashBurst(pos) {
     for (let i = 0; i < 14; i++) {
-      const spark = this.coinSparks.find((s) => !s.active);
+      const spark = this._acquireSpark();
       if (!spark) break;
       const ang = (i / 14) * Math.PI * 2 + Math.random() * 0.3;
       spark.active = true;
@@ -3500,7 +3528,7 @@ export class ObstacleManager {
       );
     }
     for (let i = 0; i < 6; i++) {
-      const dust = this.dustPuffs.find((d) => !d.active);
+      const dust = this._acquireDust();
       if (!dust) break;
       dust.active = true;
       dust.life = 0;
@@ -3629,7 +3657,7 @@ export class ObstacleManager {
   emitCoinBurst(pos, tierKey = 'gold') {
     const spMat = this._coinSparkMats?.[tierKey] || this._materials.spark;
     for (let i = 0; i < 8; i++) {
-      const spark = this.coinSparks.find((s) => !s.active);
+      const spark = this._acquireSpark();
       if (!spark) break;
       const ang = (i / 8) * Math.PI * 2 + Math.random() * 0.4;
       spark.active = true;
@@ -3649,9 +3677,9 @@ export class ObstacleManager {
   emitBagPullSparks(fromPos, bagPos, count = 3, tierKey = 'gold') {
     // Faíscas magnéticas coloridas voando diretamente para a mochilinha amarela nas costas!
     const spMat = this._coinSparkMats?.[tierKey] || this._materials.spark;
-    let spawned = 0;
-    for (const sp of this.coinSparks) {
-      if (sp.active) continue;
+    for (let i = 0; i < count; i++) {
+      const sp = this._acquireSpark();
+      if (!sp) break;
       sp.active = true;
       sp.life = 0.06;
       sp.mesh.material = spMat;
@@ -3668,13 +3696,11 @@ export class ObstacleManager {
         (bagPos.y - sp.mesh.position.y) * invDur + 1.0,
         (bagPos.z - sp.mesh.position.z) * invDur
       );
-      spawned++;
-      if (spawned >= count) break;
     }
   }
 
   emitSlideDust(x, z = -0.15) {
-    const dust = this.dustPuffs.find((d) => !d.active);
+    const dust = this._acquireDust();
     if (!dust) return;
     dust.active = true;
     dust.life = 0;
@@ -3689,7 +3715,7 @@ export class ObstacleManager {
     const awayDir = Math.sign(playerX - obsX) || 1;
     // Efeito sutil de vento/poeira e 2 faíscas rápidas marcando a raspada sem poluir a visão
     for (let i = 0; i < 2; i++) {
-      const dust = this.dustPuffs.find((d) => !d.active);
+      const dust = this._acquireDust();
       if (!dust) break;
       dust.active = true;
       dust.life = 0.08;
@@ -3699,7 +3725,7 @@ export class ObstacleManager {
       dust.vel.set(awayDir * (1.8 + Math.random() * 0.9), 0.7 + Math.random() * 0.5, -5.2 - i * 1.2);
     }
     for (let i = 0; i < 2; i++) {
-      const spark = this.coinSparks.find((s) => !s.active);
+      const spark = this._acquireSpark();
       if (!spark) break;
       spark.active = true;
       spark.life = 0.10;
@@ -5309,6 +5335,11 @@ export class ObstacleManager {
     }
   }
 
+  _sweptDistanceToZero(prevZ, currZ) {
+    if ((prevZ >= 0 && currZ <= 0) || (prevZ <= 0 && currZ >= 0)) return 0;
+    return Math.min(Math.abs(prevZ), Math.abs(currZ));
+  }
+
   _updateSpeciesBehavior(obs, deltaTime, sfx, playerX = 0, aggression = 0) {
     obs.animPhase += deltaTime * 8;
 
@@ -5599,7 +5630,7 @@ export class ObstacleManager {
       this.emitSlideDust(playerX);
     }
     if ((hasTurbo || canSmash) && Math.random() < deltaTime * (canSmash ? 20 : 16)) {
-      const spark = this.coinSparks.find((s) => !s.active);
+      const spark = this._acquireSpark();
       if (spark) {
         spark.active = true;
         spark.life = 0.08;
@@ -5659,6 +5690,7 @@ export class ObstacleManager {
         continue;
       }
 
+      const prevPuZ = pu.node.position.z;
       pu.node.position.z -= moveZ;
       pu.phase += deltaTime * 3.6;
       if (pu.spinRoot) {
@@ -5668,7 +5700,8 @@ export class ObstacleManager {
       pu.node.position.y = puGroundY + pu.baseY + Math.sin(pu.phase * 1.1) * 0.14;
 
       const hitY = Math.abs(pu.node.position.y - (playerY + (isSliding ? 0.55 : 0.95))) < 1.05;
-      if (Math.abs(pu.node.position.z) < 1.05 && Math.abs(pu.node.position.x - playerX) < 0.95 && hitY) {
+      const dzPu = this._sweptDistanceToZero(prevPuZ, pu.node.position.z);
+      if (dzPu < 1.05 && Math.abs(pu.node.position.x - playerX) < 0.95 && hitY) {
         pu.flyingToBag = true;
         pu.bagFlightT = 0;
         pu.bagStartPos.copyFrom(pu.node.position);
@@ -5747,6 +5780,7 @@ export class ObstacleManager {
         continue;
       }
 
+      const prevCoinZ = coin.node.position.z;
       coin.node.position.z -= moveZ;
       coin.phase += deltaTime * 3.8;
       coin.node.rotation.y = coin.phase;
@@ -5772,7 +5806,8 @@ export class ObstacleManager {
       const hitY = Math.abs(coin.node.position.y - targetCoinY) < 1.35;
       const collectRadiusX = hasMagnet ? 1.55 : 1.0;
       const collectRadiusZ = hasMagnet ? 1.65 : 0.95;
-      if (Math.abs(coin.node.position.z) < collectRadiusZ && Math.abs(coin.node.position.x - playerX) < collectRadiusX && hitY) {
+      const dzCoin = this._sweptDistanceToZero(prevCoinZ, coin.node.position.z);
+      if (dzCoin < collectRadiusZ && Math.abs(coin.node.position.x - playerX) < collectRadiusX && hitY) {
         const seq = this._cascadeSeq++;
         coin.flyingToBag = true;
         coin.bagFlightT = 0;
@@ -5838,6 +5873,7 @@ export class ObstacleManager {
         continue;
       }
 
+      const prevObsZ = obs.node.position.z;
       obs.node.position.z -= (speed + obs.moveSpeed) * deltaTime;
       const obsGroundInfo = getGroundInfo ? getGroundInfo(obs.node.position.z, obs.node.position.x) : null;
       const obsGroundY = obsGroundInfo ? obsGroundInfo.y : 0;
@@ -5867,7 +5903,7 @@ export class ObstacleManager {
         }
       }
 
-      const dz = Math.abs(zObs);
+      const dz = this._sweptDistanceToZero(prevObsZ, zObs);
       const dx = Math.abs(obs.node.position.x - playerX);
       const dxTarget = Math.abs(obs.node.position.x - targetLaneX);
 

@@ -11,10 +11,12 @@ export class LulinhaController {
     this.laneIndex = 0; // -1 (esquerda), 0 (centro), +1 (direita)
     this.laneWidth = 2.2;
     this._currentX = 0;
+    this._prevX = 0;
     this._isDragging = false;
     this._customTargetX = null;
 
     this._y = 0;
+    this._prevY = 0;
     this._groundY = 0;
     this._velocityY = 0;
     this._gravity = -36;
@@ -27,6 +29,8 @@ export class LulinhaController {
     this._maxAirJumps = 0;
     this._jumpBufferTimer = 0;
     this._jumpBufferMult = 1.0;
+    this._coyoteTimer = 0;
+    this._coyoteWindow = 0.11;
     this._slideBufferTimer = 0;
     this._pendingAirSlide = false;
     this._mounted = false;
@@ -92,6 +96,7 @@ export class LulinhaController {
     this._pendingAirSlide = false;
     this._jumpBufferTimer = 0;
     this._jumpBufferMult = 1.0;
+    this._coyoteTimer = 0;
     this.lulinha.setState('jump', true);
     this.lulinha.triggerJumpImpulse?.();
   }
@@ -106,7 +111,7 @@ export class LulinhaController {
   }
 
   jump(forceMultiplier = 1.0) {
-    if (this._isGrounded) {
+    if (this._isGrounded || this._coyoteTimer > 0) {
       this._airJumpsUsed = 0;
       this._executeJump(forceMultiplier);
       return true;
@@ -155,16 +160,19 @@ export class LulinhaController {
   resetPosition(groundY = 0) {
     this.laneIndex = 0;
     this._currentX = 0;
+    this._prevX = 0;
     this._isDragging = false;
     this._customTargetX = null;
     this._groundY = groundY;
     this._y = groundY;
+    this._prevY = groundY;
     this._velocityY = 0;
     this._isGrounded = true;
     this._slideTimer = 0;
     this._airJumpsUsed = 0;
     this._jumpBufferTimer = 0;
     this._jumpBufferMult = 1.0;
+    this._coyoteTimer = 0;
     this._slideBufferTimer = 0;
     this._pendingAirSlide = false;
     this._mounted = false;
@@ -179,9 +187,14 @@ export class LulinhaController {
     const onJump = typeof callbacks === 'object' ? callbacks?.onJump : null;
     const onSlide = typeof callbacks === 'object' ? callbacks?.onSlide : null;
     this._groundY = groundY;
+    this._prevX = this._currentX;
+    this._prevY = this._y;
 
     if (this._jumpBufferTimer > 0) {
       this._jumpBufferTimer = Math.max(0, this._jumpBufferTimer - deltaTime);
+    }
+    if (this._coyoteTimer > 0) {
+      this._coyoteTimer = Math.max(0, this._coyoteTimer - deltaTime);
     }
     if (this._slideBufferTimer > 0) {
       this._slideBufferTimer = Math.max(0, this._slideBufferTimer - deltaTime);
@@ -225,8 +238,15 @@ export class LulinhaController {
         }
       }
     } else {
-      this._y = this._groundY;
-      this.lulinha.setVerticalVelocity?.(0);
+      // Se o terreno cair sob os pés (saída de ponte/pinguela/morro), ativa Coyote Time curto
+      if (this._y - this._groundY > 0.12) {
+        this._isGrounded = false;
+        this._coyoteTimer = this._coyoteWindow;
+      } else {
+        this._y = this._groundY;
+        this._coyoteTimer = 0;
+        this.lulinha.setVerticalVelocity?.(0);
+      }
     }
     this.lulinha.root.position.y = this._y;
 
@@ -242,5 +262,15 @@ export class LulinhaController {
         }
       }
     }
+  }
+
+  /**
+   * Interpola apenas a posição visual do personagem entre o passo de física anterior e o atual.
+   * Não altera `_currentX` nem `_y`, preservando determinismo da simulação.
+   */
+  applyVisualInterpolation(alpha = 1) {
+    const t = Math.max(0, Math.min(1, Number(alpha) || 0));
+    this.lulinha.root.position.x = this._prevX + (this._currentX - this._prevX) * t;
+    this.lulinha.root.position.y = this._prevY + (this._y - this._prevY) * t;
   }
 }

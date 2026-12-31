@@ -21,6 +21,7 @@ export class FollowCamera {
 
     this._trauma = 0;
     this._shakeTime = 0;
+    this._shakeStrength = 1.0;
     this._fovPulse = 0;
     this._speedFovOffset = 0;
     this._tunnelOffsetY = 0;
@@ -32,8 +33,12 @@ export class FollowCamera {
   }
 
   addTrauma(amount) {
-    const scale = this._reducedMotion ? 0.25 : 1.0;
+    const scale = (this._reducedMotion ? 0.25 : 1.0) * this._shakeStrength;
     this._trauma = Math.min(1, this._trauma + Math.max(0, amount) * scale);
+  }
+
+  setShakeStrength(strength = 1.0) {
+    this._shakeStrength = Math.max(0, Math.min(1, Number(strength) || 0));
   }
 
   triggerFovPulse(amount = 0.055) {
@@ -55,6 +60,7 @@ export class FollowCamera {
     this._fovPulse = 0;
     this._speedFovOffset = 0;
     this._tunnelOffsetY = 0;
+    this.camera.upVector?.set(0, 1, 0);
   }
 
   _updateAdaptiveFov(deltaTime, inViewer) {
@@ -92,6 +98,7 @@ export class FollowCamera {
       Vector3.LerpToRef(this._currentPos, this._desiredPos, lerpPos, this._currentPos);
       Vector3.LerpToRef(this._currentTarget, this._desiredTarget, lerpTarget, this._currentTarget);
       this.camera.position.copyFrom(this._currentPos);
+      this.camera.upVector?.set(0, 1, 0);
       this.camera.setTarget(this._currentTarget);
       return;
     }
@@ -133,10 +140,14 @@ export class FollowCamera {
       const sy = Math.sin(this._shakeTime * 29.0 + 1.4) * 0.30 * shake;
       const tx = Math.sin(this._shakeTime * 31.0 + 2.2) * 0.24 * shake;
       const ty = Math.sin(this._shakeTime * 23.0 + 0.7) * 0.18 * shake;
+      const roll = Math.sin(this._shakeTime * 23.0 + 0.5) * 0.032 * shake;
       this._finalPos.x += sx;
       this._finalPos.y += sy;
       this._finalTarget.x += tx;
       this._finalTarget.y += ty;
+      this.camera.upVector?.set(Math.sin(roll), Math.cos(roll), 0);
+    } else {
+      this.camera.upVector?.set(0, 1, 0);
     }
 
     this.camera.position.copyFrom(this._finalPos);

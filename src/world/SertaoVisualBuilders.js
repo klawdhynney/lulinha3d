@@ -6,6 +6,7 @@ import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder.pure
 import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture.js';
 import { Texture } from '@babylonjs/core/Materials/Textures/texture.js';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.pure.js';
+import { SERTAO_PALETTE } from '../art/ArtDirection.js';
 
 const MeshBuilder = {
   CreateBox,
@@ -82,20 +83,13 @@ export function createDetailedRoadTextures(scene, variant = 'sertao') {
   const rand = makeRand(isRed ? 9127 : 3191);
 
   // Base cromática orgânica sem chapado uniforme
+  const roadPal = isRed ? SERTAO_PALETTE.sertaoRoad : SERTAO_PALETTE.classicRoad;
   const baseGrad = ctx.createLinearGradient(0, 0, size, 0);
-  if (isRed) {
-    baseGrad.addColorStop(0.0, '#b56e43');
-    baseGrad.addColorStop(0.14, '#9e4b28');
-    baseGrad.addColorStop(0.5, '#8e3b1d');
-    baseGrad.addColorStop(0.86, '#9e4b28');
-    baseGrad.addColorStop(1.0, '#b56e43');
-  } else {
-    baseGrad.addColorStop(0.0, '#b98856');
-    baseGrad.addColorStop(0.14, '#a26438');
-    baseGrad.addColorStop(0.5, '#95562c');
-    baseGrad.addColorStop(0.86, '#a26438');
-    baseGrad.addColorStop(1.0, '#b98856');
-  }
+  baseGrad.addColorStop(0.0, roadPal.edge);
+  baseGrad.addColorStop(0.14, roadPal.mid);
+  baseGrad.addColorStop(0.5, roadPal.center);
+  baseGrad.addColorStop(0.86, roadPal.mid);
+  baseGrad.addColorStop(1.0, roadPal.edge);
   ctx.fillStyle = baseGrad;
   ctx.fillRect(0, 0, size, size);
 

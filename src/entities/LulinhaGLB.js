@@ -11,7 +11,7 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
 import { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial.js';
 import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture.js';
 import { Color3 } from '@babylonjs/core/Maths/math.color.pure.js';
-import { Vector3, Quaternion } from '@babylonjs/core/Maths/math.vector.pure.js';
+import { Vector3, Quaternion, Matrix } from '@babylonjs/core/Maths/math.vector.pure.js';
 import { AnimationPropertiesOverride } from '@babylonjs/core/Animations/animationPropertiesOverride.js';
 import '@babylonjs/loaders/glTF/2.0/glTFLoader.js';
 import { Lulinha } from './Lulinha.js';
@@ -48,6 +48,10 @@ export class LulinhaGLB {
     this._verticalVel = 0;
     this._squashY = 1;
     this._squashXZ = 1;
+    this._knockbackX = 0;
+    this._knockbackZ = 0;
+    this._knockbackPitch = 0;
+    this._hitStopFrozen = false;
     this._pitchX = 0;
     this._turnY = 0;
     this._headTime = 0;
@@ -122,7 +126,8 @@ export class LulinhaGLB {
     this._backpackAnchor = null;
     this._backpackPop = 0;
     this._backpackWorldPos = new Vector3(0, 0.9, -0.22);
-    this._backpackInvParentMat = null;
+    this._invMotionMat = Matrix.Identity();
+    this._tmpLocalVec = new Vector3();
 
     // Piscada natural infantil
     this._blinkCooldown = 2.2;
@@ -155,12 +160,10 @@ export class LulinhaGLB {
         if (hip) {
           this._motionPivot.computeWorldMatrix(true);
           hip.computeWorldMatrix(true);
-          const hipLocal = Vector3.TransformCoordinates(
-            hip.getAbsolutePosition(),
-            this._motionPivot.getWorldMatrix().clone().invert()
-          );
-          this._visualRoot.position.x -= hipLocal.x;
-          this._visualRoot.position.z -= hipLocal.z;
+          this._motionPivot.getWorldMatrix().invertToRef(this._invMotionMat);
+          Vector3.TransformCoordinatesToRef(hip.getAbsolutePosition(), this._invMotionMat, this._tmpLocalVec);
+          this._visualRoot.position.x -= this._tmpLocalVec.x;
+          this._visualRoot.position.z -= this._tmpLocalVec.z;
         }
       }
       if (!this._headNode || !this._headNode.rotationQuaternion) return;
@@ -676,11 +679,11 @@ export class LulinhaGLB {
 
       for (const group of result.animationGroups) {
         group.stop();
-        const isFastAction = /jump|slide/i.test(group.name || '');
+        const isFastAction = /jump|slide|fall/i.test(group.name || '');
         for (const ta of group.targetedAnimations) {
           if (ta.animation) {
             ta.animation.enableBlending = true;
-            ta.animation.blendingSpeed = isFastAction ? 0.36 : 0.28;
+            ta.animation.blendingSpeed = isFastAction ? 0.38 : 0.26;
           }
         }
         this._animations.set(group.name.toLowerCase(), group);
@@ -1289,20 +1292,46 @@ export class LulinhaGLB {
     this._verticalVel = vy || 0;
   }
 
+  setHitStopFreeze(frozen) {
+    const nextFrozen = Boolean(frozen);
+    if (this._hitStopFrozen === nextFrozen) return;
+    this._hitStopFrozen = nextFrozen;
+    if (this._isPaused) return;
+    if (this._currentAnim) {
+      if (nextFrozen) {
+        this._currentAnim.pause();
+      } else if (this._currentAnim.isPaused) {
+        this._currentAnim.restart();
+      }
+    }
+  }
+
   triggerJumpImpulse() {
-    this._squashY = 1.09;
-    this._squashXZ = 0.95;
+    this._squashY = 1.11;
+    this._squashXZ = 1 / Math.sqrt(1.11);
   }
 
   triggerLandImpact(impactStrength = 1.0) {
     const k = Math.max(0.5, Math.min(1.4, impactStrength));
-    this._squashY = 1 - 0.13 * k;
-    this._squashXZ = 1 + 0.08 * k;
+    const sy = Math.max(0.76, 1 - 0.14 * k);
+    this._squashY = sy;
+    this._squashXZ = 1 / Math.sqrt(sy);
   }
 
   triggerSlideEntry() {
-    this._squashY = 0.91;
-    this._squashXZ = 1.06;
+    this._squashY = 0.89;
+    this._squashXZ = 1 / Math.sqrt(0.89);
+  }
+
+  triggerKnockback(dirX = 0, strength = 1.0) {
+    const k = Math.max(0.25, Math.min(1.5, Number(strength) || 1.0));
+    const clampedDir = Math.max(-1, Math.min(1, Number(dirX) || 0));
+    this._knockbackX = clampedDir * 0.24 * k;
+    this._knockbackZ = -0.34 * k;
+    this._knockbackPitch = -0.18 * k;
+    const sy = Math.max(0.82, 1 - 0.12 * k);
+    this._squashY = sy;
+    this._squashXZ = 1 / Math.sqrt(sy);
   }
 
   resetExpressionState() {
@@ -1313,6 +1342,10 @@ export class LulinhaGLB {
     this._verticalVel = 0;
     this._squashY = 1;
     this._squashXZ = 1;
+    this._knockbackX = 0;
+    this._knockbackZ = 0;
+    this._knockbackPitch = 0;
+    this._hitStopFrozen = false;
     this._pitchX = 0;
     this._turnY = 0;
     this._headAdditiveQuat.set(0, 0, 0, 1);
@@ -1566,10 +1599,14 @@ export class LulinhaGLB {
       }
     }
 
-    // Sensação de peso no salto/pouso (squash & stretch suave retornando à escala oficial 1.0)
-    const squashLerp = 1 - Math.exp(-deltaTime * 13);
+    // Sensação de peso no salto/pouso e recuperação de knockback visual (sem alterar o collider)
+    const squashLerp = 1 - Math.exp(-deltaTime * 14);
     this._squashY += (1 - this._squashY) * squashLerp;
     this._squashXZ += (1 - this._squashXZ) * squashLerp;
+    const kbDecay = Math.exp(-deltaTime * 14);
+    this._knockbackX *= kbDecay;
+    this._knockbackZ *= kbDecay;
+    this._knockbackPitch *= kbDecay;
 
     if (this._motionPivot) {
       const blend = 1 - Math.exp(-deltaTime * 14);
@@ -1619,11 +1656,12 @@ export class LulinhaGLB {
         ? (this._heightAboveGround > 0.12 ? 0 : Math.abs(Math.cos(gallopPhase)) * (isCart ? 0.03 : useGlbMount ? 0.055 : 0.065))
         : 0;
       const targetRiderY = isCart ? 0.86 + gallopBob : isMounted ? (useGlbMount ? 0.54 : 0.56) + gallopBob : isSlideFallback ? -0.18 : 0;
-      const targetRiderZ = isCart ? -1.32 : isMounted ? (useGlbMount ? 0.05 : -0.02) : 0;
+      const targetRiderZ = (isCart ? -1.32 : isMounted ? (useGlbMount ? 0.05 : -0.02) : 0) + this._knockbackZ;
+      this._motionPivot.position.x += (this._knockbackX - this._motionPivot.position.x) * Math.min(1, deltaTime * 22);
       this._motionPivot.position.y += (targetRiderY - this._motionPivot.position.y) * Math.min(1, deltaTime * 22);
       this._motionPivot.position.z += (targetRiderZ - this._motionPivot.position.z) * blend;
       if (this.state !== 'fall') {
-        const targetPitch = -this._slopePitch * 0.42;
+        const targetPitch = -this._slopePitch * 0.42 + this._knockbackPitch;
         this._motionPivot.rotation.x += (targetPitch - this._motionPivot.rotation.x) * Math.min(1, deltaTime * 12);
       } else {
         this._motionPivot.rotation.x *= Math.max(0, 1 - deltaTime * 10);
@@ -1642,16 +1680,15 @@ export class LulinhaGLB {
       if (this._backpackAnchor && this._motionPivot) {
         this._motionPivot.computeWorldMatrix(true);
         this._backpackAnchor.computeWorldMatrix(true);
-        const wmChest = this._backpackAnchor.getAbsolutePosition();
-        const invMat = this._motionPivot.getWorldMatrix().clone().invert();
-        const localChest = Vector3.TransformCoordinates(wmChest, invMat);
+        this._motionPivot.getWorldMatrix().invertToRef(this._invMotionMat);
+        Vector3.TransformCoordinatesToRef(this._backpackAnchor.getAbsolutePosition(), this._invMotionMat, this._tmpLocalVec);
         // Mantém a mochila no tamanho original bem posicionada nas costas
         const slideOffsetY = isSlide ? -0.05 : 0;
         const slideOffsetZ = isSlide ? -0.05 : 0;
         bp.position.set(
-          localChest.x,
-          localChest.y + 0.095 + runBounce + slideOffsetY,
-          localChest.z - 0.155 + slideOffsetZ
+          this._tmpLocalVec.x,
+          this._tmpLocalVec.y + 0.095 + runBounce + slideOffsetY,
+          this._tmpLocalVec.z - 0.155 + slideOffsetZ
         );
       } else {
         bp.position.set(0, (isSlide ? 0.64 : 0.95) + runBounce, isSlide ? -0.22 : -0.18);

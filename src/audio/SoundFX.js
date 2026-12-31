@@ -18,20 +18,85 @@ const BAIAO_BASS = [
   98.00, 0, 0, 65.41,  0, 0, 73.42, 0, 73.42, 0, 0, 110.00, 0, 0, 73.42, 0,
 ];
 
+export const MIN_AUDIBLE_DB = -60;
+export const MAX_VOLUME_DB = 6;
+
+export const AUDIO_PRIORITY = Object.freeze({
+  AMBIENT: 1,
+  NORMAL: 2,
+  HIGH: 3,
+  CRITICAL: 4,
+});
+
+export function dbToLinear(db) {
+  if (!Number.isFinite(db) || db <= MIN_AUDIBLE_DB) return 0;
+  return Math.pow(10, Math.min(MAX_VOLUME_DB, db) / 20);
+}
+
+export function linearToDb(linear) {
+  if (!(linear > 0.001)) return MIN_AUDIBLE_DB;
+  return Math.max(MIN_AUDIBLE_DB, Math.min(MAX_VOLUME_DB, 20 * Math.log10(linear)));
+}
+
+export function sliderToDb(norm01, minDb = -42, maxDb = 0) {
+  const v = Number(norm01);
+  if (!Number.isFinite(v) || v <= 0.001) return MIN_AUDIBLE_DB;
+  const clamped = Math.max(0, Math.min(1, v));
+  return minDb + clamped * (maxDb - minDb);
+}
+
+export function dbToSlider(db, minDb = -42, maxDb = 0) {
+  if (!Number.isFinite(db) || db <= MIN_AUDIBLE_DB + 0.5) return 0;
+  return Math.max(0, Math.min(1, (db - minDb) / (maxDb - minDb)));
+}
+
 /**
  * Sistema completo de áudio procedural via Web Audio API (100% offline):
- * - Barramento SFX (pulo, escorregão, moedas com combo, power-ups, escudo, colisão, fauna nordestina).
- * - Barramento Música com ducking automático (baião instrumental de zabumba, triângulo e sanfona com BPM adaptativo).
+ * - Árvore de barramentos em dB: `masterBus -> compressor -> destination`,
+ *   `sfxBus -> masterBus`, `ambienceBus -> ambienceDuck -> sfxBus`,
+ *   `musicBus -> musicFilter -> musicDuck -> masterBus`.
+ * - Prioridades de canais com voice stealing suave (`AUDIO_PRIORITY`).
+ * - Variação anti-repetição (`_vary`) em pitch, ganho e filtro.
+ * - Ducking em dB sem pumping (`duckMusicDb`).
+ * - Música adaptativa (baião multi-camada com BPM suavizado e filtro espacial).
  */
 export class SoundFX {
   constructor() {
     this.ctx = null;
+    this.compressor = null;
+    this.masterBus = null;
+    this.sfxBus = null;
+    this.ambienceDuck = null;
+    this.ambienceBus = null;
+    // Alias de compatibilidade: aponta para sfxBus (-> masterBus -> compressor)
     this.master = null;
     this.musicBus = null;
+    this.musicFilter = null;
     this.musicDuck = null;
     this.noiseBuffer = null;
+
     this.muted = false;
     this.musicMuted = false;
+
+    // Volumes em decibéis (dB)
+    this._masterDb = 0;
+    this._sfxDb = -1.5;
+    this._musicDb = -9.5;
+    this._ambienceDb = -2.5;
+
+    // Prioridade e orçamento de vozes
+    this.maxVoices = 16;
+    this._activeVoices = [];
+    this._criticalUntil = 0;
+
+    // Estado de variação anti-metralhadora
+    this._lastVariationByCue = new Map();
+
+    // Estado de ducking sem pumping
+    this._duckLevelLinear = 1.0;
+    this._duckHoldUntil = 0;
+    this._duckReleaseEnd = 0;
+
     this._lastAnimalAt = 0;
     this._lastDogAt = 0;
     this._lastCowAt = 0;
@@ -49,16 +114,50 @@ export class SoundFX {
     this._coinComboCount = 0;
     this._lastCoinAt = 0;
 
-    // Sequenciador lookahead do baião
+    // Sequenciador lookahead + camadas adaptativas do baião
     this._musicPlaying = false;
     this._musicTimerId = null;
     this._musicStep = 0;
     this._nextNoteTime = 0;
     this._musicBpm = 112;
+    this._targetMusicBpm = 112;
+    this._musicIntensity = 0.25;
+    this._musicDanger = 0;
+    this._musicWarmBiome = 0;
+    this._musicRain = 0;
+    this._musicInTunnel = false;
+    this._musicInMenu = false;
   }
 
   unlock() {
     this._ensureContext();
+  }
+
+  setMasterVolumeDb(db) {
+    this._masterDb = Number.isFinite(db) ? Math.max(MIN_AUDIBLE_DB, Math.min(MAX_VOLUME_DB, db)) : 0;
+    this._syncBusGains();
+  }
+
+  getMasterVolumeDb() {
+    return this._masterDb;
+  }
+
+  setSfxVolumeDb(db) {
+    this._sfxDb = Number.isFinite(db) ? Math.max(MIN_AUDIBLE_DB, Math.min(MAX_VOLUME_DB, db)) : -1.5;
+    this._syncBusGains();
+  }
+
+  getSfxVolumeDb() {
+    return this._sfxDb;
+  }
+
+  setMusicVolumeDb(db) {
+    this._musicDb = Number.isFinite(db) ? Math.max(MIN_AUDIBLE_DB, Math.min(MAX_VOLUME_DB, db)) : -9.5;
+    this._syncBusGains();
+  }
+
+  getMusicVolumeDb() {
+    return this._musicDb;
   }
 
   setMuted(muted) {
@@ -85,12 +184,22 @@ export class SoundFX {
   _syncBusGains() {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
-    if (this.master) {
-      this.master.gain.setTargetAtTime(this.muted ? 0 : 0.85, now, 0.02);
+    const masterGain = this.muted ? 0 : dbToLinear(this._masterDb);
+    const sfxGain = this.muted ? 0 : dbToLinear(this._sfxDb);
+    const ambGain = this.muted ? 0 : dbToLinear(this._ambienceDb);
+    const musicGain = this.muted || this.musicMuted ? 0 : dbToLinear(this._musicDb);
+
+    if (this.masterBus) {
+      this.masterBus.gain.setTargetAtTime(masterGain, now, 0.025);
+    }
+    if (this.sfxBus) {
+      this.sfxBus.gain.setTargetAtTime(sfxGain, now, 0.025);
+    }
+    if (this.ambienceBus) {
+      this.ambienceBus.gain.setTargetAtTime(ambGain, now, 0.025);
     }
     if (this.musicBus) {
-      const musicVol = this.muted || this.musicMuted ? 0 : 0.34;
-      this.musicBus.gain.setTargetAtTime(musicVol, now, 0.035);
+      this.musicBus.gain.setTargetAtTime(musicGain, now, 0.025);
     }
   }
 
@@ -102,23 +211,44 @@ export class SoundFX {
       this.ctx = new AudioCtx();
 
       const compressor = this.ctx.createDynamicsCompressor();
-      compressor.threshold.setValueAtTime(-14, this.ctx.currentTime);
-      compressor.knee.setValueAtTime(18, this.ctx.currentTime);
+      compressor.threshold.setValueAtTime(-12, this.ctx.currentTime);
+      compressor.knee.setValueAtTime(16, this.ctx.currentTime);
       compressor.ratio.setValueAtTime(4, this.ctx.currentTime);
-      compressor.attack.setValueAtTime(0.005, this.ctx.currentTime);
-      compressor.release.setValueAtTime(0.15, this.ctx.currentTime);
+      compressor.attack.setValueAtTime(0.004, this.ctx.currentTime);
+      compressor.release.setValueAtTime(0.14, this.ctx.currentTime);
+      this.compressor = compressor;
 
-      this.master = this.ctx.createGain();
-      this.master.gain.setValueAtTime(this.muted ? 0 : 0.85, this.ctx.currentTime);
-      this.master.connect(compressor);
+      this.masterBus = this.ctx.createGain();
+      this.masterBus.gain.setValueAtTime(this.muted ? 0 : dbToLinear(this._masterDb), this.ctx.currentTime);
+      this.masterBus.connect(compressor);
+
+      this.sfxBus = this.ctx.createGain();
+      this.sfxBus.gain.setValueAtTime(this.muted ? 0 : dbToLinear(this._sfxDb), this.ctx.currentTime);
+      this.sfxBus.connect(this.masterBus);
+      // Compatibilidade com nós internos que usam `this.master`
+      this.master = this.sfxBus;
+
+      this.ambienceDuck = this.ctx.createGain();
+      this.ambienceDuck.gain.setValueAtTime(1.0, this.ctx.currentTime);
+      this.ambienceDuck.connect(this.sfxBus);
+
+      this.ambienceBus = this.ctx.createGain();
+      this.ambienceBus.gain.setValueAtTime(this.muted ? 0 : dbToLinear(this._ambienceDb), this.ctx.currentTime);
+      this.ambienceBus.connect(this.ambienceDuck);
 
       this.musicDuck = this.ctx.createGain();
       this.musicDuck.gain.setValueAtTime(1.0, this.ctx.currentTime);
-      this.musicDuck.connect(compressor);
+      this.musicDuck.connect(this.masterBus);
+
+      this.musicFilter = this.ctx.createBiquadFilter();
+      this.musicFilter.type = 'lowpass';
+      this.musicFilter.frequency.setValueAtTime(4200, this.ctx.currentTime);
+      this.musicFilter.Q.setValueAtTime(0.7, this.ctx.currentTime);
+      this.musicFilter.connect(this.musicDuck);
 
       this.musicBus = this.ctx.createGain();
-      this.musicBus.gain.setValueAtTime(this.muted || this.musicMuted ? 0 : 0.34, this.ctx.currentTime);
-      this.musicBus.connect(this.musicDuck);
+      this.musicBus.gain.setValueAtTime(this.muted || this.musicMuted ? 0 : dbToLinear(this._musicDb), this.ctx.currentTime);
+      this.musicBus.connect(this.musicFilter);
 
       compressor.connect(this.ctx.destination);
 
@@ -130,17 +260,178 @@ export class SoundFX {
     return this.ctx;
   }
 
-  duckMusic(duration = 0.45, level = 0.32) {
+  _vary(cueId, { pitchCents = 65, gainDb = 1.0, filterSpread = 0.10 } = {}) {
+    const prev = this._lastVariationByCue.get(cueId);
+    let u = Math.random() * 2 - 1;
+    if (prev !== undefined) {
+      let tries = 0;
+      while (Math.abs(u - prev) < 0.35 && tries < 6) {
+        u = Math.random() * 2 - 1;
+        tries += 1;
+      }
+      if (Math.abs(u - prev) < 0.35) {
+        u = prev >= 0 ? -0.65 : 0.65;
+      }
+    }
+    this._lastVariationByCue.set(cueId, u);
+    const v = Math.random() * 2 - 1;
+    const w = Math.random() * 2 - 1;
+    return {
+      u,
+      pitchMult: Math.pow(2, (u * pitchCents) / 1200),
+      gainMult: dbToLinear(v * gainDb),
+      filterMult: 1 + w * filterSpread,
+    };
+  }
+
+  _pruneExpiredVoices(nowMs) {
+    for (let i = this._activeVoices.length - 1; i >= 0; i--) {
+      if (this._activeVoices[i].endTime <= nowMs) {
+        this._activeVoices.splice(i, 1);
+      }
+    }
+  }
+
+  _acquireVoice(cueId, priority = AUDIO_PRIORITY.NORMAL, durationSec = 0.25, bus = 'sfx') {
+    const ctx = this._ensureContext();
+    if (!ctx) return null;
+
+    const nowMs = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
+    this._pruneExpiredVoices(nowMs);
+
+    if (priority === AUDIO_PRIORITY.AMBIENT && nowMs < this._criticalUntil) {
+      return null;
+    }
+
+    if (this._activeVoices.length >= this.maxVoices) {
+      let victimIdx = -1;
+      let victimPrio = Infinity;
+      let victimStart = Infinity;
+      for (let i = 0; i < this._activeVoices.length; i++) {
+        const v = this._activeVoices[i];
+        if (v.priority < victimPrio || (v.priority === victimPrio && v.startTime < victimStart)) {
+          victimIdx = i;
+          victimPrio = v.priority;
+          victimStart = v.startTime;
+        }
+      }
+      if (victimIdx === -1 || victimPrio > priority || (priority === AUDIO_PRIORITY.AMBIENT && victimPrio === priority)) {
+        return null;
+      }
+      const victim = this._activeVoices.splice(victimIdx, 1)[0];
+      if (victim?.gainNode?.gain) {
+        try {
+          victim.gainNode.gain.cancelScheduledValues(ctx.currentTime);
+          victim.gainNode.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.005);
+        } catch {
+          // Ignora se nó já estiver finalizado
+        }
+      }
+    }
+
+    if (priority === AUDIO_PRIORITY.CRITICAL) {
+      const holdMs = Math.max(150, durationSec * 1000);
+      this._criticalUntil = Math.max(this._criticalUntil, nowMs + holdMs);
+      if (this.ambienceDuck) {
+        const t = ctx.currentTime;
+        this.ambienceDuck.gain.cancelScheduledValues(t);
+        this.ambienceDuck.gain.setTargetAtTime(dbToLinear(-10), t, 0.01);
+        this.ambienceDuck.gain.setTargetAtTime(1.0, t + Math.max(0.2, durationSec), 0.12);
+      }
+    }
+
+    const voiceGain = ctx.createGain();
+    voiceGain.gain.setValueAtTime(1.0, ctx.currentTime);
+    const targetBus = bus === 'ambience' ? (this.ambienceBus || this.sfxBus) : this.sfxBus;
+    voiceGain.connect(targetBus);
+
+    this._activeVoices.push({
+      cueId,
+      priority,
+      startTime: nowMs,
+      endTime: nowMs + Math.max(40, durationSec * 1000),
+      gainNode: voiceGain,
+    });
+    return voiceGain;
+  }
+
+  _currentDuckEstimate(now) {
+    if (now >= this._duckReleaseEnd) return 1.0;
+    if (now <= this._duckHoldUntil) return this._duckLevelLinear;
+    const span = Math.max(0.01, this._duckReleaseEnd - this._duckHoldUntil);
+    const frac = Math.min(1, (now - this._duckHoldUntil) / span);
+    return this._duckLevelLinear + (1.0 - this._duckLevelLinear) * frac;
+  }
+
+  duckMusicDb(attenuationDb = -9, holdSec = 0.35, attackSec = 0.018, releaseSec = 0.22) {
     if (!this.ctx || !this.musicDuck || this.muted || this.musicMuted) return;
     const now = this.ctx.currentTime;
+    const targetLinear = dbToLinear(Math.min(0, attenuationDb));
+    const currentEst = this._currentDuckEstimate(now);
+
+    const newHoldUntil = now + Math.max(0.04, holdSec);
+    const effectiveLevel = Math.min(targetLinear, currentEst);
+    const effectiveHoldUntil = Math.max(this._duckHoldUntil, newHoldUntil);
+    const effectiveReleaseEnd = effectiveHoldUntil + Math.max(0.08, releaseSec);
+
+    this._duckLevelLinear = effectiveLevel;
+    this._duckHoldUntil = effectiveHoldUntil;
+    this._duckReleaseEnd = effectiveReleaseEnd;
+
     this.musicDuck.gain.cancelScheduledValues(now);
-    this.musicDuck.gain.setTargetAtTime(level, now, 0.015);
-    this.musicDuck.gain.setTargetAtTime(1.0, now + duration, 0.14);
+    this.musicDuck.gain.setTargetAtTime(effectiveLevel, now, Math.max(0.004, attackSec / 3));
+    this.musicDuck.gain.setTargetAtTime(1.0, effectiveHoldUntil, Math.max(0.02, releaseSec / 3));
+  }
+
+  duckMusic(duration = 0.45, level = 0.32) {
+    this.duckMusicDb(linearToDb(Math.max(0.001, level)), duration);
+  }
+
+  _applyMusicFilter() {
+    if (!this.ctx || !this.musicFilter) return;
+    let cutoff = 4200 + this._musicIntensity * 1800;
+    if (this._musicInMenu) cutoff = 1850;
+    if (this._musicRain > 0.1) cutoff = Math.min(cutoff, 2800 - this._musicRain * 900);
+    if (this._musicInTunnel) cutoff = Math.min(cutoff, 1450);
+    cutoff = Math.max(950, Math.min(6500, cutoff));
+    this.musicFilter.frequency.setTargetAtTime(cutoff, this.ctx.currentTime, 0.08);
+    this._lastMusicCutoff = cutoff;
+  }
+
+  setMusicState({
+    speed = 16,
+    isTurbo = false,
+    danger = 0,
+    biome = 'classic',
+    rain = 0,
+    inTunnel = false,
+    inMenu = false,
+  } = {}) {
+    const speedNorm = Math.max(0, Math.min(1, (speed - 16) / 18));
+    this._musicInMenu = Boolean(inMenu);
+    this._musicDanger = Math.max(0, Math.min(1, Number(danger) || 0));
+    this._musicWarmBiome = biome === 'sertao_brabo' ? 1 : 0;
+    this._musicRain = Math.max(0, Math.min(1, Number(rain) || 0));
+    this._musicInTunnel = Boolean(inTunnel);
+    this._musicIntensity = this._musicInMenu
+      ? 0.2
+      : Math.max(0, Math.min(1, speedNorm * 0.65 + (isTurbo ? 0.35 : 0)));
+    this._targetMusicBpm = this._musicInMenu
+      ? 104
+      : 112 + speedNorm * 20 + (isTurbo ? 8 : 0) + (this._musicDanger > 0.4 ? 3 : 0);
+    this._applyMusicFilter();
   }
 
   setMusicTempo(worldSpeed = 16, isTurbo = false) {
-    const speedNorm = Math.max(0, Math.min(1, (worldSpeed - 16) / 18));
-    this._musicBpm = 112 + speedNorm * 20 + (isTurbo ? 8 : 0);
+    this.setMusicState({
+      speed: worldSpeed,
+      isTurbo,
+      danger: this._musicDanger,
+      biome: this._musicWarmBiome ? 'sertao_brabo' : 'classic',
+      rain: this._musicRain,
+      inTunnel: this._musicInTunnel,
+      inMenu: this._musicInMenu,
+    });
   }
 
   startMusic() {
@@ -181,6 +472,7 @@ export class SoundFX {
       this._nextNoteTime = this.ctx.currentTime + 0.04;
     }
     while (this._nextNoteTime < this.ctx.currentTime + lookahead) {
+      this._musicBpm += (this._targetMusicBpm - this._musicBpm) * 0.25;
       this._playBaiaoStep(this._musicStep, this._nextNoteTime);
       const stepDur = 60 / this._musicBpm / 4; // semicolcheia
       this._nextNoteTime += stepDur;
@@ -190,34 +482,38 @@ export class SoundFX {
 
   _playBaiaoStep(step, t) {
     const stepInBar = step % 16;
+    const intensity = this._musicIntensity;
+    const barIdx = Math.floor(step / 16);
 
-    // 1. Zabumba (bumbo sincopado característico do baião + bacalhau no contratempo)
-    if (stepInBar === 0 || stepInBar === 3 || stepInBar === 6 || stepInBar === 11 || stepInBar === 14) {
+    // 1. Camada base: Zabumba (bumbo sincopado característico do baião + repique em alta intensidade)
+    const isHighRepique = !this._musicInMenu && intensity >= 0.6 && stepInBar === 15 && barIdx % 2 === 1;
+    if (stepInBar === 0 || stepInBar === 3 || stepInBar === 6 || stepInBar === 11 || stepInBar === 14 || isHighRepique) {
       const strong = stepInBar === 0 || stepInBar === 6;
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(strong ? 118 : 98, t);
+      osc.frequency.setValueAtTime(strong ? 118 : isHighRepique ? 108 : 98, t);
       osc.frequency.exponentialRampToValueAtTime(48, t + 0.13);
+      const zVol = (strong ? 0.34 : isHighRepique ? 0.24 : 0.20) * (0.85 + this._musicDanger * 0.22);
       gain.gain.setValueAtTime(0.0001, t);
-      gain.gain.linearRampToValueAtTime(strong ? 0.34 : 0.20, t + 0.008);
+      gain.gain.linearRampToValueAtTime(zVol, t + 0.008);
       gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
       osc.connect(gain);
       gain.connect(this.musicBus);
       osc.start(t);
       osc.stop(t + 0.18);
     }
-    if ((stepInBar === 4 || stepInBar === 12) && this.noiseBuffer) {
+    if (!this._musicInMenu && (stepInBar === 4 || stepInBar === 12) && this.noiseBuffer) {
       // Bacalhau (baqueta seca)
       const src = this.ctx.createBufferSource();
       src.buffer = this.noiseBuffer;
       const bp = this.ctx.createBiquadFilter();
       bp.type = 'bandpass';
-      bp.frequency.setValueAtTime(980, t);
+      bp.frequency.setValueAtTime(980 + this._musicWarmBiome * -120, t);
       bp.Q.setValueAtTime(2.5, t);
       const gain = this.ctx.createGain();
       gain.gain.setValueAtTime(0.0001, t);
-      gain.gain.linearRampToValueAtTime(0.11, t + 0.004);
+      gain.gain.linearRampToValueAtTime(0.08 + intensity * 0.055, t + 0.004);
       gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.055);
       src.connect(bp);
       bp.connect(gain);
@@ -226,8 +522,8 @@ export class SoundFX {
       src.stop(t + 0.065);
     }
 
-    // 2. Triângulo nordestino (aberto nos contratempos 2, 6, 10, 14; fechado nos pares)
-    if (stepInBar % 2 === 0) {
+    // 2. Camada percussiva: Triângulo nordestino (mais presente conforme a intensidade)
+    if (!this._musicInMenu && stepInBar % 2 === 0) {
       const open = stepInBar % 4 === 2;
       const oscA = this.ctx.createOscillator();
       const oscB = this.ctx.createOscillator();
@@ -243,8 +539,9 @@ export class SoundFX {
       hp.frequency.setValueAtTime(3200, t);
 
       const dur = open ? 0.11 : 0.04;
+      const triScale = 0.65 + intensity * 0.55;
       gain.gain.setValueAtTime(0.0001, t);
-      gain.gain.linearRampToValueAtTime(open ? 0.055 : 0.028, t + 0.003);
+      gain.gain.linearRampToValueAtTime((open ? 0.052 : 0.026) * triScale, t + 0.003);
       gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
 
       oscA.connect(hp);
@@ -257,7 +554,7 @@ export class SoundFX {
       oscB.stop(t + dur + 0.01);
     }
 
-    // 3. Baixo da sanfona
+    // 3. Baixo da sanfona (acentuado quando há perigo próximo)
     const bassFreq = BAIAO_BASS[step];
     if (bassFreq > 0) {
       const osc = this.ctx.createOscillator();
@@ -266,9 +563,9 @@ export class SoundFX {
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(bassFreq * 2, t);
       lp.type = 'lowpass';
-      lp.frequency.setValueAtTime(420, t);
+      lp.frequency.setValueAtTime(420 + this._musicDanger * 160, t);
       gain.gain.setValueAtTime(0.0001, t);
-      gain.gain.linearRampToValueAtTime(0.16, t + 0.015);
+      gain.gain.linearRampToValueAtTime(0.15 + this._musicDanger * 0.04, t + 0.015);
       gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
       osc.connect(lp);
       lp.connect(gain);
@@ -277,7 +574,7 @@ export class SoundFX {
       osc.stop(t + 0.24);
     }
 
-    // 4. Melodia suave de sanfona (dupla palheta desafinada + filtro quente)
+    // 4. Melodia suave de sanfona + harmonia festiva em alta intensidade (Turbo/Carroça/Dendê)
     const melFreq = BAIAO_MELODY[step];
     if (melFreq > 0) {
       const osc1 = this.ctx.createOscillator();
@@ -287,16 +584,17 @@ export class SoundFX {
       osc1.type = 'triangle';
       osc2.type = 'sawtooth';
       osc1.frequency.setValueAtTime(melFreq, t);
-      osc2.frequency.setValueAtTime(melFreq * 1.003, t); // leve batimento característico da sanfona
+      osc2.frequency.setValueAtTime(melFreq * (1.003 + this._musicWarmBiome * 0.0012), t);
 
       lp.type = 'lowpass';
-      lp.frequency.setValueAtTime(1250, t);
+      lp.frequency.setValueAtTime(1180 + intensity * 420 - this._musicWarmBiome * 140, t);
       lp.Q.setValueAtTime(0.8, t);
 
       const dur = 0.20;
+      const melVol = this._musicInMenu ? 0.055 : 0.075 + intensity * 0.025;
       gain.gain.setValueAtTime(0.0001, t);
-      gain.gain.linearRampToValueAtTime(0.085, t + 0.018);
-      gain.gain.setValueAtTime(0.072, t + dur * 0.65);
+      gain.gain.linearRampToValueAtTime(melVol, t + 0.018);
+      gain.gain.setValueAtTime(melVol * 0.85, t + dur * 0.65);
       gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
 
       osc1.connect(lp);
@@ -307,6 +605,23 @@ export class SoundFX {
       osc2.start(t);
       osc1.stop(t + dur + 0.02);
       osc2.stop(t + dur + 0.02);
+
+      // Camada harmônica extra de terça acima nos momentos de alta intensidade
+      if (!this._musicInMenu && intensity >= 0.55) {
+        const harmOsc = this.ctx.createOscillator();
+        const harmGain = this.ctx.createGain();
+        harmOsc.type = 'triangle';
+        harmOsc.frequency.setValueAtTime(melFreq * 1.25, t);
+        const harmVol = Math.min(0.045, (intensity - 0.45) * 0.075);
+        harmGain.gain.setValueAtTime(0.0001, t);
+        harmGain.gain.linearRampToValueAtTime(harmVol, t + 0.02);
+        harmGain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        harmOsc.connect(lp);
+        harmOsc.connect(harmGain);
+        harmGain.connect(this.musicBus);
+        harmOsc.start(t);
+        harmOsc.stop(t + dur + 0.02);
+      }
     }
   }
 
@@ -320,7 +635,7 @@ export class SoundFX {
     return buffer;
   }
 
-  _playNoise({ startOffset = 0, duration = 0.2, filterType = 'bandpass', freqStart = 900, freqEnd = 400, q = 1.2, volume = 0.12 }) {
+  _playNoise({ startOffset = 0, duration = 0.2, filterType = 'bandpass', freqStart = 900, freqEnd = 400, q = 1.2, volume = 0.12, destination = null }) {
     const ctx = this._ensureContext();
     if (!ctx || !this.noiseBuffer) return;
 
@@ -341,14 +656,15 @@ export class SoundFX {
 
     src.connect(filter);
     filter.connect(gain);
-    gain.connect(this.master);
+    gain.connect(destination || this.sfxBus || this.master);
     src.start(t);
     src.stop(t + duration + 0.02);
   }
 
   playCoin(tier = 'gold') {
-    const ctx = this._ensureContext();
-    if (!ctx) return;
+    const voiceOut = this._acquireVoice('coin', AUDIO_PRIORITY.NORMAL, 0.42, 'sfx');
+    if (!voiceOut) return;
+    const ctx = this.ctx;
 
     const now = performance.now();
     if (now - this._lastCoinAt < 850) {
@@ -358,23 +674,24 @@ export class SoundFX {
     }
     this._lastCoinAt = now;
 
-    const pitchScale = 1 + this._coinComboCount * 0.032;
+    const v = this._vary('coin', { pitchCents: 16, gainDb: 0.6, filterSpread: 0.05 });
+    const pitchScale = (1 + this._coinComboCount * 0.032) * v.pitchMult;
     const t = ctx.currentTime;
 
     // Clássico "blim-plim!" metálico brilhante + 3ª nota cristalina para moedas coloridas (safira/esmeralda/ametista/rubi)
     const notes = [
-      { freq: 987.77 * pitchScale, offset: 0.0, dur: 0.085, vol: 0.14 },
-      { freq: 1318.51 * pitchScale, offset: 0.055, dur: 0.24, vol: 0.16 },
+      { freq: 987.77 * pitchScale, offset: 0.0, dur: 0.085, vol: 0.14 * v.gainMult },
+      { freq: 1318.51 * pitchScale, offset: 0.055, dur: 0.24, vol: 0.16 * v.gainMult },
     ];
     if (tier === 'blue') {
-      notes.push({ freq: 1567.98 * pitchScale, offset: 0.105, dur: 0.26, vol: 0.14 });
+      notes.push({ freq: 1567.98 * pitchScale, offset: 0.105, dur: 0.26, vol: 0.14 * v.gainMult });
     } else if (tier === 'green') {
-      notes.push({ freq: 1760.0 * pitchScale, offset: 0.105, dur: 0.28, vol: 0.15 });
+      notes.push({ freq: 1760.0 * pitchScale, offset: 0.105, dur: 0.28, vol: 0.15 * v.gainMult });
     } else if (tier === 'purple') {
-      notes.push({ freq: 1975.53 * pitchScale, offset: 0.105, dur: 0.30, vol: 0.16 });
+      notes.push({ freq: 1975.53 * pitchScale, offset: 0.105, dur: 0.30, vol: 0.16 * v.gainMult });
     } else if (tier === 'red') {
-      notes.push({ freq: 2093.0 * pitchScale, offset: 0.10, dur: 0.34, vol: 0.17 });
-      notes.push({ freq: 2637.02 * pitchScale, offset: 0.16, dur: 0.30, vol: 0.13 });
+      notes.push({ freq: 2093.0 * pitchScale, offset: 0.10, dur: 0.34, vol: 0.17 * v.gainMult });
+      notes.push({ freq: 2637.02 * pitchScale, offset: 0.16, dur: 0.30, vol: 0.13 * v.gainMult });
     }
 
     for (const n of notes) {
@@ -400,8 +717,8 @@ export class SoundFX {
 
       oscMain.connect(gain);
       oscHarm.connect(harmGain);
-      gain.connect(this.master);
-      harmGain.connect(this.master);
+      gain.connect(voiceOut);
+      harmGain.connect(voiceOut);
 
       oscMain.start(start);
       oscHarm.start(start);
@@ -411,82 +728,107 @@ export class SoundFX {
   }
 
   playJump() {
-    const ctx = this._ensureContext();
-    if (!ctx) return;
+    const voiceOut = this._acquireVoice('jump', AUDIO_PRIORITY.NORMAL, 0.22, 'sfx');
+    if (!voiceOut) return;
+    const ctx = this.ctx;
+    const v = this._vary('jump', { pitchCents: 65, gainDb: 1.0, filterSpread: 0.10 });
     const t = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(210, t);
-    osc.frequency.exponentialRampToValueAtTime(510, t + 0.13);
-    gain.gain.setValueAtTime(0.001, t);
-    gain.gain.linearRampToValueAtTime(0.13, t + 0.015);
+    osc.frequency.setValueAtTime(210 * v.pitchMult, t);
+    osc.frequency.exponentialRampToValueAtTime(510 * v.pitchMult, t + 0.13);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(0.13 * v.gainMult, t + 0.015);
     gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
     osc.connect(gain);
-    gain.connect(this.master);
+    gain.connect(voiceOut);
     osc.start(t);
     osc.stop(t + 0.18);
 
-    this._playNoise({ duration: 0.10, filterType: 'highpass', freqStart: 1200, freqEnd: 2400, volume: 0.035 });
+    this._playNoise({
+      duration: 0.10,
+      filterType: 'highpass',
+      freqStart: 1200 * v.filterMult,
+      freqEnd: 2400 * v.filterMult,
+      volume: 0.035 * v.gainMult,
+      destination: voiceOut,
+    });
   }
 
-  playLand() {
-    const ctx = this._ensureContext();
-    if (!ctx) return;
+  playLand(impactStrength = 1.0) {
+    const voiceOut = this._acquireVoice('land', AUDIO_PRIORITY.NORMAL, 0.14, 'sfx');
+    if (!voiceOut) return;
+    const ctx = this.ctx;
+    const k = Math.max(0.6, Math.min(1.35, Number(impactStrength) || 1.0));
+    const v = this._vary('land', { pitchCents: 80, gainDb: 1.2, filterSpread: 0.12 });
     const t = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(115, t);
-    osc.frequency.exponentialRampToValueAtTime(48, t + 0.07);
-    gain.gain.setValueAtTime(0.10, t);
+    osc.frequency.setValueAtTime((115 + (k - 1) * 18) * v.pitchMult, t);
+    osc.frequency.exponentialRampToValueAtTime(48 * v.pitchMult, t + 0.07);
+    gain.gain.setValueAtTime(0.10 * k * v.gainMult, t);
     gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.08);
     osc.connect(gain);
-    gain.connect(this.master);
+    gain.connect(voiceOut);
     osc.start(t);
     osc.stop(t + 0.09);
 
-    this._playNoise({ duration: 0.08, filterType: 'bandpass', freqStart: 520, freqEnd: 240, volume: 0.06 });
+    this._playNoise({
+      duration: 0.08,
+      filterType: 'bandpass',
+      freqStart: 520 * v.filterMult,
+      freqEnd: 240 * v.filterMult,
+      volume: 0.06 * k * v.gainMult,
+      destination: voiceOut,
+    });
   }
 
   playSlide() {
-    const ctx = this._ensureContext();
-    if (!ctx) return;
+    const voiceOut = this._acquireVoice('slide', AUDIO_PRIORITY.NORMAL, 0.36, 'sfx');
+    if (!voiceOut) return;
+    const ctx = this.ctx;
+    const v = this._vary('slide', { pitchCents: 75, gainDb: 1.0, filterSpread: 0.12 });
     const t = ctx.currentTime;
 
     // Derrapagem realista na terra batida + vulto do vento
     this._playNoise({
       duration: 0.34,
       filterType: 'bandpass',
-      freqStart: 1350,
-      freqEnd: 340,
+      freqStart: 1350 * v.filterMult,
+      freqEnd: 340 * v.filterMult,
       q: 0.9,
-      volume: 0.16,
+      volume: 0.16 * v.gainMult,
+      destination: voiceOut,
     });
 
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(290, t);
-    osc.frequency.exponentialRampToValueAtTime(95, t + 0.22);
-    gain.gain.setValueAtTime(0.09, t);
+    osc.frequency.setValueAtTime(290 * v.pitchMult, t);
+    osc.frequency.exponentialRampToValueAtTime(95 * v.pitchMult, t + 0.22);
+    gain.gain.setValueAtTime(0.09 * v.gainMult, t);
     gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
     osc.connect(gain);
-    gain.connect(this.master);
+    gain.connect(voiceOut);
     osc.start(t);
     osc.stop(t + 0.25);
   }
 
   playNearMiss() {
-    const ctx = this._ensureContext();
-    if (!ctx) return;
+    const voiceOut = this._acquireVoice('near_miss', AUDIO_PRIORITY.HIGH, 0.26, 'sfx');
+    if (!voiceOut) return;
+    const ctx = this.ctx;
+    const v = this._vary('near_miss', { pitchCents: 55, gainDb: 0.9, filterSpread: 0.10 });
     this._playNoise({
       duration: 0.18,
       filterType: 'bandpass',
-      freqStart: 550,
-      freqEnd: 2100,
+      freqStart: 550 * v.filterMult,
+      freqEnd: 2100 * v.filterMult,
       q: 1.5,
-      volume: 0.10,
+      volume: 0.10 * v.gainMult,
+      destination: voiceOut,
     });
 
     // Chime curto de recompensa (+5 moedas)
@@ -496,20 +838,18 @@ export class SoundFX {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, s);
+      osc.frequency.setValueAtTime(freq * v.pitchMult, s);
       gain.gain.setValueAtTime(0.0001, s);
-      gain.gain.linearRampToValueAtTime(0.09, s + 0.008);
+      gain.gain.linearRampToValueAtTime(0.09 * v.gainMult, s + 0.008);
       gain.gain.exponentialRampToValueAtTime(0.0001, s + 0.12);
       osc.connect(gain);
-      gain.connect(this.master);
+      gain.connect(voiceOut);
       osc.start(s);
       osc.stop(s + 0.14);
     });
   }
 
   playPowerup(type = 'shield') {
-    const ctx = this._ensureContext();
-    if (!ctx) return;
     if (type === 'milk') return this.playMilkDrink();
     if (type === 'mount') return this.playMountRide();
     if (type === 'cart') return this.playCartLegendary();
@@ -518,7 +858,10 @@ export class SoundFX {
     if (type === 'water') return this.playWaterDrink();
     if (type === 'doubleJump') return this.playRocketBoost(true);
 
-    this.duckMusic(0.40, 0.38);
+    const voiceOut = this._acquireVoice(`powerup_${type}`, AUDIO_PRIORITY.HIGH, 0.48, 'sfx');
+    if (!voiceOut) return;
+    const ctx = this.ctx;
+    this.duckMusicDb(-7.5, 0.40);
     const t = ctx.currentTime;
     const chords = {
       shield: [587.33, 739.99, 880.00, 1174.66],
@@ -536,16 +879,17 @@ export class SoundFX {
       gain.gain.linearRampToValueAtTime(0.14, s + 0.008);
       gain.gain.exponentialRampToValueAtTime(0.0001, s + 0.22);
       osc.connect(gain);
-      gain.connect(this.master);
+      gain.connect(voiceOut);
       osc.start(s);
       osc.stop(s + 0.24);
     });
   }
 
   playMilkDrink() {
-    const ctx = this._ensureContext();
-    if (!ctx) return;
-    this.duckMusic(0.42, 0.36);
+    const voiceOut = this._acquireVoice('milk', AUDIO_PRIORITY.HIGH, 0.56, 'sfx');
+    if (!voiceOut) return;
+    const ctx = this.ctx;
+    this.duckMusicDb(-7.5, 0.42);
     const t = ctx.currentTime;
     // Dois goles refrescantes seguidos de acorde firme de força
     [0, 0.095].forEach((off) => {
@@ -559,7 +903,7 @@ export class SoundFX {
       gain.gain.linearRampToValueAtTime(0.14, s + 0.012);
       gain.gain.exponentialRampToValueAtTime(0.0001, s + 0.085);
       osc.connect(gain);
-      gain.connect(this.master);
+      gain.connect(voiceOut);
       osc.start(s);
       osc.stop(s + 0.095);
     });
@@ -573,16 +917,17 @@ export class SoundFX {
       gain.gain.linearRampToValueAtTime(0.13, s + 0.01);
       gain.gain.exponentialRampToValueAtTime(0.0001, s + 0.28);
       osc.connect(gain);
-      gain.connect(this.master);
+      gain.connect(voiceOut);
       osc.start(s);
       osc.stop(s + 0.30);
     });
   }
 
   playMountRide() {
-    const ctx = this._ensureContext();
-    if (!ctx) return;
-    this.duckMusic(0.45, 0.35);
+    const voiceOut = this._acquireVoice('mount', AUDIO_PRIORITY.HIGH, 0.46, 'sfx');
+    if (!voiceOut) return;
+    const ctx = this.ctx;
+    this.duckMusicDb(-7.5, 0.45);
     const t = ctx.currentTime;
     // Relincho alegre de cavalinho/jumentinho + 3 batidas rápidas de casco
     const osc = ctx.createOscillator();
@@ -606,43 +951,46 @@ export class SoundFX {
     gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.36);
     osc.connect(filter);
     filter.connect(gain);
-    gain.connect(this.master);
+    gain.connect(voiceOut);
     osc.start(t);
     vib.start(t);
     osc.stop(t + 0.38);
     vib.stop(t + 0.38);
 
     [0.14, 0.24, 0.33].forEach((off) => {
-      this._playNoise({ startOffset: off, duration: 0.045, filterType: 'bandpass', freqStart: 780, freqEnd: 320, q: 2.2, volume: 0.11 });
+      this._playNoise({ startOffset: off, duration: 0.045, filterType: 'bandpass', freqStart: 780, freqEnd: 320, q: 2.2, volume: 0.11, destination: voiceOut });
     });
   }
 
   playFruitEat() {
-    const ctx = this._ensureContext();
-    if (!ctx) return;
+    const voiceOut = this._acquireVoice('fruit', AUDIO_PRIORITY.NORMAL, 0.28, 'sfx');
+    if (!voiceOut) return;
+    const ctx = this.ctx;
+    const v = this._vary('fruit', { pitchCents: 45, gainDb: 0.8 });
     const t = ctx.currentTime;
     // Mordida crocante + 2 notas doces
-    this._playNoise({ duration: 0.06, filterType: 'highpass', freqStart: 1600, freqEnd: 900, q: 1.0, volume: 0.09 });
+    this._playNoise({ duration: 0.06, filterType: 'highpass', freqStart: 1600 * v.filterMult, freqEnd: 900 * v.filterMult, q: 1.0, volume: 0.09 * v.gainMult, destination: voiceOut });
     [783.99, 1046.50].forEach((freq, i) => {
       const s = t + 0.04 + i * 0.055;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, s);
+      osc.frequency.setValueAtTime(freq * v.pitchMult, s);
       gain.gain.setValueAtTime(0.0001, s);
-      gain.gain.linearRampToValueAtTime(0.12, s + 0.006);
+      gain.gain.linearRampToValueAtTime(0.12 * v.gainMult, s + 0.006);
       gain.gain.exponentialRampToValueAtTime(0.0001, s + 0.16);
       osc.connect(gain);
-      gain.connect(this.master);
+      gain.connect(voiceOut);
       osc.start(s);
       osc.stop(s + 0.18);
     });
   }
 
   playWaterDrink() {
-    const ctx = this._ensureContext();
-    if (!ctx) return;
-    this.duckMusic(0.45, 0.35);
+    const voiceOut = this._acquireVoice('water', AUDIO_PRIORITY.HIGH, 0.50, 'sfx');
+    if (!voiceOut) return;
+    const ctx = this.ctx;
+    this.duckMusicDb(-7.5, 0.45);
     const t = ctx.currentTime;
     // Bolhas cristalinas ascendentes + acorde refrescante 2× Energia
     [420, 560, 740, 1110, 1480].forEach((freq, i) => {
@@ -656,45 +1004,50 @@ export class SoundFX {
       gain.gain.linearRampToValueAtTime(0.12, s + 0.01);
       gain.gain.exponentialRampToValueAtTime(0.0001, s + 0.22);
       osc.connect(gain);
-      gain.connect(this.master);
+      gain.connect(voiceOut);
       osc.start(s);
       osc.stop(s + 0.24);
     });
   }
 
   playRocketBoost(isPickup = false) {
-    const ctx = this._ensureContext();
-    if (!ctx) return;
+    const prio = isPickup ? AUDIO_PRIORITY.HIGH : AUDIO_PRIORITY.NORMAL;
+    const voiceOut = this._acquireVoice('rocket', prio, 0.28, 'sfx');
+    if (!voiceOut) return;
+    const ctx = this.ctx;
+    const v = this._vary('rocket', { pitchCents: 45, gainDb: 0.9 });
     const t = ctx.currentTime;
     // Propulsão limpa de foguete + brilho agudo
     this._playNoise({
       duration: isPickup ? 0.22 : 0.16,
       filterType: 'bandpass',
-      freqStart: 420,
-      freqEnd: 2400,
+      freqStart: 420 * v.filterMult,
+      freqEnd: 2400 * v.filterMult,
       q: 1.4,
-      volume: isPickup ? 0.11 : 0.13,
+      volume: (isPickup ? 0.11 : 0.13) * v.gainMult,
+      destination: voiceOut,
     });
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(isPickup ? 320 : 410, t);
-    osc.frequency.exponentialRampToValueAtTime(isPickup ? 980 : 1240, t + 0.18);
+    osc.frequency.setValueAtTime((isPickup ? 320 : 410) * v.pitchMult, t);
+    osc.frequency.exponentialRampToValueAtTime((isPickup ? 980 : 1240) * v.pitchMult, t + 0.18);
     gain.gain.setValueAtTime(0.0001, t);
-    gain.gain.linearRampToValueAtTime(0.09, t + 0.015);
+    gain.gain.linearRampToValueAtTime(0.09 * v.gainMult, t + 0.015);
     gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.20);
     osc.connect(gain);
-    gain.connect(this.master);
+    gain.connect(voiceOut);
     osc.start(t);
     osc.stop(t + 0.22);
   }
 
   playCartLegendary() {
-    const ctx = this._ensureContext();
-    if (!ctx) return;
+    const voiceOut = this._acquireVoice('cart_legendary', AUDIO_PRIORITY.CRITICAL, 0.78, 'sfx');
+    if (!voiceOut) return;
+    const ctx = this.ctx;
     // Relincho do cavalinho + fanfarra épica nordestina + estalo de madeira das rodas
     this.playMountRide();
-    this.duckMusic(0.75, 0.24);
+    this.duckMusicDb(-11, 0.55);
     const t = ctx.currentTime;
     [392.0, 493.88, 587.33, 783.99, 987.77].forEach((freq, i) => {
       const s = t + 0.08 + i * 0.065;
@@ -706,43 +1059,48 @@ export class SoundFX {
       gain.gain.linearRampToValueAtTime(i >= 3 ? 0.14 : 0.09, s + 0.012);
       gain.gain.exponentialRampToValueAtTime(0.0001, s + 0.36);
       osc.connect(gain);
-      gain.connect(this.master);
+      gain.connect(voiceOut);
       osc.start(s);
       osc.stop(s + 0.38);
     });
   }
 
   playCartSmash() {
-    const ctx = this._ensureContext();
-    if (!ctx) return;
+    const voiceOut = this._acquireVoice('cart_smash', AUDIO_PRIORITY.HIGH, 0.24, 'sfx');
+    if (!voiceOut) return;
+    const ctx = this.ctx;
+    const v = this._vary('cart_smash', { pitchCents: 75, gainDb: 1.0, filterSpread: 0.12 });
+    this.duckMusicDb(-5.5, 0.22);
     const t = ctx.currentTime;
     // Impacto pesado de madeira/pedra quebrando ao passar com a carroça
     this._playNoise({
       duration: 0.18,
       filterType: 'bandpass',
-      freqStart: 640,
-      freqEnd: 160,
+      freqStart: 640 * v.filterMult,
+      freqEnd: 160 * v.filterMult,
       q: 1.1,
-      volume: 0.19,
+      volume: 0.19 * v.gainMult,
+      destination: voiceOut,
     });
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(165, t);
-    osc.frequency.exponentialRampToValueAtTime(48, t + 0.16);
+    osc.frequency.setValueAtTime(165 * v.pitchMult, t);
+    osc.frequency.exponentialRampToValueAtTime(48 * v.pitchMult, t + 0.16);
     gain.gain.setValueAtTime(0.0001, t);
-    gain.gain.linearRampToValueAtTime(0.22, t + 0.008);
+    gain.gain.linearRampToValueAtTime(0.22 * v.gainMult, t + 0.008);
     gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
     osc.connect(gain);
-    gain.connect(this.master);
+    gain.connect(voiceOut);
     osc.start(t);
     osc.stop(t + 0.20);
   }
 
   playDendeRare() {
-    const ctx = this._ensureContext();
-    if (!ctx) return;
-    this.duckMusic(0.65, 0.26);
+    const voiceOut = this._acquireVoice('dende_rare', AUDIO_PRIORITY.CRITICAL, 0.68, 'sfx');
+    if (!voiceOut) return;
+    const ctx = this.ctx;
+    this.duckMusicDb(-11, 0.55);
     const t = ctx.currentTime;
     // Fanfarra épica brilhante em Ré Mixolídio para o item RARO Azeite de Dendê!
     const notes = [587.33, 739.99, 880.00, 1046.50, 1174.66, 1479.98];
@@ -760,7 +1118,7 @@ export class SoundFX {
       gain.gain.exponentialRampToValueAtTime(0.0001, s + 0.34);
       oscA.connect(gain);
       oscB.connect(gain);
-      gain.connect(this.master);
+      gain.connect(voiceOut);
       oscA.start(s);
       oscB.start(s);
       oscA.stop(s + 0.36);
@@ -769,29 +1127,33 @@ export class SoundFX {
   }
 
   playObstacleSmash() {
-    const ctx = this._ensureContext();
-    if (!ctx) return;
+    const voiceOut = this._acquireVoice('obstacle_smash', AUDIO_PRIORITY.HIGH, 0.24, 'sfx');
+    if (!voiceOut) return;
+    const ctx = this.ctx;
+    const v = this._vary('obstacle_smash', { pitchCents: 70, gainDb: 1.0, filterSpread: 0.12 });
+    this.duckMusicDb(-5.5, 0.22);
     const t = ctx.currentTime;
     // Impacto pesado + arremesso vitorioso da barreira quebrada no peito!
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(195, t);
-    osc.frequency.exponentialRampToValueAtTime(58, t + 0.17);
-    gain.gain.setValueAtTime(0.22, t);
+    osc.frequency.setValueAtTime(195 * v.pitchMult, t);
+    osc.frequency.exponentialRampToValueAtTime(58 * v.pitchMult, t + 0.17);
+    gain.gain.setValueAtTime(0.22 * v.gainMult, t);
     gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.19);
     osc.connect(gain);
-    gain.connect(this.master);
+    gain.connect(voiceOut);
     osc.start(t);
     osc.stop(t + 0.21);
 
-    this._playNoise({ duration: 0.14, filterType: 'bandpass', freqStart: 1300, freqEnd: 380, q: 1.1, volume: 0.15 });
+    this._playNoise({ duration: 0.14, filterType: 'bandpass', freqStart: 1300 * v.filterMult, freqEnd: 380 * v.filterMult, q: 1.1, volume: 0.15 * v.gainMult, destination: voiceOut });
   }
 
   playLevelUp() {
-    const ctx = this._ensureContext();
-    if (!ctx) return;
-    this.duckMusic(0.55, 0.30);
+    const voiceOut = this._acquireVoice('level_up', AUDIO_PRIORITY.CRITICAL, 0.62, 'sfx');
+    if (!voiceOut) return;
+    const ctx = this.ctx;
+    this.duckMusicDb(-10, 0.55);
     const t = ctx.currentTime;
     [587.33, 739.99, 880.00, 1174.66].forEach((freq, i) => {
       const s = t + i * 0.075;
@@ -803,16 +1165,17 @@ export class SoundFX {
       gain.gain.linearRampToValueAtTime(0.15, s + 0.01);
       gain.gain.exponentialRampToValueAtTime(0.0001, s + 0.28);
       osc.connect(gain);
-      gain.connect(this.master);
+      gain.connect(voiceOut);
       osc.start(s);
       osc.stop(s + 0.30);
     });
   }
 
   playShieldBreak() {
-    const ctx = this._ensureContext();
-    if (!ctx) return;
-    this.duckMusic(0.55, 0.25);
+    const voiceOut = this._acquireVoice('shield_break', AUDIO_PRIORITY.CRITICAL, 0.45, 'sfx');
+    if (!voiceOut) return;
+    const ctx = this.ctx;
+    this.duckMusicDb(-11, 0.55);
     const t = ctx.currentTime;
 
     // Estouro protetor com queda de pitch + brilho metálico
@@ -824,17 +1187,18 @@ export class SoundFX {
     gain.gain.setValueAtTime(0.20, t);
     gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
     osc.connect(gain);
-    gain.connect(this.master);
+    gain.connect(voiceOut);
     osc.start(t);
     osc.stop(t + 0.30);
 
-    this._playNoise({ duration: 0.24, filterType: 'bandpass', freqStart: 1800, freqEnd: 420, q: 1.0, volume: 0.14 });
+    this._playNoise({ duration: 0.24, filterType: 'bandpass', freqStart: 1800, freqEnd: 420, q: 1.0, volume: 0.14, destination: voiceOut });
   }
 
   playMilestone() {
-    const ctx = this._ensureContext();
-    if (!ctx) return;
-    this.duckMusic(0.45, 0.35);
+    const voiceOut = this._acquireVoice('milestone', AUDIO_PRIORITY.HIGH, 0.40, 'sfx');
+    if (!voiceOut) return;
+    const ctx = this.ctx;
+    this.duckMusicDb(-7.5, 0.40);
     const t = ctx.currentTime;
     // Som de sino/chocalho firme indicando aumento de ritmo a cada 500m
     [659.25, 987.77].forEach((freq, i) => {
@@ -843,20 +1207,21 @@ export class SoundFX {
       const gain = ctx.createGain();
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(freq, start);
-      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.setValueAtTime(0.0001, start);
       gain.gain.linearRampToValueAtTime(0.11, start + 0.01);
       gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.22);
       osc.connect(gain);
-      gain.connect(this.master);
+      gain.connect(voiceOut);
       osc.start(start);
       osc.stop(start + 0.24);
     });
   }
 
   playHit() {
-    const ctx = this._ensureContext();
-    if (!ctx) return;
-    this.duckMusic(0.65, 0.18);
+    const voiceOut = this._acquireVoice('hit', AUDIO_PRIORITY.CRITICAL, 0.55, 'sfx');
+    if (!voiceOut) return;
+    const ctx = this.ctx;
+    this.duckMusicDb(-14, 0.65);
     const t = ctx.currentTime;
 
     const osc = ctx.createOscillator();
@@ -875,11 +1240,11 @@ export class SoundFX {
 
     osc.connect(filter);
     filter.connect(gain);
-    gain.connect(this.master);
+    gain.connect(voiceOut);
     osc.start(t);
     osc.stop(t + 0.32);
 
-    this._playNoise({ duration: 0.22, filterType: 'lowpass', freqStart: 780, freqEnd: 180, volume: 0.14 });
+    this._playNoise({ duration: 0.22, filterType: 'lowpass', freqStart: 780, freqEnd: 180, volume: 0.14, destination: voiceOut });
   }
 
   playAnimalCollision(obsType) {
@@ -921,31 +1286,36 @@ export class SoundFX {
     }
 
     if (obsType === 'carcara_swoop') {
+      const voiceOut = this._acquireVoice('carcara_hit', AUDIO_PRIORITY.HIGH, 0.28, 'sfx');
+      if (!voiceOut) return;
+      const v = this._vary('carcara_hit', { pitchCents: 65, gainDb: 1.0, filterSpread: 0.10 });
       // Carcará solta pio agudo de ataque com bater forte de asas
-      this._playNoise({ duration: 0.22, filterType: 'bandpass', freqStart: 950, freqEnd: 420, q: 1.2, volume: 0.16 });
+      this._playNoise({ duration: 0.22, filterType: 'bandpass', freqStart: 950 * v.filterMult, freqEnd: 420 * v.filterMult, q: 1.2, volume: 0.16 * v.gainMult, destination: voiceOut });
       const osc = ctx.createOscillator();
       const filter = ctx.createBiquadFilter();
       const gain = ctx.createGain();
       osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(1920, t);
-      osc.frequency.exponentialRampToValueAtTime(1020, t + 0.22);
+      osc.frequency.setValueAtTime(1920 * v.pitchMult, t);
+      osc.frequency.exponentialRampToValueAtTime(1020 * v.pitchMult, t + 0.22);
       filter.type = 'bandpass';
       filter.Q.setValueAtTime(2.8, t);
-      filter.frequency.setValueAtTime(1600, t);
+      filter.frequency.setValueAtTime(1600 * v.filterMult, t);
       gain.gain.setValueAtTime(0.0001, t);
-      gain.gain.linearRampToValueAtTime(0.15, t + 0.02);
+      gain.gain.linearRampToValueAtTime(0.15 * v.gainMult, t + 0.02);
       gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
       osc.connect(filter);
       filter.connect(gain);
-      gain.connect(this.master);
+      gain.connect(voiceOut);
       osc.start(t);
       osc.stop(t + 0.25);
     }
   }
 
   playCowBell() {
-    const ctx = this._ensureContext();
-    if (!ctx) return;
+    const voiceOut = this._acquireVoice('cow_bell', AUDIO_PRIORITY.AMBIENT, 0.32, 'ambience');
+    if (!voiceOut) return;
+    const ctx = this.ctx;
+    const v = this._vary('cow_bell', { pitchCents: 40, gainDb: 0.8 });
     const t = ctx.currentTime;
     // Chocalho rústico de ferro/latão pendurado no pescoço da vaca
     [680, 1020].forEach((freq, i) => {
@@ -956,18 +1326,18 @@ export class SoundFX {
       const gain = ctx.createGain();
 
       osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, start);
-      oscMod.frequency.setValueAtTime(freq * 1.41, start);
+      osc.frequency.setValueAtTime(freq * v.pitchMult, start);
+      oscMod.frequency.setValueAtTime(freq * 1.41 * v.pitchMult, start);
       modGain.gain.setValueAtTime(140, start);
       oscMod.connect(modGain);
       modGain.connect(osc.frequency);
 
       gain.gain.setValueAtTime(0.0001, start);
-      gain.gain.linearRampToValueAtTime(0.16, start + 0.005);
+      gain.gain.linearRampToValueAtTime(0.16 * v.gainMult, start + 0.005);
       gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.22);
 
       osc.connect(gain);
-      gain.connect(this.master);
+      gain.connect(voiceOut);
       osc.start(start);
       oscMod.start(start);
       osc.stop(start + 0.23);
@@ -979,12 +1349,13 @@ export class SoundFX {
     const now = performance.now();
     const cooldown = startled ? 650 : 1200;
     if (!force && now - this._lastCowAt < cooldown) return;
-    const ctx = this._ensureContext();
-    if (!ctx) return;
+    const prio = startled ? AUDIO_PRIORITY.HIGH : AUDIO_PRIORITY.AMBIENT;
+    const voiceOut = this._acquireVoice('cow_moo', prio, startled ? 0.90 : 1.10, startled ? 'sfx' : 'ambience');
+    if (!voiceOut) return;
+    const ctx = this.ctx;
     this._lastCowAt = now;
-    this.duckMusic(0.38, 0.72);
-
     if (startled) {
+      this.duckMusicDb(-3.5, 0.35);
       this.playCowBell();
     }
 
@@ -1038,8 +1409,8 @@ export class SoundFX {
     mainOsc.connect(chestFormant);
     chestFormant.connect(mainGain);
     subOsc.connect(subGain);
-    mainGain.connect(this.master);
-    subGain.connect(this.master);
+    mainGain.connect(voiceOut);
+    subGain.connect(voiceOut);
 
     mainOsc.start(t);
     subOsc.start(t);
@@ -1051,10 +1422,14 @@ export class SoundFX {
     const now = performance.now();
     const cooldown = startled ? 600 : 1100;
     if (!force && now - this._lastGoatAt < cooldown) return;
-    const ctx = this._ensureContext();
-    if (!ctx) return;
+    const prio = startled ? AUDIO_PRIORITY.HIGH : AUDIO_PRIORITY.AMBIENT;
+    const voiceOut = this._acquireVoice('goat_bleat', prio, startled ? 0.55 : 0.65, startled ? 'sfx' : 'ambience');
+    if (!voiceOut) return;
+    const ctx = this.ctx;
     this._lastGoatAt = now;
-    this.duckMusic(0.40, 0.50);
+    if (startled) {
+      this.duckMusicDb(-5.0, 0.35);
+    }
 
     // BERRADO NASAL E GAGUEJADO DO BODE ("MÉ-É-É-É!") com pulso rápido de amplitude (staccato!)
     const t = ctx.currentTime;
@@ -1110,7 +1485,7 @@ export class SoundFX {
     nasalHi.connect(mix);
     mix.connect(gate);
     gate.connect(env);
-    env.connect(this.master);
+    env.connect(voiceOut);
 
     oscA.start(t);
     oscB.start(t);
@@ -1123,8 +1498,8 @@ export class SoundFX {
   playBirdFlush() {
     const now = performance.now();
     if (now - this._lastBirdAt < 1200) return;
-    const ctx = this._ensureContext();
-    if (!ctx) return;
+    const voiceOut = this._acquireVoice('bird_flush', AUDIO_PRIORITY.AMBIENT, 0.38, 'ambience');
+    if (!voiceOut) return;
     this._lastBirdAt = now;
 
     // Bater rápido de asas de pombas asa-branca levantando voo na beira da pista
@@ -1137,6 +1512,7 @@ export class SoundFX {
         freqEnd: 340,
         q: 1.4,
         volume: 0.065 * (1 - i * 0.15),
+        destination: voiceOut,
       });
     }
   }
@@ -1145,10 +1521,14 @@ export class SoundFX {
     const now = performance.now();
     const cooldown = startled ? 650 : 900;
     if (!force && now - this._lastDonkeyAt < cooldown) return false;
-    const ctx = this._ensureContext();
-    if (!ctx) return false;
+    const prio = startled ? AUDIO_PRIORITY.HIGH : AUDIO_PRIORITY.AMBIENT;
+    const voiceOut = this._acquireVoice('donkey_bray', prio, 0.95, startled ? 'sfx' : 'ambience');
+    if (!voiceOut) return false;
+    const ctx = this.ctx;
     this._lastDonkeyAt = now;
-    this.duckMusic(0.36, 0.78);
+    if (startled) {
+      this.duckMusicDb(-3.0, 0.32);
+    }
 
     // ZURRO DRAMÁTICO E BEM DISTINTO DO BURRO ("HIII... ÓÓÓ! HIII... ÓÓÓ!")
     // Salto extremo > 2 oitavas entre o guincho inspirado agudo + ar e o ronco grave!
@@ -1175,7 +1555,7 @@ export class SoundFX {
       gHi.gain.exponentialRampToValueAtTime(0.0001, cycleStart + 0.17);
       oscHi.connect(fHi);
       fHi.connect(gHi);
-      gHi.connect(this.master);
+      gHi.connect(voiceOut);
       oscHi.start(cycleStart);
       oscHi.stop(cycleStart + 0.18);
 
@@ -1188,6 +1568,7 @@ export class SoundFX {
         freqEnd: 1400,
         q: 2.0,
         volume: peakVol * 0.28,
+        destination: voiceOut,
       });
 
       // 2) Pausa curta respirada -> "ÓÓÓÓÓ!" (grave, rouco, descendente!)
@@ -1207,7 +1588,7 @@ export class SoundFX {
       gLo.gain.exponentialRampToValueAtTime(0.0001, oStart + 0.23);
       oscLo.connect(fLo);
       fLo.connect(gLo);
-      gLo.connect(this.master);
+      gLo.connect(voiceOut);
       oscLo.start(oStart);
       oscLo.stop(oStart + 0.24);
     }
@@ -1217,8 +1598,9 @@ export class SoundFX {
   playBirdCall(species = 'random') {
     const now = performance.now();
     if (now - this._lastBirdAt < 1300) return;
-    const ctx = this._ensureContext();
-    if (!ctx) return;
+    const voiceOut = this._acquireVoice('bird_call', AUDIO_PRIORITY.AMBIENT, 0.45, 'ambience');
+    if (!voiceOut) return;
+    const ctx = this.ctx;
     this._lastBirdAt = now;
 
     const chosen =
@@ -1245,7 +1627,7 @@ export class SoundFX {
         gain.gain.exponentialRampToValueAtTime(0.0001, s + 0.14);
         osc.connect(filter);
         filter.connect(gain);
-        gain.connect(this.master);
+        gain.connect(voiceOut);
         osc.start(s);
         osc.stop(s + 0.15);
       }
@@ -1270,7 +1652,7 @@ export class SoundFX {
         gain.gain.linearRampToValueAtTime(0.065, s + 0.012);
         gain.gain.exponentialRampToValueAtTime(0.0001, s + n.dur);
         osc.connect(gain);
-        gain.connect(this.master);
+        gain.connect(voiceOut);
         osc.start(s);
         osc.stop(s + n.dur + 0.02);
       }
@@ -1299,7 +1681,7 @@ export class SoundFX {
       gain.gain.linearRampToValueAtTime(0.055, s + 0.015);
       gain.gain.exponentialRampToValueAtTime(0.0001, s + n.dur);
       osc.connect(gain);
-      gain.connect(this.master);
+      gain.connect(voiceOut);
       osc.start(s);
       osc.stop(s + n.dur + 0.02);
     }
@@ -1309,11 +1691,12 @@ export class SoundFX {
     const now = performance.now();
     const cooldown = strong ? 1500 : 2200;
     if (now - this._lastAsaBrancaAt < cooldown) return false;
-    const ctx = this._ensureContext();
-    if (!ctx) return false;
+    const voiceOut = this._acquireVoice('asa_branca', AUDIO_PRIORITY.AMBIENT, 1.0, 'ambience');
+    if (!voiceOut) return false;
+    const ctx = this.ctx;
     this._lastAsaBrancaAt = now;
     if (strong) {
-      this.duckMusic(0.32, 0.95);
+      this.duckMusicDb(-1.5, 0.30);
     }
 
     // Canto característico forte e ressonante da Pomba Asa-Branca (Patagioenas picazuro):
@@ -1368,7 +1751,7 @@ export class SoundFX {
       oscMain.connect(filter);
       oscSub.connect(filter);
       filter.connect(gain);
-      gain.connect(this.master);
+      gain.connect(voiceOut);
 
       oscMain.start(s);
       oscSub.start(s);
@@ -1386,14 +1769,15 @@ export class SoundFX {
         freqEnd: 620,
         q: 2.2,
         volume: 0.045 * volScale,
+        destination: voiceOut,
       });
     }
     return true;
   }
 
   playAsaBrancaTakeoff() {
-    const ctx = this._ensureContext();
-    if (!ctx) return;
+    const voiceOut = this._acquireVoice('asa_branca_takeoff', AUDIO_PRIORITY.AMBIENT, 0.45, 'ambience');
+    if (!voiceOut) return;
 
     // Estalo forte e apressado das asas batendo ao levantar voo da travessa/porteira + canto forte
     this.playAsaBrancaCall(true);
@@ -1406,6 +1790,7 @@ export class SoundFX {
         freqEnd: 320,
         q: 1.35,
         volume: 0.145 * (1 - i * 0.13),
+        destination: voiceOut,
       });
     }
   }
@@ -1413,36 +1798,32 @@ export class SoundFX {
   playSnakeHiss(force = false) {
     const now = performance.now();
     if (!force && now - this._lastSnakeAt < 550) return;
-    const ctx = this._ensureContext();
-    if (!ctx) return;
+    const voiceOut = this._acquireVoice('snake_hiss', AUDIO_PRIORITY.NORMAL, 0.44, 'sfx');
+    if (!voiceOut) return;
     this._lastSnakeAt = now;
+    const ctx = this.ctx;
+    const v = this._vary('snake_hiss', { pitchCents: 55, gainDb: 1.0, filterSpread: 0.12 });
     const t = ctx.currentTime;
     const dur = 0.42;
-    const sampleCount = Math.floor(ctx.sampleRate * dur);
-    const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < sampleCount; i++) {
-      data[i] = Math.random() * 2 - 1;
-    }
 
     const src = ctx.createBufferSource();
-    src.buffer = buffer;
+    src.buffer = this.noiseBuffer;
 
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(3400, t);
-    filter.frequency.exponentialRampToValueAtTime(5200, t + 0.14);
-    filter.frequency.exponentialRampToValueAtTime(2400, t + dur);
+    filter.frequency.setValueAtTime(3400 * v.filterMult, t);
+    filter.frequency.exponentialRampToValueAtTime(5200 * v.filterMult, t + 0.14);
+    filter.frequency.exponentialRampToValueAtTime(2400 * v.filterMult, t + dur);
     filter.Q.setValueAtTime(3.2, t);
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, t);
-    gain.gain.linearRampToValueAtTime(0.18, t + 0.05);
+    gain.gain.linearRampToValueAtTime(0.18 * v.gainMult, t + 0.05);
     gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
 
     src.connect(filter);
     filter.connect(gain);
-    gain.connect(this.master);
+    gain.connect(voiceOut);
     src.start(t);
     src.stop(t + dur + 0.02);
 
@@ -1452,9 +1833,10 @@ export class SoundFX {
         startOffset: i * 0.048,
         duration: 0.024,
         filterType: 'highpass',
-        freqStart: 4800,
-        freqEnd: 3200,
-        volume: 0.055 * (1 - i * 0.10),
+        freqStart: 4800 * v.filterMult,
+        freqEnd: 3200 * v.filterMult,
+        volume: 0.055 * v.gainMult * (1 - i * 0.10),
+        destination: voiceOut,
       });
     }
   }
@@ -1462,23 +1844,25 @@ export class SoundFX {
   playWingWhoosh() {
     const now = performance.now();
     if (now - this._lastCarcaraAt < 500) return;
-    const ctx = this._ensureContext();
-    if (!ctx) return;
+    const voiceOut = this._acquireVoice('wing_whoosh', AUDIO_PRIORITY.AMBIENT, 0.30, 'ambience');
+    if (!voiceOut) return;
     this._lastCarcaraAt = now;
+    const v = this._vary('wing_whoosh', { pitchCents: 60, gainDb: 1.0, filterSpread: 0.12 });
     // Batida grave de vento das asas do Carcará passando rasante
-    this._playNoise({ duration: 0.24, filterType: 'bandpass', freqStart: 580, freqEnd: 210, q: 1.1, volume: 0.14 });
-    this._playNoise({ startOffset: 0.09, duration: 0.16, filterType: 'bandpass', freqStart: 880, freqEnd: 320, q: 1.3, volume: 0.09 });
+    this._playNoise({ duration: 0.24, filterType: 'bandpass', freqStart: 580 * v.filterMult, freqEnd: 210 * v.filterMult, q: 1.1, volume: 0.14 * v.gainMult, destination: voiceOut });
+    this._playNoise({ startOffset: 0.09, duration: 0.16, filterType: 'bandpass', freqStart: 880 * v.filterMult, freqEnd: 320 * v.filterMult, q: 1.3, volume: 0.09 * v.gainMult, destination: voiceOut });
   }
 
   playHorseHoof() {
     const now = performance.now();
     if (now - this._lastHoofAt < 230) return;
-    const ctx = this._ensureContext();
-    if (!ctx) return;
+    const voiceOut = this._acquireVoice('horse_hoof', AUDIO_PRIORITY.AMBIENT, 0.18, 'ambience');
+    if (!voiceOut) return;
     this._lastHoofAt = now;
+    const v = this._vary('horse_hoof', { pitchCents: 85, gainDb: 1.2, filterSpread: 0.14 });
     // Galope macio em terra batida (dois toques secos "poc-poc")
-    this._playNoise({ duration: 0.042, filterType: 'bandpass', freqStart: 420, freqEnd: 190, q: 1.8, volume: 0.075 });
-    this._playNoise({ startOffset: 0.095, duration: 0.042, filterType: 'bandpass', freqStart: 360, freqEnd: 165, q: 1.8, volume: 0.062 });
+    this._playNoise({ duration: 0.042, filterType: 'bandpass', freqStart: 420 * v.filterMult, freqEnd: 190 * v.filterMult, q: 1.8, volume: 0.075 * v.gainMult, destination: voiceOut });
+    this._playNoise({ startOffset: 0.095, duration: 0.042, filterType: 'bandpass', freqStart: 360 * v.filterMult, freqEnd: 165 * v.filterMult, q: 1.8, volume: 0.062 * v.gainMult, destination: voiceOut });
   }
 
   playHorseSnort() {
@@ -1508,11 +1892,13 @@ export class SoundFX {
   }
 
   playRattlesnake(startled = false, force = false) {
-    const ctx = this._ensureContext();
-    if (!ctx) return;
     const now = performance.now();
     const cooldown = force ? 220 : startled ? 520 : 950;
     if (!force && now - this._lastRattleAt < cooldown) return;
+    const prio = startled ? AUDIO_PRIORITY.HIGH : AUDIO_PRIORITY.AMBIENT;
+    const voiceOut = this._acquireVoice('rattlesnake', prio, startled ? 0.72 : 1.0, startled ? 'sfx' : 'ambience');
+    if (!voiceOut) return;
+    const ctx = this.ctx;
     this._lastRattleAt = now;
 
     if (!this.noiseBuffer) {
@@ -1525,7 +1911,9 @@ export class SoundFX {
 
     const t = ctx.currentTime;
     const dur = startled ? 0.68 : 0.96;
-    this.duckMusic(0.55, dur);
+    if (startled) {
+      this.duckMusicDb(-5.0, 0.35);
+    }
 
     // Som típico do guizo/chocalho da cascavel: rajada rápida de estalos secos (38-46 Hz) em 4800-6800 Hz
     const src = ctx.createBufferSource();
@@ -1553,7 +1941,7 @@ export class SoundFX {
 
     src.connect(hp);
     hp.connect(bus);
-    bus.connect(this.master);
+    bus.connect(voiceOut);
 
     src.start(t);
     src.stop(t + dur + 0.02);
@@ -1562,11 +1950,12 @@ export class SoundFX {
   }
 
   playSpiderHiss(startled = false, force = false) {
-    const ctx = this._ensureContext();
-    if (!ctx) return;
     const now = performance.now();
     const cooldown = force ? 220 : startled ? 520 : 950;
     if (!force && now - this._lastSpiderAt < cooldown) return;
+    const voiceOut = this._acquireVoice('spider_hiss', startled ? AUDIO_PRIORITY.HIGH : AUDIO_PRIORITY.NORMAL, 0.28, 'sfx');
+    if (!voiceOut) return;
+    const ctx = this.ctx;
     this._lastSpiderAt = now;
 
     // Estridulação áspera das quelíceras + sibilado rápido de bote da armadeira
@@ -1577,6 +1966,7 @@ export class SoundFX {
       freqEnd: startled ? 1400 : 1700,
       q: 2.2,
       volume: startled ? 0.22 : 0.14,
+      destination: voiceOut,
     });
 
     const t = ctx.currentTime;
@@ -1592,7 +1982,7 @@ export class SoundFX {
       gain.gain.linearRampToValueAtTime(startled ? 0.16 : 0.10, start + 0.005);
       gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.052);
       osc.connect(gain);
-      gain.connect(this.master);
+      gain.connect(voiceOut);
       osc.start(start);
       osc.stop(start + 0.06);
     });
@@ -1671,12 +2061,15 @@ export class SoundFX {
   }
 
   playScorpionClick(startled = false, force = false) {
-    const ctx = this._ensureContext();
-    if (!ctx) return;
     const now = performance.now();
     const cooldown = force ? 200 : startled ? 520 : 950;
     if (!force && now - this._lastScorpionAt < cooldown) return;
+    const prio = startled ? AUDIO_PRIORITY.HIGH : AUDIO_PRIORITY.AMBIENT;
+    const voiceOut = this._acquireVoice('scorpion', prio, 0.28, startled ? 'sfx' : 'ambience');
+    if (!voiceOut) return;
+    const ctx = this.ctx;
     this._lastScorpionAt = now;
+    const v = this._vary('scorpion', { pitchCents: 60, gainDb: 0.9 });
 
     const t = ctx.currentTime;
     // Estalar seco de quitina das pinças + chiado rápido de ferroada do escorpião amarelo
@@ -1687,21 +2080,21 @@ export class SoundFX {
       const filter = ctx.createBiquadFilter();
       const gain = ctx.createGain();
       osc.type = 'square';
-      osc.frequency.setValueAtTime(1650 + idx * 140, start);
-      osc.frequency.exponentialRampToValueAtTime(620, start + 0.032);
+      osc.frequency.setValueAtTime((1650 + idx * 140) * v.pitchMult, start);
+      osc.frequency.exponentialRampToValueAtTime(620 * v.pitchMult, start + 0.032);
 
       filter.type = 'bandpass';
-      filter.frequency.setValueAtTime(2400, start);
+      filter.frequency.setValueAtTime(2400 * v.filterMult, start);
       filter.Q.setValueAtTime(3.2, start);
 
-      const vol = startled ? 0.22 : 0.15;
+      const vol = (startled ? 0.22 : 0.15) * v.gainMult;
       gain.gain.setValueAtTime(0.0001, start);
       gain.gain.linearRampToValueAtTime(vol, start + 0.003);
       gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.038);
 
       osc.connect(filter);
       filter.connect(gain);
-      gain.connect(this.master);
+      gain.connect(voiceOut);
       osc.start(start);
       osc.stop(start + 0.045);
     });
@@ -1719,8 +2112,9 @@ export class SoundFX {
   }
 
   playSnakeBite() {
-    const ctx = this._ensureContext();
-    if (!ctx) return;
+    const voiceOut = this._acquireVoice('snake_bite', AUDIO_PRIORITY.CRITICAL, 0.35, 'sfx');
+    if (!voiceOut) return;
+    const ctx = this.ctx;
     const t = ctx.currentTime;
 
     // Estalo seco do bote + sibilo agudo rápido
@@ -1733,7 +2127,7 @@ export class SoundFX {
     gain.gain.linearRampToValueAtTime(0.24, t + 0.012);
     gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.17);
     osc.connect(gain);
-    gain.connect(this.master);
+    gain.connect(voiceOut);
     osc.start(t);
     osc.stop(t + 0.19);
 
@@ -1741,14 +2135,16 @@ export class SoundFX {
   }
 
   playDogBark(force = false) {
-    const ctx = this._ensureContext();
-    if (!ctx) return;
     const now = performance.now();
     if (!force && now - this._lastDogAt < 650) return;
+    const voiceOut = this._acquireVoice('dog_bark', AUDIO_PRIORITY.NORMAL, 0.38, 'sfx');
+    if (!voiceOut) return;
+    const ctx = this.ctx;
     this._lastDogAt = now;
+    const v = this._vary('dog_bark', { pitchCents: 65, gainDb: 1.0, filterSpread: 0.10 });
 
     const t = ctx.currentTime;
-    this.duckMusic(0.32, 0.55);
+    this.duckMusicDb(-5.0, 0.32);
 
     // Latido forte e rústico do Boca-preta-sertanejo ("AU! AU!")
     [0, 0.19].forEach((offset, idx) => {
@@ -1757,22 +2153,22 @@ export class SoundFX {
       const filter = ctx.createBiquadFilter();
       const gain = ctx.createGain();
       osc.type = 'sawtooth';
-      const baseFreq = idx === 0 ? 340 : 380;
+      const baseFreq = (idx === 0 ? 340 : 380) * v.pitchMult;
       osc.frequency.setValueAtTime(baseFreq * 0.72, s);
       osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.38, s + 0.032);
-      osc.frequency.exponentialRampToValueAtTime(145, s + 0.14);
+      osc.frequency.exponentialRampToValueAtTime(145 * v.pitchMult, s + 0.14);
 
       filter.type = 'bandpass';
-      filter.frequency.setValueAtTime(880, s);
+      filter.frequency.setValueAtTime(880 * v.filterMult, s);
       filter.Q.setValueAtTime(2.2, s);
 
       gain.gain.setValueAtTime(0.0001, s);
-      gain.gain.linearRampToValueAtTime(0.34, s + 0.015);
+      gain.gain.linearRampToValueAtTime(0.34 * v.gainMult, s + 0.015);
       gain.gain.exponentialRampToValueAtTime(0.0001, s + 0.15);
 
       osc.connect(filter);
       filter.connect(gain);
-      gain.connect(this.master);
+      gain.connect(voiceOut);
       osc.start(s);
       osc.stop(s + 0.16);
 
@@ -1780,10 +2176,11 @@ export class SoundFX {
         startOffset: offset,
         duration: 0.08,
         filterType: 'bandpass',
-        freqStart: 1200,
-        freqEnd: 520,
+        freqStart: 1200 * v.filterMult,
+        freqEnd: 520 * v.filterMult,
         q: 1.4,
-        volume: 0.12,
+        volume: 0.12 * v.gainMult,
+        destination: voiceOut,
       });
     });
   }
