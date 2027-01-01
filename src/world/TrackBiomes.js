@@ -290,7 +290,7 @@ export function evaluateSegmentTerrain(
       onBridge = true;
     } else {
       y = bedY;
-      if (z >= 7.2 && z <= 16.8 && !bridgeLanes.includes(nearestIdx)) {
+      if (z >= 6.0 && z <= 18.0 && !bridgeLanes.includes(nearestIdx)) {
         inWaterHazard = true;
       } else if (z >= 5.5 && z <= 18.5) {
         inShallowWater = true;

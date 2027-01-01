@@ -499,6 +499,60 @@ export class ObstacleManager {
           mesh.isPickable = false;
           this._refreshMeshBounds(mesh);
         }
+
+        // Normaliza proporção real dos GLBs de power-ups (evita Acarajé/itens gigantes na pista)
+        if (type !== 'cart') {
+          if (type === 'fruit') {
+            const candidates = [
+              ...gltfRoot.getChildTransformNodes(false),
+              ...gltfRoot.getChildMeshes(false),
+            ];
+            let sumMaxDim = 0;
+            let countDim = 0;
+            for (const fruitDef of SERTAO_FRUITS) {
+              const exactSuffix = `${fruitDef.nodeName}_pu_${type}_${copyIdx}`;
+              const vNode = candidates.find(
+                (n) => n.name === exactSuffix || n.name === fruitDef.nodeName
+              );
+              if (vNode) {
+                vNode.setEnabled(true);
+                vNode.computeWorldMatrix(true);
+                const vb = vNode.getHierarchyBoundingVectors?.(true);
+                if (vb && Number.isFinite(vb.max.x) && Number.isFinite(vb.min.x)) {
+                  const vd = Math.max(0.05, vb.max.x - vb.min.x, vb.max.y - vb.min.y, vb.max.z - vb.min.z);
+                  sumMaxDim += vd;
+                  countDim += 1;
+                }
+              }
+            }
+            if (countDim > 0) {
+              const avgDim = sumMaxDim / countDim;
+              const normScale = (0.88 * (spec.scale || 1)) / avgDim;
+              gltfRoot.scaling.scaleInPlace(normScale);
+            }
+          } else {
+            piv.computeWorldMatrix(true);
+            const bounds = gltfRoot.getHierarchyBoundingVectors(true);
+            if (Number.isFinite(bounds.max.x) && Number.isFinite(bounds.min.x)) {
+              const maxDim = Math.max(
+                0.05,
+                bounds.max.x - bounds.min.x,
+                bounds.max.y - bounds.min.y,
+                bounds.max.z - bounds.min.z
+              );
+              const targetSize = 0.88 * (spec.scale || 1);
+              const normScale = targetSize / maxDim;
+              const cx = (bounds.min.x + bounds.max.x) * 0.5;
+              const cy = (bounds.min.y + bounds.max.y) * 0.5;
+              const cz = (bounds.min.z + bounds.max.z) * 0.5;
+              gltfRoot.scaling.scaleInPlace(normScale);
+              gltfRoot.position.x -= cx * normScale;
+              gltfRoot.position.y -= cy * normScale;
+              gltfRoot.position.z -= cz * normScale;
+              piv.scaling.setAll(1);
+            }
+          }
+        }
         pu.glbModel = piv;
 
         if (type === 'cart') {
@@ -1108,7 +1162,25 @@ export class ObstacleManager {
       shadow: this._buildAnimalShadowMat(),
       rockA: makeMat('obsRockA', 0.50, 0.43, 0.36),
       rockB: makeMat('obsRockB', 0.62, 0.50, 0.38),
-      holeDark: makeMat('obsHoleDark', 0.14, 0.08, 0.05),
+      holeDark: (() => {
+        const tex = new DynamicTexture('obsHoleDarkTex', { width: 128, height: 128 }, this.scene, true);
+        const ctx = tex.getContext();
+        const grad = ctx.createRadialGradient(64, 64, 8, 64, 64, 62);
+        grad.addColorStop(0.0, 'rgba(45, 22, 11, 0.96)');
+        grad.addColorStop(0.58, 'rgba(89, 45, 23, 0.84)');
+        grad.addColorStop(1.0, 'rgba(110, 56, 28, 0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, 128, 128);
+        tex.hasAlpha = true;
+        tex.update();
+        const m = new StandardMaterial('obsHoleDark', this.scene);
+        m.diffuseTexture = tex;
+        m.opacityTexture = tex;
+        m.useAlphaFromDiffuseTexture = true;
+        m.emissiveColor = new Color3(0.04, 0.02, 0.01);
+        m.specularColor = Color3.Black();
+        return m;
+      })(),
       holeRim: makeMat('obsHoleRim', 0.58, 0.36, 0.20),
       cactus: makeMat('obsCactusGreen', 0.23, 0.52, 0.21),
       flower: makeMat('obsCactusFlower', 0.98, 0.85, 0.75, 0.1),
@@ -1164,8 +1236,21 @@ export class ObstacleManager {
       puAcarajeCaruru: makeMat('puAcarajeCaruru', 0.28, 0.52, 0.12, 0.15),
       puAcarajePepper: makeMat('puAcarajePepper', 0.92, 0.18, 0.10, 0.35),
       sertaoMud: (() => {
+        const tex = new DynamicTexture('obsSertaoMudTex', { width: 128, height: 128 }, this.scene, true);
+        const ctx = tex.getContext();
+        const grad = ctx.createRadialGradient(64, 64, 12, 64, 64, 62);
+        grad.addColorStop(0.0, 'rgba(56, 26, 13, 0.95)');
+        grad.addColorStop(0.68, 'rgba(82, 40, 20, 0.78)');
+        grad.addColorStop(1.0, 'rgba(110, 56, 28, 0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, 128, 128);
+        tex.hasAlpha = true;
+        tex.update();
         const m = new StandardMaterial('obsSertaoMudStd', this.scene);
-        m.diffuseColor = new Color3(0.22, 0.10, 0.05);
+        m.diffuseTexture = tex;
+        m.opacityTexture = tex;
+        m.useAlphaFromDiffuseTexture = true;
+        m.emissiveColor = new Color3(0.04, 0.02, 0.01);
         m.specularColor = new Color3(0.32, 0.22, 0.14);
         m.specularPower = 54;
         return m;
@@ -1182,7 +1267,25 @@ export class ObstacleManager {
         return m;
       })(),
       sertaoWoodPale: makeMat('obsSertaoWoodPale', 0.78, 0.64, 0.44, 0, 0.06),
-      sertaoErosionPit: makeMat('obsSertaoErosionPit', 0.10, 0.05, 0.03, 0, 0.02),
+      sertaoErosionPit: (() => {
+        const tex = new DynamicTexture('obsSertaoErosionTex', { width: 128, height: 128 }, this.scene, true);
+        const ctx = tex.getContext();
+        const grad = ctx.createRadialGradient(64, 64, 10, 64, 64, 62);
+        grad.addColorStop(0.0, 'rgba(45, 22, 11, 0.96)');
+        grad.addColorStop(0.55, 'rgba(89, 45, 23, 0.85)');
+        grad.addColorStop(1.0, 'rgba(110, 56, 28, 0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, 128, 128);
+        tex.hasAlpha = true;
+        tex.update();
+        const m = new StandardMaterial('obsSertaoErosionPit', this.scene);
+        m.diffuseTexture = tex;
+        m.opacityTexture = tex;
+        m.useAlphaFromDiffuseTexture = true;
+        m.emissiveColor = new Color3(0.04, 0.02, 0.01);
+        m.specularColor = Color3.Black();
+        return m;
+      })(),
       sertaoStraw: makeMat('obsSertaoStraw', 0.84, 0.68, 0.26, 0, 0.05),
       sertaoSandstone: (() => {
         const texPair = createDetailedRockTextures(this.scene);
@@ -1837,11 +1940,11 @@ export class ObstacleManager {
     const root = new TransformNode(`rockArchObs_${idx}`, this.scene);
     this._addShadow(root, `raSh_${idx}`, 1.15, 0.48);
 
-    // Arco rochoso esculpido com blocos orgânicos estratificados + tora escorando
+    // Arco rochoso esculpido com blocos orgânicos estratificados + tora escorando (pilares enterrados no relevo)
     [-0.96, 0.96].forEach((px, pi) => {
       const col = createOrganicRockMesh(`raCol_${idx}_${pi}`, this.scene, {
         rx: 0.36,
-        ry: 1.12,
+        ry: 1.48,
         rz: 0.44,
         seed: 60 + idx * 3 + pi,
         latSteps: 5,
@@ -1849,7 +1952,7 @@ export class ObstacleManager {
       });
       col.material = this._materials.sertaoSandstone;
       col.parent = root;
-      col.position = new Vector3(px, 0.98, 0);
+      col.position = new Vector3(px, 0.68, 0);
     });
 
     const lintel = createOrganicRockMesh(`raLintel_${idx}`, this.scene, {
@@ -3736,7 +3839,22 @@ export class ObstacleManager {
     }
   }
 
+  _isRiverBlockedAtZ(zWorld, getSegmentInfo) {
+    if (typeof getSegmentInfo !== 'function') return false;
+    const offsets = [-5.5, 0, 5.5];
+    for (let i = 0; i < offsets.length; i++) {
+      const info = getSegmentInfo(zWorld + offsets[i]);
+      if (info?.archetype === 'sertao_rio_pinguela' && info.zLocal >= 1.0 && info.zLocal <= 23.0) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   _activateObstacle(type, laneIdx, zPos, tier, blockedLanes = null, allowLateral = true) {
+    if (this._isRiverBlockedAtZ(zPos, this._lastGetSegmentInfo)) {
+      return null;
+    }
     const freeObs = this.obstacles.find((o) => !o.active && o.type === type);
     if (!freeObs) return null;
 
@@ -4003,9 +4121,9 @@ export class ObstacleManager {
       ? Math.max(tier, Math.min(4, 1 + Math.round(regionDiff * 2.5)))
       : tier;
 
-    // Em trecho de rio/córrego com pinguelas, garante margem limpa na entrada e saída das pontes
-    if (inNewSertao && segArch === 'sertao_rio_pinguela' && segInfo.zLocal >= 1.5 && segInfo.zLocal <= 22.5) {
-      const bLanes = Array.isArray(segInfo.bridgeLanes) && segInfo.bridgeLanes.length > 0 ? segInfo.bridgeLanes : [1];
+    // Em trecho de rio/córrego com pinguelas, garante margem limpa na entrada, pontes e saída
+    if (inNewSertao && this._isRiverBlockedAtZ(zBase, this._lastGetSegmentInfo)) {
+      const bLanes = Array.isArray(segInfo?.bridgeLanes) && segInfo.bridgeLanes.length > 0 ? segInfo.bridgeLanes : [1];
       const safeBridgeLane = bLanes[Math.floor(Math.random() * bLanes.length)];
       if (this._distSincePowerup >= this._nextPowerupGap) {
         this._trySpawnPowerup(safeBridgeLane, zBase, distanceMeters);
@@ -4051,6 +4169,9 @@ export class ObstacleManager {
         slideTypes = ['passagem_rochosa', 'passagem_rochosa', 'branch'];
       } else if (segArch === 'sertao_fazenda_roca') {
         dodgeTypes.push('carroca_velha', 'carroca_velha', 'carroca_velha', 'cow');
+      } else if (segArch === 'sertao_morro' || segArch === 'sertao_desnivel') {
+        slideTypes = slideTypes.filter((t) => t !== 'passagem_rochosa');
+        if (slideTypes.length === 0) slideTypes = ['branch', 'porteira'];
       }
     }
 
@@ -5583,6 +5704,7 @@ export class ObstacleManager {
     const invulnerable = Boolean(powerupState?.invulnerable);
     const getGroundInfo = typeof powerupState?.getGroundInfo === 'function' ? powerupState.getGroundInfo : null;
     const getSegmentInfo = typeof powerupState?.getSegmentInfo === 'function' ? powerupState.getSegmentInfo : null;
+    this._lastGetSegmentInfo = getSegmentInfo;
     const playerGroundY = Number(powerupState?.playerGroundY) || 0;
     const playerGroundInfo = powerupState?.playerGroundInfo || null;
     this._autoRocketTimer = Math.max(0, this._autoRocketTimer - deltaTime);
@@ -5844,9 +5966,10 @@ export class ObstacleManager {
           return;
         }
       }
-    } else if (getGroundInfo && (isMounted || hasDoubleJump)) {
-      const lookAheadRiver = getGroundInfo(6.5, targetLaneX);
-      if (lookAheadRiver?.inWaterHazard && playerAboveGround < 0.25) {
+    } else if (getGroundInfo && (isMounted || hasDoubleJump || canSmash || hasCart)) {
+      const lookAheadFar = getGroundInfo(5.5, targetLaneX);
+      const lookAheadNear = getGroundInfo(3.0, targetLaneX);
+      if ((lookAheadFar?.inWaterHazard || lookAheadNear?.inWaterHazard) && playerAboveGround < 0.25) {
         shouldAutoJump = true;
       }
     }
@@ -5877,7 +6000,12 @@ export class ObstacleManager {
       obs.node.position.z -= (speed + obs.moveSpeed) * deltaTime;
       const obsGroundInfo = getGroundInfo ? getGroundInfo(obs.node.position.z, obs.node.position.x) : null;
       const obsGroundY = obsGroundInfo ? obsGroundInfo.y : 0;
-      obs.node.position.y = obsGroundY;
+      if (obs.type === 'hole' || obs.type === 'erosao_buraco' || obs.type === 'lama_atolada') {
+        obs.node.position.y = obsGroundY + 0.04;
+        obs.node.rotation.x = -(obsGroundInfo?.slope || 0);
+      } else {
+        obs.node.position.y = obsGroundY;
+      }
       this._updateSpeciesBehavior(obs, deltaTime, sfx, playerX, aggression);
 
       const zObs = obs.node.position.z;

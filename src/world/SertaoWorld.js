@@ -214,21 +214,21 @@ export class SertaoWorld {
     this._sertaoWaterTex = waterPair.diffuseTex;
     this._sertaoWaterBump = waterPair.bumpTex;
     const waterMat = new StandardMaterial('sertaoCreekWaterPbr', this.scene);
-    waterMat.diffuseColor = new Color3(0.46, 0.84, 0.88);
+    waterMat.diffuseColor = new Color3(0.10, 0.46, 0.62);
     waterMat.diffuseTexture = waterPair.diffuseTex;
     waterMat.bumpTexture = waterPair.bumpTex;
     waterMat.bumpTexture.level = 0.26;
-    waterMat.specularColor = new Color3(0.56, 0.66, 0.64);
+    waterMat.specularColor = new Color3(0.42, 0.60, 0.68);
     waterMat.specularPower = 84;
-    waterMat.emissiveColor = new Color3(0.03, 0.10, 0.12);
-    waterMat.alpha = 0.68;
+    waterMat.emissiveColor = new Color3(0.02, 0.14, 0.22);
+    waterMat.alpha = 0.76;
     if (this.scene.environmentTexture) {
       waterMat.reflectionTexture = this.scene.environmentTexture;
       waterMat.reflectionFresnelParameters = new FresnelParameters();
-      waterMat.reflectionFresnelParameters.bias = 0.08;
-      waterMat.reflectionFresnelParameters.power = 2.6;
-      waterMat.reflectionFresnelParameters.leftColor = Color3.White();
-      waterMat.reflectionFresnelParameters.rightColor = new Color3(0.18, 0.28, 0.32);
+      waterMat.reflectionFresnelParameters.bias = 0.04;
+      waterMat.reflectionFresnelParameters.power = 3.4;
+      waterMat.reflectionFresnelParameters.leftColor = new Color3(0.48, 0.76, 0.88);
+      waterMat.reflectionFresnelParameters.rightColor = new Color3(0.05, 0.22, 0.32);
     }
 
     const mudMat = new StandardMaterial('sertaoMudStd', this.scene);
@@ -542,7 +542,12 @@ export class SertaoWorld {
       if (y > 1.1) {
         lum = Math.min(1.08, lum + 0.06); // Destaque solar no topo de morros
       }
-      return [lum, lum * 0.99, lum * 0.97];
+      // Mistura suave nas bordas de entrada/saída (z < 3m e z > 21m) para suavizar a emenda entre pistas
+      const seamBlend = z < 3.0 ? 1 - z / 3.0 : z > 21.0 ? (z - 21.0) / 3.0 : 0;
+      const r = lum * (1 + seamBlend * 0.06);
+      const g = lum * (0.99 - seamBlend * 0.03);
+      const b = lum * (0.97 - seamBlend * 0.09);
+      return [r, g, b];
     };
 
     // Malha principal da estrada vermelha larga com relevo orgânico + AO nos vértices e emenda perfeitamente contínua
@@ -907,7 +912,7 @@ export class SertaoWorld {
         zCenter: 12.0,
         depth: 18.8,
         halfSpan: 5.85,
-        archHeight: 6.05,
+        archHeight: 7.15,
         seed: 5 + idx,
       });
       vault.material = this._materials.sandstone;
@@ -936,7 +941,7 @@ export class SertaoWorld {
         const fy = terrainY(pz, 0);
         const brow = createOrganicRockMesh(`tunBrow_${idx}_${pi}`, this.scene, {
           rx: 7.9,
-          ry: 1.95,
+          ry: 1.45,
           rz: 2.45,
           seed: idx * 23 + pi * 9,
           latSteps: 5,
@@ -945,7 +950,7 @@ export class SertaoWorld {
         });
         brow.material = this._materials.sandstone;
         brow.parent = root;
-        brow.position = new Vector3(0, fy + 5.75, pz);
+        brow.position = new Vector3(0, fy + 7.25, pz);
 
         [-5.85, 5.85].forEach((hx, hi) => {
           const haunch = createOrganicRockMesh(`tunHaunch_${idx}_${pi}_${hi}`, this.scene, {
@@ -959,7 +964,7 @@ export class SertaoWorld {
           });
           haunch.material = hi === 0 ? this._materials.sandstone : this._materials.sandstoneDark;
           haunch.parent = root;
-          haunch.position = new Vector3(hx, fy + 4.85, pz);
+          haunch.position = new Vector3(hx, fy + 5.85, pz);
         });
       });
 
@@ -974,7 +979,7 @@ export class SertaoWorld {
         crossBeam.material = this._materials.wood;
         crossBeam.parent = root;
         crossBeam.rotation.z = Math.PI / 2;
-        crossBeam.position = new Vector3(0, fy + 4.65, tz);
+        crossBeam.position = new Vector3(0, fy + 6.10, tz);
       });
     } else if (isNarrow) {
       // Paredões orgânicos estratificados na margem externa sem encostar nas trilhas (-2.2 / +2.2) + poças de lama
@@ -2079,12 +2084,12 @@ export class SertaoWorld {
 
   async _loadHomeGlbAnimals(root) {
     const specs = [
-      { file: 'boca_preta.glb', x: 1.55, z: 1.5, rotY: Math.PI / 2 - 0.55, scale: 1.05 },
-      { file: 'tatu.glb', x: -1.65, z: 3.6, rotY: Math.PI - 0.45, scale: 0.92 },
-      { file: 'bode.glb', x: -2.75, z: 6.2, rotY: -0.65, scale: 1.45 },
-      { file: 'vaca.glb', x: 2.85, z: 12.0, rotY: -2.25, scale: 2.15 },
-      { file: 'burro.glb', x: -2.85, z: 18.0, rotY: 0.65, scale: 2.05 },
-      { file: 'jumento_branco.glb', x: 2.85, z: 24.0, rotY: -2.35, scale: 1.9 },
+      { file: 'boca_preta.glb', x: 1.08, z: 2.2, rotY: Math.PI / 2 - 0.55, scale: 1.05 },
+      { file: 'tatu.glb', x: -1.15, z: 3.4, rotY: Math.PI - 0.45, scale: 0.92 },
+      { file: 'bode.glb', x: -1.85, z: 7.2, rotY: -0.65, scale: 1.45 },
+      { file: 'vaca.glb', x: 1.95, z: 11.5, rotY: -2.25, scale: 2.15 },
+      { file: 'burro.glb', x: -2.05, z: 17.5, rotY: 0.65, scale: 2.05 },
+      { file: 'jumento_branco.glb', x: 2.05, z: 23.0, rotY: -2.35, scale: 1.9 },
     ];
     for (const sp of specs) {
       try {

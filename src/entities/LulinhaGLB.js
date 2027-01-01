@@ -63,6 +63,7 @@ export class LulinhaGLB {
     this._morphMap = new Map();
     this._morphValues = new Map();
     this._visualRoot = null;
+    this._visualBasePos = null;
     this._baseScaleX = 1;
     this._baseScaleY = 1;
     this._baseScaleZ = 1;
@@ -122,6 +123,7 @@ export class LulinhaGLB {
     this._groundY = 0;
     this._slopePitch = 0;
     this._dogGroundY = 0;
+    this._isRiverCrossing = false;
     this._backpack = null;
     this._backpackAnchor = null;
     this._backpackPop = 0;
@@ -158,12 +160,19 @@ export class LulinhaGLB {
       if (this.variant === 'v2' && this._visualRoot && this._motionPivot) {
         const hip = this._bones.get('hip');
         if (hip) {
+          if (this._visualBasePos) {
+            this._visualRoot.position.x = this._visualBasePos.x;
+            this._visualRoot.position.z = this._visualBasePos.z;
+          }
           this._motionPivot.computeWorldMatrix(true);
+          this._visualRoot.computeWorldMatrix(true);
           hip.computeWorldMatrix(true);
           this._motionPivot.getWorldMatrix().invertToRef(this._invMotionMat);
           Vector3.TransformCoordinatesToRef(hip.getAbsolutePosition(), this._invMotionMat, this._tmpLocalVec);
-          this._visualRoot.position.x -= this._tmpLocalVec.x;
-          this._visualRoot.position.z -= this._tmpLocalVec.z;
+          const compX = Math.max(-0.6, Math.min(0.6, this._tmpLocalVec.x));
+          const compZ = Math.max(-0.6, Math.min(0.6, this._tmpLocalVec.z));
+          this._visualRoot.position.x -= compX;
+          this._visualRoot.position.z -= compZ;
         }
       }
       if (!this._headNode || !this._headNode.rotationQuaternion) return;
@@ -591,11 +600,12 @@ export class LulinhaGLB {
     this._powerupVisuals.invulnTimer = state?.invulnTimer || 0;
   }
 
-  setGroundContext(heightAboveGround = 0, groundY = 0, slopePitch = 0, dogGroundY = groundY) {
+  setGroundContext(heightAboveGround = 0, groundY = 0, slopePitch = 0, dogGroundY = groundY, isRiverCrossing = false) {
     this._heightAboveGround = Math.max(0, heightAboveGround);
     this._groundY = Number(groundY) || 0;
     this._slopePitch = Number(slopePitch) || 0;
     this._dogGroundY = Number(dogGroundY) || this._groundY;
+    this._isRiverCrossing = Boolean(isRiverCrossing);
   }
 
   _createContactShadow() {
@@ -666,6 +676,7 @@ export class LulinhaGLB {
       modelOrient.position.x -= centerX;
       modelOrient.position.z -= centerZ;
       modelOrient.position.y -= scaledBounds.min.y;
+      this._visualBasePos = modelOrient.position.clone();
 
       for (const node of result.transformNodes || []) {
         const key = (node.name || '').toLowerCase();
@@ -691,6 +702,18 @@ export class LulinhaGLB {
 
       for (const mesh of result.meshes) {
         mesh.isPickable = false;
+        mesh.computeWorldMatrix(true);
+        mesh.refreshBoundingInfo?.(false, true);
+        if (!mesh.isAnInstance && mesh.getTotalVertices() > 0) {
+          const bi = mesh.getBoundingInfo?.();
+          if (bi?.boundingBox && typeof bi.reConstruct === 'function') {
+            const { minimum, maximum } = bi.boundingBox;
+            bi.reConstruct(
+              new Vector3(minimum.x - 1.5, minimum.y - 1.0, minimum.z - 1.5),
+              new Vector3(maximum.x + 1.5, maximum.y + 1.5, maximum.z + 1.5)
+            );
+          }
+        }
         if (mesh.material?.getActiveTextures) {
           for (const tex of mesh.material.getActiveTextures()) {
             if (tex && typeof tex.anisotropicFilteringLevel === 'number') {
@@ -774,8 +797,8 @@ export class LulinhaGLB {
           if (bi?.boundingBox && typeof bi.reConstruct === 'function') {
             const { minimum, maximum } = bi.boundingBox;
             bi.reConstruct(
-              new Vector3(minimum.x - 0.35, minimum.y - 0.2, minimum.z - 0.35),
-              new Vector3(maximum.x + 0.35, maximum.y + 0.2, maximum.z + 0.35)
+              new Vector3(minimum.x - 1.2, minimum.y - 0.8, minimum.z - 1.2),
+              new Vector3(maximum.x + 1.2, maximum.y + 1.2, maximum.z + 1.2)
             );
           }
         }
@@ -1004,6 +1027,24 @@ export class LulinhaGLB {
         mesh.isPickable = false;
         mesh.computeWorldMatrix(true);
         mesh.refreshBoundingInfo?.(false, true);
+        if (!mesh.isAnInstance && mesh.getTotalVertices() > 0) {
+          const bi = mesh.getBoundingInfo?.();
+          if (bi?.boundingBox && typeof bi.reConstruct === 'function') {
+            const { minimum, maximum } = bi.boundingBox;
+            bi.reConstruct(
+              new Vector3(minimum.x - 0.8, minimum.y - 0.5, minimum.z - 0.8),
+              new Vector3(maximum.x + 0.8, maximum.y + 0.8, maximum.z + 0.8)
+            );
+          }
+        }
+      }
+
+      let dogWalkAnim = null;
+      for (const group of result.animationGroups || []) {
+        group.stop();
+        if (!dogWalkAnim || /walk|run|gallop|trot/i.test(group.name || '')) {
+          dogWalkAnim = group;
+        }
       }
 
       dogRoot.setEnabled(false);
@@ -1012,6 +1053,7 @@ export class LulinhaGLB {
         root: dogRoot,
         motionPivot,
         ring: dogRing,
+        walkAnim: dogWalkAnim,
         phase: 0,
       };
     } catch (err) {
@@ -1238,6 +1280,13 @@ export class LulinhaGLB {
         this._mountGlb.walkAnim.pause();
       } else if (this._mountGlb.walkAnim.isPaused) {
         this._mountGlb.walkAnim.restart();
+      }
+    }
+    if (this._dogGlb?.walkAnim) {
+      if (nextPaused) {
+        this._dogGlb.walkAnim.pause();
+      } else if (this._dogGlb.walkAnim.isPaused) {
+        this._dogGlb.walkAnim.restart();
       }
     }
   }
@@ -1797,22 +1846,48 @@ export class LulinhaGLB {
         this._dogGlb.root.setEnabled(dogActive);
       }
       if (dogActive) {
-        if (this._dogGlb.ring && !this._dogGlb.ring.isEnabled()) {
-          this._dogGlb.ring.setEnabled(true);
+        if (this._dogGlb.ring) {
+          if (!this._dogGlb.ring.isEnabled()) {
+            this._dogGlb.ring.setEnabled(true);
+          }
+          this._dogGlb.ring.position.y = 0.06;
+          this._dogGlb.ring.rotation.x = -this._slopePitch;
         }
         this._dogGlb.phase += deltaTime * (13 + ((this._runSpeed - 16) / 18) * 6);
         const p = this._dogGlb.phase;
+        const speedNormDog = Math.max(0, Math.min(1, (this._runSpeed - 16) / 18));
         const sideX = this.root.position.x > 1.4 ? -0.95 : 0.95;
-        const targetX = sideX + Math.sin(p * 0.22) * 0.14;
-        const targetZ = 1.05 + Math.sin(p * 0.45) * 0.22;
+        // Em travessias de rio, o Boca-preta corre alinhado na mesma pinguela do Pedrinho
+        const targetX = this._isRiverCrossing ? 0 : sideX + Math.sin(p * 0.22) * 0.14;
+        const targetZ = this._isRiverCrossing ? 1.35 : 1.05 + Math.sin(p * 0.45) * 0.22;
         const posLerp = 1 - Math.exp(-deltaTime * 9);
         this._dogGlb.root.position.x += (targetX - this._dogGlb.root.position.x) * posLerp;
         this._dogGlb.root.position.z += (targetZ - this._dogGlb.root.position.z) * posLerp;
         this._dogGlb.root.position.y = this._dogGroundY - this.root.position.y;
-        this._dogGlb.motionPivot.position.y = Math.abs(Math.sin(p)) * 0.15;
-        this._dogGlb.motionPivot.rotation.x = Math.cos(p) * 0.11 - this._slopePitch * 0.45;
-        this._dogGlb.motionPivot.rotation.y = Math.cos(p * 0.22) * 0.12 + this._leanZ * 0.22;
+
+        if (this._dogGlb.walkAnim && !this._isPaused) {
+          const dogSpeedRatio = 1.9 + speedNormDog * 1.1;
+          if (!this._dogGlb.walkAnim.isPlaying) {
+            this._dogGlb.walkAnim.start(true, dogSpeedRatio, this._dogGlb.walkAnim.from, this._dogGlb.walkAnim.to, false);
+          } else {
+            this._dogGlb.walkAnim.speedRatio = dogSpeedRatio;
+          }
+          this._dogGlb.motionPivot.position.y = Math.abs(Math.sin(p)) * 0.08;
+          this._dogGlb.motionPivot.rotation.x = Math.cos(p) * 0.08 - this._slopePitch * 0.55;
+          this._dogGlb.motionPivot.scaling.setAll(1);
+        } else {
+          // Animação procedural viva de galope caso o GLB não tenha animationGroups
+          this._dogGlb.motionPivot.position.y = Math.abs(Math.sin(p)) * 0.22;
+          this._dogGlb.motionPivot.rotation.x = Math.sin(p * 2) * 0.16 - this._slopePitch * 0.55;
+          const stretch = Math.sin(p * 2) * 0.08;
+          this._dogGlb.motionPivot.scaling.set(1 - stretch * 0.35, 1 - stretch, 1 + stretch);
+        }
+        this._dogGlb.motionPivot.rotation.y = this._isRiverCrossing
+          ? this._leanZ * 0.22
+          : Math.cos(p * 0.22) * 0.12 + this._leanZ * 0.22;
         this._dogGlb.motionPivot.rotation.z = -this._leanZ * 0.45 + Math.sin(p * 0.5) * 0.05;
+      } else if (this._dogGlb.walkAnim && this._dogGlb.walkAnim.isPlaying) {
+        this._dogGlb.walkAnim.stop();
       }
     }
 
@@ -1898,13 +1973,19 @@ export class LulinhaGLB {
         this._shieldAura.setEnabled(showAura);
       }
       if (showAura) {
-        const pulse = (cartTimer > 0 ? 1.24 : dendeTimer > 0 ? 1.12 : milkTimer > 0 ? 1.07 : 1.0) + Math.sin(this._headTime * 8.5) * 0.045;
+        const isPureInvuln = invulnTimer > 0 && shieldTimer <= 0 && milkTimer <= 0 && dendeTimer <= 0 && cartTimer <= 0;
+        const pulse = (isPureInvuln ? 0.86 : cartTimer > 0 ? 1.24 : dendeTimer > 0 ? 1.12 : milkTimer > 0 ? 1.07 : 1.0) + Math.sin(this._headTime * 8.5) * (isPureInvuln ? 0.025 : 0.045);
         const yOff = (cartTimer > 0 ? 1.18 : mountTimer > 0 ? 1.48 : this.state === 'slide' ? 0.62 : 0.96);
         this._shieldAura.position.y = yOff;
         this._shieldAura.scaling.setAll(pulse);
         this._shieldAura.rotation.y += deltaTime * (cartTimer > 0 || dendeTimer > 0 ? 3.2 : 1.6);
 
-        if (cartTimer > 0) {
+        if (isPureInvuln) {
+          // Piscar sutil de graça pós-poder (distinto da bolha cheia do Escudo/Dendê)
+          this._shieldAuraMat.diffuseColor.set(1.0, 0.98, 0.92);
+          this._shieldAuraMat.emissiveColor.set(0.55, 0.55, 0.60);
+          this._shieldAuraMat.alpha = 0.04 + Math.abs(Math.sin(this._headTime * 22)) * 0.09;
+        } else if (cartTimer > 0) {
           // Aura dourado-âmbar sutil da Carroça do Cavalinho Alazão (mantém nitidez do cavalo e da madeira)
           this._shieldAuraMat.diffuseColor.set(1.0, 0.78, 0.16);
           this._shieldAuraMat.emissiveColor.set(1.0, 0.54, 0.06);
@@ -1926,10 +2007,10 @@ export class LulinhaGLB {
             ? 0.14 + Math.abs(Math.sin(this._headTime * 18)) * 0.20
             : 0.25;
         } else {
-          // Aura dourada do Chapéu Escudo / invulnerabilidade
+          // Aura dourada do Chapéu Escudo
           this._shieldAuraMat.diffuseColor.set(1.0, 0.84, 0.25);
           this._shieldAuraMat.emissiveColor.set(0.95, 0.42, 0.14);
-          this._shieldAuraMat.alpha = (shieldTimer > 0 && shieldTimer < 2.5) || invulnTimer > 0
+          this._shieldAuraMat.alpha = shieldTimer > 0 && shieldTimer < 2.5
             ? 0.14 + Math.abs(Math.sin(this._headTime * 18)) * 0.24
             : 0.22;
         }
@@ -1943,7 +2024,8 @@ export class LulinhaGLB {
         this._powerRing.setEnabled(showRing);
       }
       if (showRing) {
-        this._powerRing.rotation.y += deltaTime * (cartTimer > 0 || dendeTimer > 0 ? 8.5 : turboTimer > 0 ? 6.5 : 4.2);
+        this._powerRing.rotation.y = 0;
+        this._powerRing.rotation.x = -this._slopePitch;
         this._powerRing.position.y = (this.state === 'slide' ? 0.18 : 0.28) + Math.sin(this._headTime * 6) * 0.06;
         const ringPulse = (cartTimer > 0 ? 1.42 : mountTimer > 0 ? 1.25 : 1.0) + Math.sin(this._headTime * 9) * 0.07;
         this._powerRing.scaling.setAll(ringPulse);

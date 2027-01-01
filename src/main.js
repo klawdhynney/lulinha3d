@@ -1086,9 +1086,29 @@ function activatePowerup(puType, fromInventory = false, fruitInfo = null) {
   syncInventoryBar();
 }
 
+const _lastUseItemAt = {};
+
+function _isPowerupAlreadyStrong(type) {
+  if (type === 'shield') return shieldTimer > shieldMaxDur * 0.4;
+  if (type === 'milk') return milkTimer > milkMaxDur * 0.4;
+  if (type === 'mount') return mountTimer > mountMaxDur * 0.4 || cartTimer > 0;
+  if (type === 'dende') return dendeTimer > dendeMaxDur * 0.4;
+  if (type === 'doubleJump') return doubleJumpTimer > doubleJumpMaxDur * 0.4;
+  if (type === 'dog') return dogTimer > dogMaxDur * 0.4;
+  return false;
+}
+
 function useInventoryItem(type) {
   if (gameState !== 'playing' || isTopMenuOpen) return;
   if (!stock[type] || stock[type] <= 0) return;
+  const now = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
+  if (_lastUseItemAt[type] && now - _lastUseItemAt[type] < 400) return;
+  if (_isPowerupAlreadyStrong(type)) {
+    _lastUseItemAt[type] = now;
+    showBonusToast('✨ Já está ativo!', 1.0);
+    return;
+  }
+  _lastUseItemAt[type] = now;
   sfx.unlock();
   stock[type] -= 1;
   saveStock();
@@ -1159,6 +1179,18 @@ function syncPowerupHud() {
   if (fruitEnergyLabel && fruitsEatenInRun > 0) {
     fruitEnergyLabel.textContent = `🍈 ${fruitsEatenInRun}/4 → 👒`;
   }
+  useShieldBtn?.classList.toggle('is-active', shieldTimer > 0);
+  useShieldBtn?.classList.toggle('inv-active', shieldTimer > 0);
+  useMilkBtn?.classList.toggle('is-active', milkTimer > 0);
+  useMilkBtn?.classList.toggle('inv-active', milkTimer > 0);
+  useMountBtn?.classList.toggle('is-active', mountTimer > 0 || cartTimer > 0);
+  useMountBtn?.classList.toggle('inv-active', mountTimer > 0 || cartTimer > 0);
+  useDendeBtn?.classList.toggle('is-active', dendeTimer > 0);
+  useDendeBtn?.classList.toggle('inv-active', dendeTimer > 0);
+  useDoubleJumpBtn?.classList.toggle('is-active', doubleJumpTimer > 0);
+  useDoubleJumpBtn?.classList.toggle('inv-active', doubleJumpTimer > 0);
+  useDogBtn?.classList.toggle('is-active', dogTimer > 0);
+  useDogBtn?.classList.toggle('inv-active', dogTimer > 0);
 }
 
 refreshRecordStats();
@@ -2360,6 +2392,10 @@ const _dogGroundScratch = {};
 const _camGroundScratch = {};
 const _obsGroundScratch = {};
 const _obsSegScratch = {};
+const _camSegPlayerScratch = {};
+const _camSegAheadScratch = {};
+const _camSegBackScratch = {};
+const _dogSegScratch = {};
 const _waterSplashPos = new Vector3(0, 0, 0);
 let _lastHudEnergyInt = -1;
 let _hadActiveTimerLastStep = false;
@@ -2615,6 +2651,11 @@ game.start((deltaTime) => {
     const playerGroundInfo = world.getGroundHeightAt(0, lulinha.root.position.x, _playerGroundScratch);
     const dogSideX = lulinha.root.position.x + (lulinha.root.position.x > 1.4 ? -0.95 : 0.95);
     const dogGroundInfo = world.getGroundHeightAt(1.05, dogSideX, _dogGroundScratch);
+    const pSegInfo = world.getSegmentInfoAtWorldZ?.(0, _camSegPlayerScratch);
+    const dSegInfo = world.getSegmentInfoAtWorldZ?.(1.05, _dogSegScratch);
+    const isRiverCrossing =
+      (pSegInfo?.archetype === 'sertao_rio_pinguela' && pSegInfo.zLocal >= 3.0 && pSegInfo.zLocal <= 21.0) ||
+      (dSegInfo?.archetype === 'sertao_rio_pinguela' && dSegInfo.zLocal >= 3.0 && dSegInfo.zLocal <= 21.0);
 
     controller.setMounted(isMounted);
     controller.setDoubleJumpEnabled(doubleJumpTimer > 0);
@@ -2625,7 +2666,8 @@ game.start((deltaTime) => {
       playerAboveGround,
       playerGroundInfo.y,
       playerGroundInfo.slope,
-      dogGroundInfo.y
+      dogGroundInfo.y,
+      isRiverCrossing
     );
     if (playerGroundInfo.inShallowWater && playerAboveGround < 0.16 && Math.random() < simDt * 18) {
       _waterSplashPos.set(lulinha.root.position.x, playerGroundInfo.y + 0.08, 0);
@@ -2920,7 +2962,21 @@ game.start((deltaTime) => {
   if (simDt > 0) {
     lulinha.update(simDt);
   }
-  const camGroundInfo = gameState === 'playing' ? world.getGroundHeightAt(0, lulinha.root.position.x, _camGroundScratch) : null;
+  let camGroundInfo = null;
+  if (gameState === 'playing') {
+    camGroundInfo = world.getGroundHeightAt(0, lulinha.root.position.x, _camGroundScratch);
+    const sNow = world.getSegmentInfoAtWorldZ?.(0, _camSegPlayerScratch);
+    const sAhead = world.getSegmentInfoAtWorldZ?.(7.0, _camSegAheadScratch);
+    const sBack = world.getSegmentInfoAtWorldZ?.(-7.8, _camSegBackScratch);
+    const isInTunnelNow = Boolean(
+      camGroundInfo.inTunnel ||
+      (sNow?.archetype === 'sertao_tunel_pedra' && sNow.zLocal >= 1.2 && sNow.zLocal <= 22.8) ||
+      (sAhead?.archetype === 'sertao_tunel_pedra' && sAhead.zLocal >= 1.2 && sAhead.zLocal <= 22.8) ||
+      (sBack?.archetype === 'sertao_tunel_pedra' && sBack.zLocal >= 1.2 && sBack.zLocal <= 22.8)
+    );
+    camGroundInfo.inTunnel = isInTunnelNow;
+    camGroundInfo.groundY = camGroundInfo.y;
+  }
   followCamera.update(simDt, lulinha, gameState === 'menu', deltaTime, camGroundInfo);
   if (gameState !== 'menu' && simDt > 0) {
     lulinha.root.rotation.y += (0 - lulinha.root.rotation.y) * Math.min(1, simDt * 12);

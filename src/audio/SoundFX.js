@@ -1,4 +1,4 @@
-// Notas em Ré Mixolídio (escala tradicional do baião nordestino)
+// Notas em Ré Mixolídio (escala tradicional do baião nordestino — 8 compassos: Parte A + Parte B)
 const BAIAO_MELODY = [
   // Compasso 1 (D)
   293.66, 0, 369.99, 440.00, 0, 440.00, 493.88, 0, 440.00, 0, 392.00, 369.99, 0, 329.63, 293.66, 0,
@@ -7,15 +7,27 @@ const BAIAO_MELODY = [
   // Compasso 3 (D -> A)
   440.00, 0, 493.88, 523.25, 0, 587.33, 523.25, 0, 493.88, 0, 440.00, 392.00, 0, 369.99, 440.00, 0,
   // Compasso 4 (G -> C -> D)
-  392.00, 0, 369.99, 329.63, 0, 293.66, 329.63, 0, 369.99, 0, 329.63, 293.66, 0, 0, 293.66, 0,
+  392.00, 0, 369.99, 329.63, 0, 293.66, 329.63, 0, 369.99, 0, 329.63, 293.66, 0, 0, 0, 0,
+  // Compasso 5 (Parte B — D agudo)
+  587.33, 0, 523.25, 493.88, 0, 440.00, 0, 0, 493.88, 0, 523.25, 493.88, 0, 440.00, 392.00, 0,
+  // Compasso 6 (C -> G respira)
+  440.00, 0, 0, 392.00, 0, 369.99, 392.00, 0, 440.00, 0, 392.00, 329.63, 0, 0, 0, 0,
+  // Compasso 7 (G -> A)
+  392.00, 0, 440.00, 493.88, 0, 523.25, 0, 0, 493.88, 0, 440.00, 392.00, 0, 369.99, 329.63, 0,
+  // Compasso 8 (D resolução suave)
+  293.66, 0, 329.63, 369.99, 0, 440.00, 392.00, 0, 369.99, 0, 329.63, 293.66, 0, 0, 293.66, 0,
 ];
 
 const BAIAO_BASS = [
-  // Baixo de sanfona (D2=73.42, C2=65.41, G2=98.00, A2=110.00)
+  // Baixo de sanfona (D2=73.42, C2=65.41, G2=98.00, A2=110.00) — 8 compassos
   73.42, 0, 0, 110.00, 0, 0, 73.42, 0, 73.42, 0, 0, 110.00, 0, 0, 73.42, 0,
   65.41, 0, 0, 98.00,  0, 0, 98.00, 0, 98.00, 0, 0, 73.42,  0, 0, 98.00, 0,
   73.42, 0, 0, 110.00, 0, 0, 73.42, 0, 110.00, 0, 0, 82.41, 0, 0, 110.00, 0,
   98.00, 0, 0, 65.41,  0, 0, 73.42, 0, 73.42, 0, 0, 110.00, 0, 0, 73.42, 0,
+  73.42, 0, 0, 110.00, 0, 0, 98.00, 0, 73.42, 0, 0, 110.00, 0, 0, 98.00, 0,
+  65.41, 0, 0, 98.00,  0, 0, 65.41, 0, 98.00, 0, 0, 82.41,  0, 0, 98.00, 0,
+  98.00, 0, 0, 110.00, 0, 0, 98.00, 0, 110.00, 0, 0, 82.41, 0, 0, 110.00, 0,
+  73.42, 0, 0, 98.00,  0, 0, 73.42, 0, 73.42, 0, 0, 110.00, 0, 0, 73.42, 0,
 ];
 
 export const MIN_AUDIBLE_DB = -60;
@@ -81,7 +93,7 @@ export class SoundFX {
     // Volumes em decibéis (dB)
     this._masterDb = 0;
     this._sfxDb = -1.5;
-    this._musicDb = -9.5;
+    this._musicDb = -11.5;
     this._ambienceDb = -2.5;
 
     // Prioridade e orçamento de vozes
@@ -582,19 +594,19 @@ export class SoundFX {
       const lp = this.ctx.createBiquadFilter();
       const gain = this.ctx.createGain();
       osc1.type = 'triangle';
-      osc2.type = 'sawtooth';
+      osc2.type = 'triangle';
       osc1.frequency.setValueAtTime(melFreq, t);
-      osc2.frequency.setValueAtTime(melFreq * (1.003 + this._musicWarmBiome * 0.0012), t);
+      osc2.frequency.setValueAtTime(melFreq * (1.0025 + this._musicWarmBiome * 0.0008), t);
 
       lp.type = 'lowpass';
-      lp.frequency.setValueAtTime(1180 + intensity * 420 - this._musicWarmBiome * 140, t);
-      lp.Q.setValueAtTime(0.8, t);
+      lp.frequency.setValueAtTime(860 + intensity * 320 - this._musicWarmBiome * 100, t);
+      lp.Q.setValueAtTime(0.65, t);
 
-      const dur = 0.20;
-      const melVol = this._musicInMenu ? 0.055 : 0.075 + intensity * 0.025;
+      const dur = 0.21;
+      const melVol = this._musicInMenu ? 0.05 : 0.068 + intensity * 0.022;
       gain.gain.setValueAtTime(0.0001, t);
-      gain.gain.linearRampToValueAtTime(melVol, t + 0.018);
-      gain.gain.setValueAtTime(melVol * 0.85, t + dur * 0.65);
+      gain.gain.linearRampToValueAtTime(melVol, t + 0.024);
+      gain.gain.setValueAtTime(melVol * 0.82, t + dur * 0.65);
       gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
 
       osc1.connect(lp);

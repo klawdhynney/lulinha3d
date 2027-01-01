@@ -736,24 +736,25 @@ body {
 
 .powerup-hud {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 168px), 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   width: 100%;
-  gap: 5px;
-  margin-top: 8px;
+  gap: 4px;
+  margin-top: 5px;
   pointer-events: none;
 }
 
 .powerup-pill {
   display: flex;
   width: 100%;
+  min-height: 22px;
   box-sizing: border-box;
   align-items: center;
-  gap: 8px;
-  padding: 5px 10px;
+  gap: 6px;
+  padding: 3px 8px;
   border-radius: 999px;
   background: rgba(15, 23, 42, 0.88);
   color: #ffffff;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 700;
   border: 1.5px solid rgba(255, 255, 255, 0.36);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.24);
@@ -1027,6 +1028,13 @@ body {
   transform: scale(0.93);
 }
 
+.inv-slot.inv-active,
+.inv-slot.is-active {
+  opacity: 0.78;
+  border-color: #fde047;
+  box-shadow: 0 0 0 2px rgba(253, 224, 71, 0.55), 0 6px 14px rgba(0, 0, 0, 0.28);
+}
+
 .inv-dende {
   border-color: #ff9c24;
   background: rgba(74, 18, 4, 0.90);
@@ -1071,7 +1079,7 @@ body {
 .home-road-overlay {
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
+  justify-content: space-between;
   align-items: stretch;
   padding:
     calc(var(--safe-top) + 12px)
@@ -1080,6 +1088,29 @@ body {
     calc(var(--safe-left) + 12px);
   pointer-events: none;
   background: transparent;
+}
+
+.home-brand-title {
+  align-self: center;
+  margin-top: clamp(4px, 1.5dvh, 14px);
+  padding: 6px 18px;
+  border-radius: 999px;
+  font-size: clamp(22px, 6.2vw, 30px);
+  font-weight: 900;
+  letter-spacing: 0.6px;
+  color: #fffbeb;
+  text-shadow:
+    0 3px 0 #991b1b,
+    0 6px 14px rgba(0, 0, 0, 0.42);
+  pointer-events: none;
+  user-select: none;
+}
+
+.home-brand-title span {
+  color: #fde047;
+  text-shadow:
+    0 3px 0 #92400e,
+    0 6px 14px rgba(0, 0, 0, 0.42);
 }
 
 /* Página Origens do Sertão (História do Pedrinho, animais e itens) */
@@ -2205,14 +2236,14 @@ body {
 }
 
 .bonus-toast {
-  margin: 8px auto 0;
+  margin: 4px auto 0;
   width: fit-content;
   max-width: 90%;
   background: rgba(24, 24, 30, 0.88);
   color: #ffde59;
-  padding: 5px 14px;
+  padding: 4px 10px;
   border-radius: 999px;
-  font-size: 12.5px;
+  font-size: 11.5px;
   font-weight: 800;
   text-align: center;
   border: 1px solid rgba(255, 222, 89, 0.55);
@@ -2220,16 +2251,16 @@ body {
 }
 
 .milestone-toast {
-  margin: 12px auto 0;
+  margin: 4px auto 0;
   width: fit-content;
   max-width: 92%;
   background: linear-gradient(180deg, rgba(220, 20, 38, 0.95), rgba(180, 0, 22, 0.95));
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   color: #ffffff;
-  padding: 7px 18px;
+  padding: 4px 12px;
   border-radius: 999px;
-  font-size: 13px;
+  font-size: 11.5px;
   font-weight: 800;
   text-align: center;
   box-shadow: 0 8px 22px rgba(180, 0, 22, 0.35);

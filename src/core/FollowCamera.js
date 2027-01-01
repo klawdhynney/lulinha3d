@@ -109,16 +109,21 @@ export class FollowCamera {
     const inTunnel = Boolean(camContext?.inTunnel);
     const slopePitch = Number(camContext?.slopePitch) || 0;
 
-    // Em túneis rochosos, desce levemente a altura da câmera para visão limpa sob os arcos
-    const targetTunnelOff = inTunnel ? -0.98 : 0;
-    this._tunnelOffsetY += (targetTunnelOff - this._tunnelOffsetY) * (1 - Math.exp(-deltaTime * 6.5));
+    // Em túneis rochosos, desce a altura da câmera mais rápido e limita a elevação durante saltos/montaria
+    const targetTunnelOff = inTunnel ? -1.15 : 0;
+    this._tunnelOffsetY += (targetTunnelOff - this._tunnelOffsetY) * (1 - Math.exp(-deltaTime * 10.0));
 
     // Ponto central do corpo (mais baixo no deslize, acompanhando suavemente o relevo)
     const bodyCenterY = playerY + (isSliding ? 0.65 : 0.95);
+    let desiredCamY = 3.5 + playerY * 0.45 + this._tunnelOffsetY;
+    if (inTunnel || this._tunnelOffsetY < -0.1) {
+      const groundY = Number(camContext?.groundY) || 0;
+      desiredCamY = Math.min(desiredCamY, groundY + 3.05);
+    }
 
     this._desiredPos.set(
       playerX * 0.58,
-      3.5 + playerY * 0.45 + this._tunnelOffsetY,
+      desiredCamY,
       -7.8
     );
 
