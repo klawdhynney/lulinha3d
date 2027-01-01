@@ -6036,7 +6036,7 @@ export class ObstacleManager {
       const dxTarget = Math.abs(obs.node.position.x - targetLaneX);
 
       // Sensor antecipado calibrado pela velocidade: montaria ou Foguete Pulo Duplo saltam automaticamente sobre obstáculos!
-      const mountLookahead = Math.max(8.5, (speed + obs.moveSpeed) * 0.40);
+      const mountLookahead = Math.max(10.0, (speed + obs.moveSpeed) * 0.48);
       const isTallGround =
         obs.type === 'cow' ||
         obs.type === 'donkey' ||
@@ -6060,10 +6060,10 @@ export class ObstacleManager {
             shouldAutoJump = true;
           } else if (
             this._autoRocketTimer <= 0 &&
-            playerAboveObs >= 0.42 &&
+            playerAboveObs >= 0.35 &&
             zObs > 0.2 &&
-            zObs < 6.8 &&
-            playerAboveObs < (isTallGround ? 2.35 : 1.35)
+            zObs < 7.8 &&
+            playerAboveObs < (isTallGround ? 2.55 : 1.45)
           ) {
             shouldAutoJump = true;
             shouldAutoDoubleBoost = true;

@@ -55,6 +55,7 @@ export class LulinhaGLB {
     this._pitchX = 0;
     this._turnY = 0;
     this._headTime = 0;
+    this._landAbsorbTimer = 0;
     this._runSpeed = 16;
     this._loaded = false;
     this._isPaused = false;
@@ -154,6 +155,8 @@ export class LulinhaGLB {
         this._applyMountedRiderPose();
       } else if (this.variant === 'v2' && this.state === 'slide' && this._v2RestPose) {
         this._applyV2SlidePose();
+      } else if (this.variant === 'v2' && this.state === 'jump' && this._v2RestPose) {
+        this._applyV2JumpPose();
       } else if (this.variant !== 'v2' && this.state === 'idle' && this._bones.size > 0) {
         this._applyIdleNaturalArms();
       }
@@ -541,12 +544,13 @@ export class LulinhaGLB {
   }
 
   _createPowerupAuras() {
-    // Esfera translúcida de proteção do Chapéu Escudo
+    // Esfera translúcida leve de proteção (sem iluminação para não escurecer/sujar o Pedrinho)
     const shieldMat = new StandardMaterial('lulinhaShieldAuraMat', this.scene);
-    shieldMat.diffuseColor = new Color3(1.0, 0.84, 0.25);
-    shieldMat.emissiveColor = new Color3(0.95, 0.42, 0.14);
+    shieldMat.diffuseColor = new Color3(1.0, 0.88, 0.35);
+    shieldMat.emissiveColor = new Color3(1.0, 0.62, 0.16);
     shieldMat.specularColor = Color3.Black();
-    shieldMat.alpha = 0.22;
+    shieldMat.disableLighting = true;
+    shieldMat.alpha = 0.10;
     shieldMat.backFaceCulling = true;
 
     const shieldSphere = CreateSphere('lulinhaShieldAura', { diameter: 2.15, segments: 12 }, this.scene);
@@ -1234,9 +1238,9 @@ export class LulinhaGLB {
 
   _getSpeedRatio(key) {
     if (key === 'run') {
-      return 1.50 + Math.min(0.85, ((this._runSpeed - 16) / 18) * 0.85);
+      return 1.55 + Math.min(0.85, ((this._runSpeed - 16) / 18) * 0.85);
     }
-    if (key === 'jump') return 1.35;
+    if (key === 'jump') return 2.45;
     if (key === 'slide') return this._loopPreview ? 1.1 : 1.48;
     if (key === 'fall') return 1.1;
     return 1.0;
@@ -1362,9 +1366,10 @@ export class LulinhaGLB {
 
   triggerLandImpact(impactStrength = 1.0) {
     const k = Math.max(0.5, Math.min(1.4, impactStrength));
-    const sy = Math.max(0.76, 1 - 0.14 * k);
+    const sy = Math.max(0.78, 1 - 0.12 * k);
     this._squashY = sy;
     this._squashXZ = 1 / Math.sqrt(sy);
+    this._landAbsorbTimer = 0.16;
   }
 
   triggerSlideEntry() {
@@ -1439,15 +1444,48 @@ export class LulinhaGLB {
         base.multiplyToRef(this._riderHipsAnimQuat, b.rotationQuaternion);
       }
     };
-    setRel('hip', 0, 0, 0);
-    setRel('spine01', 0.35, 0, 0);
-    setRel('spine02', 0.25, 0, 0);
-    setRel('l_thigh', 1.15, 0, -0.22);
-    setRel('r_thigh', -1.15, 0, -0.22);
-    setRel('l_calf', -1.65, 0, 0);
-    setRel('r_calf', 1.65, 0, 0);
-    setRel('l_upperarm', 0.45, 0, -0.35);
-    setRel('r_upperarm', -0.45, 0, -0.35);
+    // Agachamento atlético simétrico mantendo os pés acima do solo (sem afundar ou torcer)
+    setRel('hip', 0.08, 0, 0);
+    setRel('spine01', 0.42, 0, 0);
+    setRel('spine02', 0.28, 0, 0);
+    setRel('l_thigh', -0.92, 0, -0.10);
+    setRel('r_thigh', -0.92, 0, 0.10);
+    setRel('l_calf', 1.38, 0, 0);
+    setRel('r_calf', 1.38, 0, 0);
+    setRel('l_upperarm', 0.55, 0, -0.45);
+    setRel('r_upperarm', 0.55, 0, 0.45);
+  }
+
+  _applyV2JumpPose() {
+    if (!this._v2RestPose) return;
+    if (this._visualRoot) {
+      this._visualRoot.rotation.y = Math.PI / 2;
+    }
+    const setRel = (name, rx, ry, rz) => {
+      const b = this._bones.get(name);
+      const base = this._v2RestPose[name];
+      if (b?.rotationQuaternion && base) {
+        Quaternion.FromEulerAnglesToRef(rx, ry, rz, this._riderHipsAnimQuat);
+        base.multiplyToRef(this._riderHipsAnimQuat, b.rotationQuaternion);
+      }
+    };
+    // Curva contínua pela velocidade vertical: impulso (subida) -> ápice -> preparo de pouso (descida)
+    const vNorm = Math.max(-1, Math.min(1, (this._verticalVel || 0) / 12));
+    const lift = Math.max(0, vNorm);
+    const fall = Math.max(0, -vNorm);
+    const apex = 1 - Math.abs(vNorm);
+
+    setRel('hip', -0.06 * lift + 0.05 * fall, 0, 0);
+    setRel('spine01', 0.10 + 0.08 * fall, 0, 0);
+    setRel('spine02', 0.06 + 0.06 * apex, 0, 0);
+    // Joelho esquerdo sobe no impulso enquanto a perna direita estende e recolhe no ápice
+    setRel('l_thigh', -0.82 * lift - 0.55 * apex - 0.25 * fall, 0, -0.08);
+    setRel('r_thigh', 0.24 * lift - 0.45 * apex - 0.32 * fall, 0, 0.08);
+    setRel('l_calf', 1.05 * lift + 0.85 * apex + 0.35 * fall, 0, 0);
+    setRel('r_calf', 0.42 * lift + 0.78 * apex + 0.40 * fall, 0, 0);
+    // Braços abrem e sobem naturalmente acompanhando o arco do pulo
+    setRel('l_upperarm', -0.85 * lift - 0.48 * apex - 0.25 * fall, 0, -0.38 - 0.18 * apex);
+    setRel('r_upperarm', -0.65 * lift - 0.48 * apex - 0.25 * fall, 0, 0.38 + 0.18 * apex);
   }
 
   _applyMountedRiderPose() {
@@ -1635,6 +1673,9 @@ export class LulinhaGLB {
     }
 
     this._headTime += deltaTime;
+    if (this._landAbsorbTimer > 0) {
+      this._landAbsorbTimer = Math.max(0, this._landAbsorbTimer - deltaTime);
+    }
     if (this._backpackPop > 0) {
       this._backpackPop = Math.max(0, this._backpackPop - deltaTime * 5.2);
     }
@@ -1663,20 +1704,21 @@ export class LulinhaGLB {
       const targetRoll = -this._leanZ + nearMissRoll;
       this._motionPivot.rotation.z += (targetRoll - this._motionPivot.rotation.z) * blend;
 
-      // Leve inclinação dinâmica para frente na corrida, peso no ar e deslize fluido
+      // Leve inclinação dinâmica para frente na corrida, peso no ar e agachamento fluido
       const speedNorm = Math.max(0, Math.min(1, (this._runSpeed - 16) / 18));
       const isSlideFallback = this.state === 'slide' && !this._animations.has('slide');
       let targetPitch = 0;
       if (isSlideFallback) {
-        targetPitch = -0.68;
+        targetPitch = 0.24;
       } else if (this.state === 'run') {
-        targetPitch = 0.035 + speedNorm * 0.065;
+        targetPitch = 0.055 + speedNorm * 0.075;
       } else if (this.state === 'jump') {
-        targetPitch = Math.max(-0.14, Math.min(0.14, -this._verticalVel * 0.011));
+        targetPitch = Math.max(-0.16, Math.min(0.16, -this._verticalVel * 0.012));
       } else if (this.state === 'slide') {
-        targetPitch = -0.05;
+        targetPitch = 0.14;
       }
-      this._pitchX += (targetPitch - this._pitchX) * (1 - Math.exp(-deltaTime * (isSlideFallback ? 18 : 11)));
+      const slopeComp = this.state !== 'fall' ? -this._slopePitch * 0.42 + this._knockbackPitch : 0;
+      this._pitchX += (targetPitch + slopeComp - this._pitchX) * (1 - Math.exp(-deltaTime * (isSlideFallback ? 18 : 12)));
       this._motionPivot.rotation.x = this._pitchX;
 
       // Giro corporal sutil na troca de pista
@@ -1690,7 +1732,7 @@ export class LulinhaGLB {
       const isStrong = (this._powerupVisuals?.milkTimer || 0) > 0 || (this._powerupVisuals?.dendeTimer || 0) > 0;
       const isCart = (this._powerupVisuals?.cartTimer || 0) > 0;
       const isMounted = (this._powerupVisuals?.mountTimer || 0) > 0 || isCart;
-      const powerScale = isStrong ? 1.10 : isCart ? 0.90 : isMounted ? 0.92 : 1.0;
+      const powerScale = isStrong ? 1.04 : isCart ? 0.90 : isMounted ? 0.92 : 1.0;
 
       this._motionPivot.scaling.set(
         this._squashXZ * powerScale,
@@ -1698,23 +1740,20 @@ export class LulinhaGLB {
         this._squashXZ * powerScale
       );
 
-      // Posiciona o quadril do Pedrinho assentado sobre o banco da carroça (quando cartTimer > 0) ou sobre a sela
+      // Posiciona o quadril do Pedrinho assentado sobre o banco da carroça, sela ou pés firmes no solo
       const useGlbMount = Boolean(this._mountGlb?.loaded);
       const gallopPhase = this._mount ? this._mount.gallopPhase : this._mountGallopPhase;
       const gallopBob = isMounted
         ? (this._heightAboveGround > 0.12 ? 0 : Math.abs(Math.cos(gallopPhase)) * (isCart ? 0.03 : useGlbMount ? 0.055 : 0.065))
         : 0;
-      const targetRiderY = isCart ? 0.86 + gallopBob : isMounted ? (useGlbMount ? 0.54 : 0.56) + gallopBob : isSlideFallback ? -0.18 : 0;
+      const landDip = !isMounted && this._landAbsorbTimer > 0
+        ? -Math.sin((this._landAbsorbTimer / 0.16) * Math.PI) * 0.06
+        : 0;
+      const targetRiderY = isCart ? 0.86 + gallopBob : isMounted ? (useGlbMount ? 0.54 : 0.56) + gallopBob : isSlideFallback ? -0.02 : landDip;
       const targetRiderZ = (isCart ? -1.32 : isMounted ? (useGlbMount ? 0.05 : -0.02) : 0) + this._knockbackZ;
       this._motionPivot.position.x += (this._knockbackX - this._motionPivot.position.x) * Math.min(1, deltaTime * 22);
       this._motionPivot.position.y += (targetRiderY - this._motionPivot.position.y) * Math.min(1, deltaTime * 22);
       this._motionPivot.position.z += (targetRiderZ - this._motionPivot.position.z) * blend;
-      if (this.state !== 'fall') {
-        const targetPitch = -this._slopePitch * 0.42 + this._knockbackPitch;
-        this._motionPivot.rotation.x += (targetPitch - this._motionPivot.rotation.x) * Math.min(1, deltaTime * 12);
-      } else {
-        this._motionPivot.rotation.x *= Math.max(0, 1 - deltaTime * 10);
-      }
     }
 
     // Atualiza acoplagem compacta da mochilinha amarela nas costas do osso chest + bounce de coleta
@@ -1984,35 +2023,35 @@ export class LulinhaGLB {
           // Piscar sutil de graça pós-poder (distinto da bolha cheia do Escudo/Dendê)
           this._shieldAuraMat.diffuseColor.set(1.0, 0.98, 0.92);
           this._shieldAuraMat.emissiveColor.set(0.55, 0.55, 0.60);
-          this._shieldAuraMat.alpha = 0.04 + Math.abs(Math.sin(this._headTime * 22)) * 0.09;
+          this._shieldAuraMat.alpha = 0.03 + Math.abs(Math.sin(this._headTime * 22)) * 0.06;
         } else if (cartTimer > 0) {
-          // Aura dourado-âmbar sutil da Carroça do Cavalinho Alazão (mantém nitidez do cavalo e da madeira)
-          this._shieldAuraMat.diffuseColor.set(1.0, 0.78, 0.16);
-          this._shieldAuraMat.emissiveColor.set(1.0, 0.54, 0.06);
+          // Aura dourado-âmbar sutil da Carroça do Cavalinho Alazão
+          this._shieldAuraMat.diffuseColor.set(1.0, 0.80, 0.22);
+          this._shieldAuraMat.emissiveColor.set(1.0, 0.58, 0.10);
           this._shieldAuraMat.alpha = cartTimer < 2.2
-            ? 0.06 + Math.abs(Math.sin(this._headTime * 18)) * 0.14
-            : 0.09;
+            ? 0.04 + Math.abs(Math.sin(this._headTime * 18)) * 0.08
+            : 0.06;
         } else if (dendeTimer > 0) {
-          // Aura flamejante vermelho-dourado do Azeite de Dendê Raro
-          this._shieldAuraMat.diffuseColor.set(1.0, 0.52, 0.08);
-          this._shieldAuraMat.emissiveColor.set(1.0, 0.30, 0.04);
+          // Aura luminosa leve do Azeite de Dendê Raro (mantém Pedrinho nítido)
+          this._shieldAuraMat.diffuseColor.set(1.0, 0.66, 0.16);
+          this._shieldAuraMat.emissiveColor.set(1.0, 0.46, 0.08);
           this._shieldAuraMat.alpha = dendeTimer < 2.2
-            ? 0.16 + Math.abs(Math.sin(this._headTime * 18)) * 0.22
-            : 0.30;
+            ? 0.06 + Math.abs(Math.sin(this._headTime * 18)) * 0.10
+            : 0.11;
         } else if (milkTimer > 0) {
-          // Aura branca-creme brilhante de Força do Leite
-          this._shieldAuraMat.diffuseColor.set(1.0, 0.99, 0.92);
-          this._shieldAuraMat.emissiveColor.set(0.95, 0.92, 0.72);
+          // Aura branca-creme limpa de Força do Leite
+          this._shieldAuraMat.diffuseColor.set(1.0, 0.99, 0.94);
+          this._shieldAuraMat.emissiveColor.set(0.96, 0.94, 0.78);
           this._shieldAuraMat.alpha = milkTimer < 2.2
-            ? 0.14 + Math.abs(Math.sin(this._headTime * 18)) * 0.20
-            : 0.25;
+            ? 0.05 + Math.abs(Math.sin(this._headTime * 18)) * 0.09
+            : 0.09;
         } else {
-          // Aura dourada do Chapéu Escudo
-          this._shieldAuraMat.diffuseColor.set(1.0, 0.84, 0.25);
-          this._shieldAuraMat.emissiveColor.set(0.95, 0.42, 0.14);
+          // Aura dourada translúcida do Chapéu Escudo
+          this._shieldAuraMat.diffuseColor.set(1.0, 0.88, 0.34);
+          this._shieldAuraMat.emissiveColor.set(1.0, 0.62, 0.18);
           this._shieldAuraMat.alpha = shieldTimer > 0 && shieldTimer < 2.5
-            ? 0.14 + Math.abs(Math.sin(this._headTime * 18)) * 0.24
-            : 0.22;
+            ? 0.05 + Math.abs(Math.sin(this._headTime * 18)) * 0.09
+            : 0.09;
         }
       }
     }
@@ -2026,7 +2065,7 @@ export class LulinhaGLB {
       if (showRing) {
         this._powerRing.rotation.y = 0;
         this._powerRing.rotation.x = -this._slopePitch;
-        this._powerRing.position.y = (this.state === 'slide' ? 0.18 : 0.28) + Math.sin(this._headTime * 6) * 0.06;
+        this._powerRing.position.y = (this.state === 'slide' ? 0.06 : 0.08) + Math.sin(this._headTime * 6) * 0.025;
         const ringPulse = (cartTimer > 0 ? 1.42 : mountTimer > 0 ? 1.25 : 1.0) + Math.sin(this._headTime * 9) * 0.07;
         this._powerRing.scaling.setAll(ringPulse);
         if (cartTimer > 0) {
